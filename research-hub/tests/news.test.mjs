@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { urlKey, pickCandidates, quotas, checkNews, emptyNews, markPublic, newsPrompt, seenKeys, siteNewsFiles, newsTitle, SECTIONS, EMPTY_NOTE } from '../core/news.mjs';
-import { applyPublish } from '../publish.js';
+import { applyPublish, ensureFuture } from '../publish.js';
 
 const DAY = '2026-12-09';
 const NOW = Date.parse('2026-12-09T08:00:00Z');
@@ -103,4 +103,36 @@ test('xuất bản: chỉ bản tin public và hợp lệ; applyPublish({only}) 
   fs.writeFileSync(path.join(root, 'news', '2026-12-06.md'), '[x](https://arxiv.org/abs/2401.00001)');
   assert.ok((await seenKeys(root, DAY)).has('arxiv:2401.00001'));
   assert.ok(!(await seenKeys(root, '2026-12-06')).has('arxiv:2401.00001'));
+});
+
+test('đăng bản tin: thêm future: true vào _config.yml (GitHub build theo UTC), tôn trọng false và bản đang sửa dở', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'news-fut-'));
+  const site = path.join(root, 'site');
+  fs.mkdirSync(path.join(root, 'news'), { recursive: true });
+  fs.mkdirSync(site);
+  const git = (...a) => execFileSync('git', a, { cwd: site, encoding: 'utf8' });
+  const cfg = path.join(site, '_config.yml');
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(cfg, 'title: me\npermalink: /blog/:year/:title/\n');
+  git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+  fs.writeFileSync(path.join(root, 'news', `${DAY}.md`), markPublic(emptyNews(DAY)));
+  const out = await applyPublish(root, { only: ['_news/', '_pages/news.md'] });
+  assert.equal(out.future, 'added');
+  assert.match(fs.readFileSync(cfg, 'utf8'), /^title: me\n[\s\S]*\nfuture: true\n$/);
+  assert.deepEqual(git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), ['_config.yml', '_news/2026-12-09.md', '_pages/news.md']);
+  assert.equal(git('status', '--porcelain').trim(), '');
+  // Lần sau: đã có, không thêm nữa và không có commit rỗng.
+  const again = await applyPublish(root, { only: ['_news/', '_pages/news.md'] });
+  assert.equal(again.future, 'ok');
+  assert.equal(again.commit, null);
+  // Người dùng đặt false: không sửa, chỉ cảnh báo.
+  fs.writeFileSync(cfg, 'title: me\nfuture: false\n');
+  assert.equal(await ensureFuture(site), 'off');
+  assert.equal(fs.readFileSync(cfg, 'utf8'), 'title: me\nfuture: false\n');
+  // Không có dòng future nhưng file đang sửa dở: không đụng.
+  fs.writeFileSync(cfg, 'title: đang sửa\n');
+  assert.equal(await ensureFuture(site), 'dirty');
+  assert.equal(fs.readFileSync(cfg, 'utf8'), 'title: đang sửa\n');
+  // Không phải site Jekyll: bỏ qua.
+  assert.equal(await ensureFuture(path.join(root, 'news')), 'none');
 });

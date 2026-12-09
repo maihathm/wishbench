@@ -129,16 +129,35 @@ export async function applyPublish(root, { only = null } = {}) {
   }
   for (const rel of plan.remove) await fsp.unlink(path.join(site, rel)).catch(() => {});
   await fsp.writeFile(path.join(root, MANIFEST), JSON.stringify(plan.manifest || [...plan.files.keys()].sort(), null, 2));
-  const changed = plan.add.length + plan.update.length + plan.remove.length;
+  const extra = [];
+  plan.future = [...plan.add, ...plan.update, ...plan.same].some((r) => r.startsWith('_news/')) ? await ensureFuture(site) : null;
+  if (plan.future === 'added') extra.push('_config.yml');
+  else if (plan.future === 'off') plan.warnings.push('site/_config.yml đặt future: false: bản tin đăng trước 0 giờ UTC sẽ không có trang (404) cho tới lần build sau');
+  else if (plan.future === 'dirty') plan.warnings.push('site/_config.yml đang có thay đổi chưa commit nên Hub không thêm future: true; bản tin đăng trước 0 giờ UTC có thể bị 404');
+  const changed = plan.add.length + plan.update.length + plan.remove.length + extra.length;
   let commit = null;
   if (changed) {
-    const paths = only ? [...plan.add, ...plan.update, ...plan.remove] : null;
+    const paths = only ? [...plan.add, ...plan.update, ...plan.remove, ...extra] : null;
     git(site, paths ? ['add', '-A', '--', ...paths] : ['add', '-A']);
     git(site, ['-c', `user.name=${SITE_AUTHOR.name}`, '-c', `user.email=${SITE_AUTHOR.email}`, 'commit', '-q', '-m', only ? `News: +${plan.add.length} ~${plan.update.length} -${plan.remove.length}` : `Update content: +${plan.add.length} ~${plan.update.length} -${plan.remove.length}`, ...(paths ? ['--', ...paths] : [])]);
     commit = git(site, ['rev-parse', '--short', 'HEAD']).trim();
   }
   const { files, manifest, ...rest } = plan;
   return { ...rest, commit, git: gitInfo(site) };
+}
+
+// Bản tin ghi ngày theo giờ máy (date: YYYY-MM-DD), còn GitHub Pages build theo UTC. Ở múi giờ phía đông UTC,
+// bản tin đăng trước 0 giờ UTC bị Jekyll coi là "tương lai": có trong danh sách nhưng không có trang (404).
+// Nếu _config.yml chưa nói gì về `future` thì thêm `future: true`; đã đặt false thì tôn trọng; đang sửa dở thì không đụng.
+export async function ensureFuture(site) {
+  const p = path.join(site, '_config.yml');
+  const src = await fsp.readFile(p, 'utf8').catch(() => null);
+  if (src == null) return 'none';
+  const m = src.match(/^future:[ \t]*([^\s#]*)/m);
+  if (m) return /^(true|yes|on)$/i.test(m[1]) ? 'ok' : 'off';
+  try { if (git(site, ['status', '--porcelain', '--', '_config.yml']).trim()) return 'dirty'; } catch {}
+  await fsp.writeFile(p, `${src.replace(/\s*$/, '')}\n\n# Added by Wishbench: news items are dated in local time and GitHub builds in UTC,\n# so without this a news item published before 00:00 UTC is listed but has no page.\nfuture: true\n`);
+  return 'added';
 }
 
 export function pushSite(root) {

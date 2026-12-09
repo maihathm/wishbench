@@ -2246,7 +2246,8 @@ async function publishNews(r, rec, day, count) {
   const out = await applyPublish(ROOT, { only: ['_news/', '_pages/news.md'] });
   try { if (out.commit || out.git?.ahead) pushSite(ROOT); } catch (e) { return rec({ state: 'failed', error: `Đã đưa bản tin vào site/ (${out.commit || 'không đổi'}) nhưng push lỗi: ${e.message}`, replace: true }); }
   await appendLog('hub', `Đăng bản tin ${day} (${count} mục) lên site${out.commit ? ` (${out.commit})` : ''}`).catch(() => {});
-  return rec({ state: 'ok', text: `Đã đăng bản tin ${day}: ${count} mục${out.commit ? ` (commit ${out.commit})` : ''}`, replace: true });
+  const note = out.future === 'added' ? '; đã thêm future: true vào site/_config.yml để trang bản tin không bị 404' : out.warnings?.find((w) => w.startsWith('site/_config.yml')) ? `; lưu ý: ${out.warnings.find((w) => w.startsWith('site/_config.yml'))}` : '';
+  return rec({ state: 'ok', text: `Đã đăng bản tin ${day}: ${count} mục${out.commit ? ` (commit ${out.commit})` : ''}${note}`, replace: true });
 }
 async function settleNews(r, l, agentErr) {
   const rec = (x) => routines.record(r.id, { at: l.at, manual: l.manual, chat: l.chat, news: l.news, ...x });
