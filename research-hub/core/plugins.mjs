@@ -15,6 +15,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
+import { baseEnv } from './platform.mjs';
 
 export const ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
 export const READ_AREAS = ['papers', 'notes', 'research', 'inbox', 'blog', 'cv', 'views', 'shares', 'memory'];
@@ -211,7 +212,7 @@ export function pluginManager({ root, appendLog = async () => {}, registry = pro
   }
   async function start(p) {
     await fsp.mkdir(dataDir(p.id), { recursive: true });
-    const child = spawn(process.execPath, spawnArgs(p), { cwd: p.dir, env: { PATH: '/usr/bin:/bin', LANG: process.env.LANG || 'C.UTF-8', TZ: process.env.TZ || '' }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, spawnArgs(p), { cwd: p.dir, env: { PATH: '/usr/bin:/bin', LANG: process.env.LANG || 'C.UTF-8', TZ: process.env.TZ || '', ...baseEnv() }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const st = { child, pending: new Map(), seq: 0, stderr: '', ready: null };
     st.ready = new Promise((ok, no) => {
       const t = setTimeout(() => no(err(500, `Plugin ${p.id} không khởi động được`)), 8000);

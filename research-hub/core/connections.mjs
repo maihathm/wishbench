@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { spawnable } from './platform.mjs';
 
 export const CLIS = [
   {
@@ -48,7 +49,9 @@ function signedIn(id, env = process.env) {
 
 function version(bin) {
   return new Promise((resolve) => {
-    execFile(bin, ['--version'], { timeout: 3000, maxBuffer: 64 * 1024, env: { ...process.env, NO_COLOR: '1' } }, (err, stdout) => {
+    let f, a;
+    try { [f, a] = spawnable(bin, ['--version']); } catch { return resolve(null); }
+    execFile(f, a, { timeout: 3000, maxBuffer: 64 * 1024, env: { ...process.env, NO_COLOR: '1' }, windowsHide: true }, (err, stdout) => {
       if (err) return resolve(null);
       const line = String(stdout).split('\n').map((x) => x.trim()).find(Boolean) || '';
       resolve(line.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 80) || null);

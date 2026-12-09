@@ -6,6 +6,10 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { spawnable } from './platform.mjs';
+const execFileP = promisify(execFile);
 
 const DAY = 86400e3, BLOCK = 5 * 3600e3;
 const cache = new Map(); // file -> { key, entries }
@@ -112,4 +116,47 @@ export async function codexUsage(home = process.env.CODEX_HOME || path.join(os.h
     day, week,
     days: keys.map((k) => ({ date: k, tokens: per[k] })),
   };
+}
+
+// ---------- Antigravity: `agy usage --json` (agy ≥ 1.5.22) ----------
+// Định dạng JSON chưa được công bố, nên đọc mềm: mọi object có trường phần trăm (used/remaining/utilization)
+// thành một dòng, kèm thời điểm reset nếu có. Gọi tối đa 5 phút một lần; lỗi (chưa đăng nhập…) trả về nguyên văn ngắn.
+let agyCache = null;
+const pctKey = /^(used_?)?(percent(age)?|pct)$|used_?percent|usage_?percent|utiliz|^used_?fraction$/i;
+const remKey = /remaining_?(percent|pct|fraction)|percent_?remaining/i;
+const resetKey = /reset/i;
+const toMs = (v) => (typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v) || null);
+export function parseAgyUsage(json, now = Date.now()) {
+  const out = [];
+  const walk = (o, label, depth) => {
+    if (!o || typeof o !== 'object' || depth > 6 || out.length >= 12) return;
+    if (Array.isArray(o)) { o.forEach((x, i) => walk(x, x?.name || x?.label || x?.model || x?.id || `${label} ${i + 1}`, depth + 1)); return; }
+    let used = null, reset = null;
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v === 'number' && used == null && pctKey.test(k)) used = /fraction|utiliz/i.test(k) && v <= 1 ? v * 100 : v;
+      else if (typeof v === 'number' && used == null && remKey.test(k)) used = 100 - (/fraction/i.test(k) && v <= 1 ? v * 100 : v);
+      else if (resetKey.test(k) && (typeof v === 'number' || typeof v === 'string') && reset == null) reset = toMs(v);
+    }
+    if (used != null && used >= 0 && used <= 1000) {
+      const name = String(o.name || o.label || o.display_name || o.model || o.window || label || 'quota').slice(0, 60);
+      out.push({ label: name, usedPercent: Math.round(used * 10) / 10, resetsAt: reset, stale: !!(reset && reset < now) });
+    }
+    for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object') walk(v, k.replace(/_/g, ' '), depth + 1);
+  };
+  walk(json, 'quota', 0);
+  return out;
+}
+export async function agyUsage({ bin = 'agy', now = Date.now(), maxAge = 300000, run } = {}) {
+  if (agyCache && now - agyCache.at < maxAge) return agyCache.data;
+  let data;
+  try {
+    const { stdout } = await (run || ((b, args) => { const [f, a] = spawnable(b, args); return execFileP(f, a, { timeout: 10000, maxBuffer: 1 << 20, windowsHide: true }); }))(bin, ['usage', '--json']);
+    const json = JSON.parse(stdout);
+    data = { available: true, at: now, windows: parseAgyUsage(json, now), plan: json?.plan || json?.tier || json?.subscription || null };
+  } catch (e) {
+    const msg = String(e.stderr || e.stdout || e.message || '').trim().split('\n').filter(Boolean).pop() || 'agy usage failed';
+    data = { available: false, at: now, error: msg.replace(/^Error:\s*/i, '').slice(0, 200), missing: e.code === 'ENOENT' };
+  }
+  agyCache = { at: now, data };
+  return data;
 }

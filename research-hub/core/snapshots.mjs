@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { badSegment, baseEnv } from './platform.mjs';
 
 export const TRACKED = ['papers', 'notes', 'inbox', 'blog', 'cv', 'views', 'shares', 'memory', 'plugins', 'apps', 'CLAUDE.md', 'README.md'];
 const BIN_EXT = 'pdf png jpg jpeg gif webp heic svgz ico mp3 mp4 mov webm zip gz tgz tar 7z rar pt pth ckpt safetensors bin npy npz h5 parquet onnx sqlite db'.split(' ');
@@ -15,7 +16,7 @@ const MAX_PATCH = 300 * 1024;
 export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(os.homedir(), '.config/mynas-hub/shadow.git') }) {
   const base = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'core.quotepath=false', '-c', 'core.autocrlf=false',
     '-c', 'user.name=Wishbench Hub', '-c', 'user.email=hub@localhost', '-c', 'gc.auto=0', `--git-dir=${gitDir}`, `--work-tree=${root}`];
-  const env = { PATH: process.env.PATH, HOME: os.homedir(), LANG: 'C.UTF-8', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
+  const env = { PATH: process.env.PATH, HOME: os.homedir(), LANG: 'C.UTF-8', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', ...baseEnv() };
   const git = (args, { buffer = false, input } = {}) => new Promise((resolve, reject) => {
     const p = execFile('git', [...base, ...args], { cwd: root, env, maxBuffer: 64 * 1024 * 1024, timeout: 30000, encoding: buffer ? 'buffer' : 'utf8' }, (err, out, errOut) => {
       if (err) { err.message = `git ${args[0]}: ${String(errOut || err.message).trim().split('\n').pop()}`; reject(err); } else resolve(out);
@@ -53,7 +54,7 @@ export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(o
     });
   }
 
-  const okPath = (p) => typeof p === 'string' && p && !p.startsWith('/') && !p.split('/').some((s) => s === '..' || s === '') && TRACKED.includes(p.split('/')[0]);
+  const okPath = (p) => typeof p === 'string' && p && !p.startsWith('/') && !p.split('/').some((s) => s === '..' || s === '' || badSegment(s)) && TRACKED.includes(p.split('/')[0]);
 
   async function changes(a, b) {
     if (!SHA_RE.test(a) || !SHA_RE.test(b)) throw Object.assign(new Error('Mã bản chụp không hợp lệ'), { status: 400 });

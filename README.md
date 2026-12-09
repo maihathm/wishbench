@@ -203,7 +203,15 @@ The Hub never owns your data: it reads and writes the files that agents and you 
 curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
 ```
 
-It puts the workspace in `~/wishbench` and the code in `~/wishbench/apps`, starts the Hub on `http://127.0.0.1:8787` and prints the one-time setup code for the first login. Options go after `bash -s --`: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. It never uses sudo or opens a port beyond 127.0.0.1; to read it first, download [`install.sh`](install.sh) and run `bash install.sh`. The same steps by hand:
+**Windows** (PowerShell; needs `git` and Node.js 22, or Docker Desktop):
+
+```powershell
+irm https://raw.githubusercontent.com/maihathm/wishbench/main/install.ps1 | iex
+```
+
+It uses Docker with `-Docker`, otherwise runs the Hub and share service as hidden Node processes started at sign-in (a `Wishbench.cmd` in the Startup folder; `-NoAutostart` skips it). Other options: `-Dir`, `-Port`, `-NoStart`. To pass options, download [`install.ps1`](install.ps1) and run `./install.ps1 -Docker`.
+
+The Linux script puts the workspace in `~/wishbench` and the code in `~/wishbench/apps`, starts the Hub on `http://127.0.0.1:8787` and prints the one-time setup code for the first login. Options go after `bash -s --`: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. It never uses sudo or opens a port beyond 127.0.0.1; to read it first, download [`install.sh`](install.sh) and run `bash install.sh`. The same steps by hand:
 
 **Docker (recommended).** The most contained setup: agents only see the mounted workspace and the container's own home. The image includes Claude Code and Codex. Sign them in with `docker compose exec -it research-hub claude` / `codex login --device-auth`, or from the **Connections** page (a `claude setup-token` token, a Codex `auth.json`). Details, GPUs and limits: [docker/README.md](docker/README.md).
 
@@ -411,7 +419,7 @@ No. The Hub is a small Node.js app. The GPU page is optional and only shows GPUs
 <details>
 <summary><b>Does it work on Windows or macOS?</b></summary>
 
-It is developed and tested on Linux. The Hub is plain Node.js and should run on macOS; on Windows use WSL2 or Docker. Some features assume Linux tools (`/proc/meminfo`, `nvidia-smi`, systemd). Reports and fixes are welcome.
+It is developed on Linux. CI runs a smoke test (server start, files, chat with a file attachment, agent CLI through an npm `.cmd` shim, path checks) and the installer on Ubuntu, Windows and macOS. On Windows, install with `install.ps1` (native Node.js or Docker Desktop); WSL2 also works. Differences on Windows: the GPU page watches machines over SSH only, and there are no systemd units (the installer adds a Startup-folder entry instead). Reports and fixes are welcome: see [how to help test](docs/help-test.md).
 </details>
 
 <details>

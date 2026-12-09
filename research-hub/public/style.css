@@ -55,6 +55,10 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
   padding: 10px max(16px, env(safe-area-inset-left)); background: var(--bg); border-bottom: 1px solid var(--border);
 }
 .brand { font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.brandrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.themebtn { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; border-color: transparent; background: transparent; color: var(--muted); }
+.themebtn:hover { color: var(--text); background: var(--surface-2); }
+.themebtn .ic { width: 18px; height: 18px; }
 .brand::before { content: ""; width: 22px; height: 22px; border-radius: 6px; background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 8h8a5 5 0 010 10h-3v6h-5z' fill='white'/%3E%3C/svg%3E") center/16px no-repeat; }
 .top nav { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .top nav::-webkit-scrollbar { display: none; }
@@ -131,6 +135,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
   .act > span:nth-child(3) { grid-column: 1 / -1; }
   .top { gap: 10px; padding-left: 12px; padding-right: 12px; }
   .brand { display: none; }
+  .brandrow { order: 10; margin-left: auto; flex: none; }
   #q { flex-basis: 100%; }
   #sort { flex: 1; }
   #agentStatus { display: none; }
@@ -340,7 +345,8 @@ a.chip { display: inline-block; }
     position: fixed; inset: 0 auto 0 0; width: 232px; flex-direction: column; align-items: stretch; gap: 4px;
     padding: 18px 14px; background: var(--side); border-bottom: 0; border-right: 1px solid var(--border); overflow-y: auto;
   }
-  .brand { font-size: 17px; padding: 2px 8px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .brandrow { padding: 2px 0 10px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .brand { font-size: 17px; flex: 1; min-width: 0; }
   .navlabel { display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 8px 10px 6px; }
   .top nav { flex-direction: column; gap: 2px; overflow: visible; }
   .top nav a { display: flex; align-items: center; gap: 12px; padding: 8px 10px; font-size: 14px; color: var(--muted); }
@@ -384,7 +390,7 @@ a.tile.kpi:hover { border-color: var(--border-strong); }
 
 /* ================= Chat ================= */
 .chat { gap: 0; min-height: 460px; position: relative; }
-.chat.drop::after { content: "Thả ảnh vào đây"; position: absolute; inset: 0; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--accent); font-weight: 600; z-index: 4; }
+.chat.drop::after { content: attr(data-drop); position: absolute; inset: 0; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--accent); font-weight: 600; z-index: 4; }
 .chathead { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-bg); color: var(--accent-text); flex: none; }
 .avatar .ic { width: 18px; height: 18px; }
@@ -415,12 +421,27 @@ a.tile.kpi:hover { border-color: var(--border-strong); }
 .atts { display: flex; gap: 8px; flex-wrap: wrap; padding: 2px 0 8px; }
 .att { position: relative; }
 .att img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); display: block; }
+.attf { display: flex; align-items: center; gap: 6px; max-width: 240px; height: 40px; padding: 0 12px 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+.attf .ic { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.attf .faint { white-space: nowrap; flex: none; }
+.attname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mfiles { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.mfile { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; text-decoration: none; }
+.mfile:hover { border-color: var(--border-strong); }
+.mfile .ic { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.mfile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .att button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: 13px; line-height: 1; background: var(--text); color: var(--bg); border: 0; }
 .chatwrap { grid-template-columns: 270px minmax(0, 1fr); align-items: start; }
 .chatwrap > .card:first-child { position: sticky; top: 16px; max-height: calc(100vh - 60px); overflow: auto; }
 .chatlist { display: grid; gap: 2px; }
 .chatlist a { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-height: 1.4; }
 .chatlist a.on { background: var(--accent-bg); color: var(--accent-text); }
+/* Trang Chat: khung chat cao đúng màn hình, vùng tin nhắn lấy phần còn lại (đầu, đính kèm, hàng đợi không đẩy ô nhập ra ngoài). */
+@media (min-width: 861px) {
+  .chatwrap > .chat { display: flex; flex-direction: column; height: calc(100vh - 32px); height: calc(100dvh - 32px); min-height: 460px; }
+  .chatwrap > .chat .msgwrap { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+  .chatwrap > .chat .msgs { height: auto; flex: 1 1 0; min-height: 120px; }
+}
 @media (max-width: 860px) { .msgs { height: 58vh; } .chatwrap > .card:first-child { position: static; max-height: 30vh; } .msg { max-width: 90%; } }
 .paper .msgs { height: 52vh; }
 
@@ -587,8 +608,20 @@ button.fitem:hover { background: var(--surface-2); }
 .dl.del { background: color-mix(in srgb, var(--err) 16%, transparent); }
 .dl.add .sg { color: var(--ok); } .dl.del .sg { color: var(--err); }
 .dl.skip { display: block; padding: 3px 12px; color: var(--muted); background: var(--surface-2); font-family: var(--font); font-size: 12px; }
-.chatsub .ctx { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.chathead > .grow { overflow: hidden; }
+.chatsub .ctx { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 80px; }
+.chathead > .grow { overflow: hidden; flex: 1 1 260px; }
+.chatsub > span:not(.ctx) { white-space: nowrap; flex: none; }
+.chatacts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; max-width: 60%; }
+.chatacts .ghost { display: inline-flex; align-items: center; gap: 4px; }
+.chatacts .ghost .ic { width: 15px; height: 15px; }
+@media (min-width: 561px) { .chathead { flex-wrap: nowrap; } .chathead > .grow { flex: 1 1 0; min-width: 240px; } .chatacts { flex: 0 1 auto; } }
+@media (max-width: 560px) {
+  .chathead { gap: 6px 4px; }
+  .chathead > .grow { flex-basis: calc(100% - 50px); }
+  .chatacts { max-width: none; width: 100%; justify-content: flex-start; }
+  .chatacts .ghost { padding: 4px 8px; font-size: 12px; }
+  .chatsub .ctx { display: none; }
+}
 @media (max-width: 860px) { .paper, .chatwrap { grid-template-columns: minmax(0, 1fr); } .crow .faint { display: none; } }
 @media (max-width: 899px) { .wside { flex-wrap: wrap; overflow: visible; } .wside a { padding: 3px 8px; font-size: 13px; border: 1px solid var(--border); border-radius: 99px; } .wside a svg { display: none; } .crumbs { min-width: 0; } }
 
@@ -1334,3 +1367,6 @@ details.card.fold > summary:hover { background: none; }
 .chg.reh .rfiles { display: grid; gap: 4px; }
 .chg.reh .rfile .row { gap: 6px; }
 .chg.reh.rdone .rfiles { opacity: .75; }
+
+/* Tổng token của cuộc chat trong dòng trạng thái */
+.ctok { font-variant-numeric: tabular-nums; padding: 0 8px; border-left: 1px solid var(--border); white-space: nowrap; }

@@ -497,6 +497,7 @@ function convMarkdown(chat, turns, agentLabel) {
     if (t.user) {
       out.push(`**${__("Bạn")}**${t.ts ? ` · ${fmtTs(t.ts)}` : ''}`, '', t.user.text || '');
       if (t.user.images?.length) out.push('', __("[{0} ảnh đính kèm]", [t.user.images.length]));
+      if (t.user.files?.length) out.push('', __("[File đính kèm: {0}]", [t.user.files.map(fileOrig).join(', ')]));
       out.push('');
     }
     for (const it of t.items) {
@@ -547,7 +548,7 @@ function openConvReader(chat) {
     let h = `<section class="cturn" id="cv-t${i}" data-turn="${i}">`;
     if (t.user) {
       h += `<div class="cvhead"><b class="cvwho">${__("Bạn")}</b>${t.ts ? `<time class="small muted">${esc(fmtTs(t.ts))}</time>` : ''}<span class="grow"></span><span class="small faint">#${i + 1}</span></div>`;
-      h += `<div class="cvuser">${(t.user.images || []).length ? `<div class="mimgs">${t.user.images.map((n) => `<img src="/api/chats/${esc(chat.id)}/images/${esc(n)}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy">`).join('')}</div>` : ''}${esc(t.user.text)}</div>`;
+      h += `<div class="cvuser">${(t.user.images || []).length ? `<div class="mimgs">${t.user.images.map((n) => `<img src="/api/chats/${esc(chat.id)}/images/${esc(n)}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy">`).join('')}</div>` : ''}${fileChips(chat.id, t.user.files)}${esc(t.user.text)}</div>`;
     }
     for (const it of t.items) {
       if (it.k === 'text') h += `<div class="cvhead"><b class="cvwho ai">${esc(agentLabel)}</b><span class="small muted mono">${esc(modelOf(it))}</span>${it.ts ? `<time class="small muted">${esc(fmtTs(it.ts))}</time>` : ''}</div><div class="cvans">${md(it.text)}</div>`;
@@ -821,8 +822,15 @@ const ICON = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L21 2M17 6l3 3M15 8l2 2"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20.5 14.5A8.5 8.5 0 019.5 3.5a8.5 8.5 0 1011 11z"/>',
+  clip: '<path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9"/>',
+  file: '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/>',
 };
 const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
+// File đính kèm trong chat: tên lưu là <16 hex>-<tên gốc>.
+const fileOrig = (n) => String(n).replace(/^[a-f0-9]{16}-/, '');
+const fileChips = (chatId, names) => (names || []).length ? `<div class="mfiles">${names.map((n) => `<a class="mfile" href="/api/chats/${esc(chatId)}/files/${encodeURIComponent(n)}" download title="${esc(__("Tải file đính kèm"))}">${icon('file')}<span>${esc(fileOrig(n))}</span></a>`).join('')}</div>` : '';
 const gb = (b) => (b / 1073741824 >= 1000 ? `${(b / 1099511627776).toFixed(2)} TB` : `${(b / 1073741824).toFixed(1)} GB`);
 const pct = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
 const bar = (p, warn = 80) => `<div class="bar"><i style="width:${p}%" class="${p >= warn ? 'hot' : ''}"></i></div>`;
@@ -987,7 +995,7 @@ const whenTime = (t) => { const d = new Date(t); const same = d.toDateString() =
 // Gợi ý ngắn cho menu bàn giao: còn bao nhiêu quota.
 function usageHint(a) {
   const u = a.usage;
-  if (a.kind === 'codex' && u?.limits) {
+  if ((a.kind === 'codex' || a.kind === 'claude') && u?.limits?.primary) {
     const p = u.limits.primary, s = u.limits.secondary;
     const pp = p && !p.stale ? p.usedPercent : 0, sp = s && !s.stale ? s.usedPercent : 0;
     return { text: `${__("5 giờ {0}% · tuần {1}%", [Math.round(pp), Math.round(sp)])}`, warn: pp >= 90 || sp >= 90 };
@@ -1001,6 +1009,13 @@ function dayBars(days) {
   const max = Math.max(...days.map((d) => d.tokens), 1);
   return `<div class="ubars" role="img" aria-label="${esc(__("Token 7 ngày"))}: ${days.map((d) => `${d.date.slice(5)} ${ktok(d.tokens)}`).join(', ')}">${days.map((d) => `<span class="ub" title="${esc(d.date.slice(5).split('-').reverse().join('/'))}: ${ktok(d.tokens)} token"><i style="height:${d.tokens ? Math.max(6, Math.round(d.tokens / max * 100)) : 0}%"></i></span>`).join('')}</div>`;
 }
+// Bật % quota cho Claude (status line), dùng chung cho mọi nơi vẽ thẻ quota.
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-slon]'); if (!b) return;
+  b.disabled = true;
+  try { await api('/api/usage/claude-statusline', { method: 'POST', json: { agent: b.dataset.slon } }); toast(__("Đã bật. Khởi động lại Claude Code; % quota hiện sau câu trả lời kế tiếp.")); route(); }
+  catch (x) { toast(x.message); b.disabled = false; }
+});
 function usageTile(use) {
   if (!use?.agents?.length) return '';
   const meter = (label, w) => {
@@ -1015,15 +1030,26 @@ function usageTile(use) {
     if (a.kind === 'codex' && u.available) {
       body = u.limits ? `${meter(__("5 giờ"), u.limits.primary)}${meter(__("Tuần"), u.limits.secondary)}` : __("<p class=\"small muted\">Chưa có số liệu giới hạn.</p>");
       body += `<div class="row small muted"><span class="grow">${__("24 giờ {0} · 7 ngày {1} token", [ktok(u.day), ktok(u.week)])}${u.limits?.plan ? ` ${__("· gói")} ${esc(u.limits.plan)}` : ''}</span>${dayBars(u.days)}</div>`;
-    } else if (a.kind === 'claude' && u.available) {
-      body = `<div class="row small"><span class="grow">${u.block ? `${__("Khung 5 giờ: <b>{0}</b> token · {1} lượt · hết khung", [ktok(u.block.tokens), u.block.messages])} ${whenTime(u.block.end)}` : __("<span class=\"muted\">Khung 5 giờ hiện chưa dùng</span>")}</span></div>
+    } else if (a.kind === 'claude' && (u.available || u.limits || u.statusline)) {
+      body = u.limits ? `${meter(__("5 giờ"), u.limits.primary)}${meter(__("7 ngày"), u.limits.secondary)}${u.limits.spend ? meter(__("Hạn mức chi"), u.limits.spend) : ''}`
+        : u.statusline?.installed ? `<p class="small muted" style="margin:2px 0">${__("Đã bật ghi % quota; số liệu hiện sau câu trả lời kế tiếp trong Claude Code (VS Code hoặc terminal).")}</p>`
+        : isOwner() ? `<p class="small muted row" style="margin:2px 0"><span class="grow">${__("Claude chỉ báo % quota cho status line.")}</span><button type="button" class="small" data-slon="${esc(a.id)}" title="${esc(__("Thêm status line của Wishbench vào settings.json của tài khoản này (status line cũ vẫn chạy). Tắt lại được bất cứ lúc nào."))}">${__("Bật % quota")}</button></p>` : '';
+      if (u.available) body += `<div class="row small"><span class="grow">${u.block ? `${__("Khung 5 giờ: <b>{0}</b> token · {1} lượt · hết khung", [ktok(u.block.tokens), u.block.messages])} ${whenTime(u.block.end)}` : __("<span class=\"muted\">Khung 5 giờ hiện chưa dùng</span>")}</span></div>
         <div class="row small muted"><span class="grow">${__("24 giờ {0} · 7 ngày", [ktok(u.day)])} ${ktok(u.week)}${u.models[0] ? ` ${__("· chủ yếu")} ${esc(u.models[0].model.replace(/^claude-/, ''))}` : ''}</span>${dayBars(u.days)}</div>`;
-    } else body = __("<p class=\"small muted\">CLI này không ghi số liệu quota cục bộ.</p>");
+    } else if (a.kind === 'agy' && u.windows?.length) {
+      body = u.windows.slice(0, 6).map((w) => meter(esc(w.label), w)).join('');
+    } else if (a.kind === 'agy' && u.error && !u.missing) {
+      body = `<p class="small muted" style="margin:2px 0">agy usage: ${esc(u.error)}</p>`;
+    } else return { nodata: a };
     const q = a.hub?.quota;
     if (q && (!q.resetsAt || Date.parse(q.resetsAt) > Date.now())) body += `<p class="small errtext" style="margin:4px 0 0">${q.status === 'rejected' ? __("Đã hết quota") : __("Sắp hết quota")}${q.util != null ? ` (${q.util}%)` : ''}${q.resetsAt ? ` · reset ${whenTime(q.resetsAt)}` : ''}</p>`;
     return `<div class="urow" data-agent="${esc(a.id)}"><div class="row"><b class="grow">${esc(a.label)}</b><span class="small muted">${esc(hub)}</span></div>${body}</div>`;
-  }).join('');
-  return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} Quota agent</h3>${rows}<p class="small faint" style="margin:6px 0 0">${__("Đọc từ log cục bộ của từng CLI. Claude không ghi % giới hạn, nên chỉ có số token theo khung 5 giờ.")}</p></div>`;
+  });
+  // Tài khoản không có số liệu gom vào một dòng (đỡ dài trên điện thoại).
+  const none = rows.filter((r) => typeof r === 'object').map((r) => r.nodata);
+  const html = rows.filter((r) => typeof r === 'string').join('')
+    + (none.length ? `<div class="urow"><p class="small muted" style="margin:0">${__("Không có số liệu quota cục bộ:")} ${none.map((a) => `${esc(a.label)}${a.hub.day ? ` (${a.hub.day} ${__("lần qua Hub hôm nay")})` : ''}`).join(', ')}</p></div>` : '');
+  return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} Quota agent</h3>${html}<p class="small faint" style="margin:6px 0 0">${__("Codex ghi % giới hạn trong log; Claude Code báo % qua status line của Wishbench; Antigravity đọc từ agy usage --json. Số token tính từ log cục bộ.")}</p></div>`;
 }
 
 // Diff dạng unified của git (do server tạo) → cùng kiểu hiển thị với diffHtml.
@@ -1835,31 +1861,33 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', okLab
 }
 
 // ---------------- Khung chat ----------------
-const CHAT_EMPTY = `<div class="chatempty" id="cempty"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg><b>${__("Hỏi agent ở PC lab")}</b><span class="small muted">${__("Tóm tắt paper, thêm paper từ link, đọc ảnh chụp bảng/hình, viết nháp blog… Dán ảnh bằng Ctrl+V hoặc kéo thả vào đây.")}</span></div>`;
+const CHAT_EMPTY = `<div class="chatempty" id="cempty"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg><b>${__("Hỏi agent ở PC lab")}</b><span class="small muted">${__("Tóm tắt paper, thêm paper từ link, đọc ảnh chụp bảng/hình, viết nháp blog… Dán ảnh bằng Ctrl+V, hoặc kéo thả ảnh và file (PDF, CSV…) vào đây.")}</span></div>`;
 function mountChat(el, { chatId = null, context = '', contextLabel = '', title = '', onCreate, onEvent, onNew } = {}) {
   const agents = Object.entries(status.agents || {});
   el.classList.add('chat');
+  el.dataset.drop = __("Thả ảnh hoặc file vào đây");
   el.innerHTML = `
     <div class="chathead">
       <span class="avatar">${icon('bot')}</span>
       <div class="grow" style="min-width:0">
         <div class="agentpick"><select id="agentSel" class="agentsel" aria-label="Agent">${agents.map(([k, a]) => `<option value="${esc(k)}" ${a.available ? '' : 'disabled'}>${esc(a.label)}${a.available ? '' : a.api ? __(" (thiếu khóa)") : __(" (chưa cài)")}</option>`).join('')}</select>
           <select id="modelSel" class="modelsel" aria-label="${MODEL_T.model}"></select><select id="effortSel" class="modelsel" aria-label="${MODEL_T.effort}" hidden></select></div>
-        <div class="small muted chatsub"><span class="dot" id="dot"></span><span id="state">${__("Sẵn sàng")}</span><span class="ctx ellipsis">${__("Ngữ cảnh:")} ${esc(context ? contextLabel || context : __("toàn bộ Wishbench"))}</span></div>
+        <div class="small muted chatsub"><span class="dot" id="dot"></span><span id="state">${__("Sẵn sàng")}</span><span class="ctok" id="ctok" hidden></span><span class="ctx ellipsis">${__("Ngữ cảnh:")} ${esc(context ? contextLabel || context : __("toàn bộ Wishbench"))}</span></div>
       </div>
-      <span class="hwrap"><button class="ghost small" id="handoff" title="${esc(__("Chuyển cuộc này sang agent hoặc tài khoản khác (khi hết quota)"))}" hidden>${__("⇄ Bàn giao")}</button></span>
+      <div class="chatacts"><span class="hwrap"><button class="ghost small" id="handoff" title="${esc(__("Chuyển cuộc này sang agent hoặc tài khoản khác (khi hết quota)"))}" hidden>${__("⇄ Bàn giao")}</button></span>
       <button class="ghost small" id="fullConv" title="${esc(__("Đọc toàn bộ cuộc trò chuyện như một tài liệu: mục lục, tìm, chép, tải, in"))}" hidden>${__("Toàn bộ cuộc trò chuyện")}</button>
       <button class="ghost small" id="sumChat" title="${esc(__("Agent tóm tắt cuộc chat, lưu vào ghi chú và đề xuất ghi nhớ"))}" hidden>${__("📝 Tóm tắt & lưu")}</button>
-      <button class="ghost small" id="newChat" title="${esc(__("Bắt đầu cuộc trò chuyện mới"))}">${icon('plus')} ${__("Mới")}</button>
+      <button class="ghost small" id="newChat" title="${esc(__("Bắt đầu cuộc trò chuyện mới"))}">${icon('plus')} ${__("Mới")}</button></div>
     </div>
     <div class="small sumbar" id="sumInfo" hidden></div>
     <div class="msgwrap"><div class="msgs" id="msgs">${CHAT_EMPTY}</div><button type="button" class="tobottom" id="tobottom" hidden aria-label="${esc(__("Xuống cuối"))}">↓</button></div>
     <div class="qwrap" id="qwrap" hidden></div>
     <div class="composer" id="composer">
       <div class="atts" id="atts" hidden></div>
-      <textarea id="inp" rows="1" placeholder="${esc(__("Nhắn cho agent… (Enter gửi, Shift+Enter xuống dòng)"))}"></textarea>
+      <textarea id="inp" rows="1" placeholder="${esc(matchMedia('(pointer: coarse)').matches ? __("Nhắn cho agent…") : __("Nhắn cho agent… (Enter gửi, Shift+Enter xuống dòng)"))}"></textarea>
       <div class="crow">
-        <label class="iconbtn" title="${esc(__("Đính kèm ảnh"))}">${icon('image')}<input type="file" id="imgIn" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label>
+        <label class="iconbtn" title="${esc(__("Đính kèm ảnh"))}" aria-label="${esc(__("Đính kèm ảnh"))}">${icon('image')}<input type="file" id="imgIn" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label>
+        <label class="iconbtn" title="${esc(__("Đính kèm file (PDF, CSV, mã, văn bản…; tối đa 4 file, 25 MB mỗi file)"))}" aria-label="${esc(__("Đính kèm file"))}">${icon('clip')}<input type="file" id="fileIn" multiple hidden></label>
         <button type="button" class="small ghost rehbtn" id="rehearse" aria-pressed="false" title="${esc(__("Diễn tập: agent làm như thật, xong Hub cất các thay đổi file lại để bạn xem rồi chọn Áp dụng hoặc Bỏ"))}">${__("Diễn tập")}</button>
         <span class="grow faint small">${__("Rớt mạng thì agent vẫn chạy tiếp ở PC lab.")}</span>
         <button id="stop" class="small" hidden>${__("Dừng")}</button>
@@ -1869,30 +1897,53 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     <div class="err" id="cerr"></div>`;
 
   const msgs = $('#msgs', el), inp = $('#inp', el), cerr = $('#cerr', el);
-  let pending = []; // ảnh chờ gửi: {file, url}
+  // Đính kèm chờ gửi: {kind: 'img'|'file', file?, url?, ref?} — ref là tên đã có trên server (nhánh mới điền sẵn).
+  let pending = [];
+  const fmtSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
   const drawAtts = () => {
     const a = $('#atts', el);
     a.hidden = !pending.length;
-    a.innerHTML = pending.map((p, i) => `<span class="att"><img src="${p.url}" alt=""><button type="button" data-rm="${i}" aria-label="${esc(__("Bỏ ảnh"))}">×</button></span>`).join('');
+    a.innerHTML = pending.map((p, i) => p.kind === 'img'
+      ? `<span class="att"><img src="${p.url}" alt=""><button type="button" data-rm="${i}" aria-label="${esc(__("Bỏ ảnh"))}">×</button></span>`
+      : `<span class="att attf" title="${esc(p.file?.name || fileOrig(p.ref))}">${icon('file')}<span class="attname">${esc(p.file?.name || fileOrig(p.ref))}</span>${p.file ? `<span class="faint">${fmtSize(p.file.size)}</span>` : ''}<button type="button" data-rm="${i}" aria-label="${esc(__("Bỏ file"))}">×</button></span>`).join('');
   };
-  const addFiles = (files) => {
+  const IMG_OK = /^image\/(png|jpeg|gif|webp)$/;
+  // asFile: chọn từ nút ghim (ảnh cũng gửi như file, không xem trước).
+  const addFiles = (files, asFile = false) => {
     for (const f of files) {
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { cerr.textContent = __("Chỉ nhận ảnh PNG, JPG, GIF, WebP"); continue; }
-      if (f.size > 10 * 1024 * 1024) { cerr.textContent = __("Ảnh tối đa 10 MB"); continue; }
-      if (pending.length >= 4) { cerr.textContent = __("Tối đa 4 ảnh mỗi tin"); break; }
-      pending.push({ file: f, url: URL.createObjectURL(f) });
+      const img = !asFile && IMG_OK.test(f.type);
+      if (img) {
+        if (f.size > 10 * 1024 * 1024) { cerr.textContent = __("Ảnh tối đa 10 MB"); continue; }
+        if (pending.filter((p) => p.kind === 'img').length >= 4) { cerr.textContent = __("Tối đa 4 ảnh mỗi tin"); break; }
+        pending.push({ kind: 'img', file: f, url: URL.createObjectURL(f) });
+      } else {
+        if (f.size > 25 * 1024 * 1024) { cerr.textContent = __("{0}: file tối đa 25 MB", [f.name]); continue; }
+        if (!f.size) { cerr.textContent = __("{0}: file rỗng", [f.name]); continue; }
+        if (pending.filter((p) => p.kind === 'file').length >= 4) { cerr.textContent = __("Tối đa 4 file mỗi tin"); break; }
+        pending.push({ kind: 'file', file: f });
+      }
     }
     drawAtts();
   };
-  $('#atts', el).onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) { URL.revokeObjectURL(pending[b.dataset.rm].url); pending.splice(+b.dataset.rm, 1); drawAtts(); } };
+  $('#atts', el).onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) { const p = pending[b.dataset.rm]; if (p.url && p.file) URL.revokeObjectURL(p.url); pending.splice(+b.dataset.rm, 1); drawAtts(); } };
   $('#imgIn', el).onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
-  inp.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/')); if (fs.length) { e.preventDefault(); addFiles(fs); } });
+  $('#fileIn', el).onchange = (e) => { addFiles([...e.target.files], true); e.target.value = ''; };
+  inp.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
   el.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.classList.add('drop'); } });
   el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
   el.addEventListener('drop', (e) => { el.classList.remove('drop'); if (e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
   const grow = () => { inp.style.height = 'auto'; inp.style.height = `${Math.min(inp.scrollHeight, 220)}px`; };
   inp.addEventListener('input', grow);
   let es = null, count = 0, alive = true, isRunning = false, reconnectTimer = null;
+  // Tổng token/chi phí của cả cuộc chat (cộng các sự kiện usage), hiện ở dòng trạng thái.
+  let tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, usd: 0, est: false, turns: 0 };
+  const drawTot = () => {
+    const t = $('#ctok', el); if (!t) return;
+    t.hidden = !tot.turns;
+    if (!tot.turns) return;
+    t.textContent = `Σ ${ktok(tot.input + tot.cacheWrite + tot.output)} token${tot.usd ? ` · ${tot.est ? '≈' : ''}${usd(tot.usd)}` : ''}`;
+    t.title = [__("Cả cuộc chat ({0} lượt)", [tot.turns]), __("Token vào {0}, ra {1}", [tot.input + tot.cacheWrite, tot.output]), tot.cacheRead ? __("đọc cache {0}", [tot.cacheRead]) : '', tot.est ? __("Chi phí tương đương giá API; với gói Pro/Max không bị trừ tiền") : ''].filter(Boolean).join(' · ');
+  };
   const firstAvail = preferredAgent(agents.filter(([, a]) => a.available));
   if (firstAvail) $('#agentSel', el).value = firstAvail;
   let curAgent = $('#agentSel', el).value;
@@ -1996,7 +2047,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
   function add(ev) {
     const stick = atBottom();
     $('#cempty', el)?.remove();
-    if (ev.t === 'user') { $('#agentSel', el).disabled = true; msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${(ev.images || []).length ? `<div class="mimgs">${ev.images.map((n) => `<a href="/api/chats/${chatId}/images/${n}" target="_blank" rel="noopener"><img src="/api/chats/${chatId}/images/${n}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy"></a>`).join('')}</div>` : ''}${esc(ev.text)}${chatId && ev.n != null ? `<div class="mact"><button type="button" class="ghost small" data-branch="${ev.n}" title="${esc(__("Mở cuộc chat mới từ trước tin nhắn này, điền sẵn tin để sửa; cuộc cũ giữ nguyên"))}">⑂ ${__("Rẽ nhánh")}</button><button type="button" class="ghost small" data-rewind="${ev.n}" title="${esc(__("Như rẽ nhánh, và hoàn tác các file agent đã đổi từ lượt này trở đi"))}">↶ ${__("Tua lại")}</button></div>` : ''}</div>`); }
+    if (ev.t === 'user') { $('#agentSel', el).disabled = true; msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${(ev.images || []).length ? `<div class="mimgs">${ev.images.map((n) => `<a href="/api/chats/${chatId}/images/${n}" target="_blank" rel="noopener"><img src="/api/chats/${chatId}/images/${n}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy"></a>`).join('')}</div>` : ''}${fileChips(chatId, ev.files)}${esc(ev.text)}${chatId && ev.n != null ? `<div class="mact"><button type="button" class="ghost small" data-branch="${ev.n}" title="${esc(__("Mở cuộc chat mới từ trước tin nhắn này, điền sẵn tin để sửa; cuộc cũ giữ nguyên"))}">⑂ ${__("Rẽ nhánh")}</button><button type="button" class="ghost small" data-rewind="${ev.n}" title="${esc(__("Như rẽ nhánh, và hoàn tác các file agent đã đổi từ lượt này trở đi"))}">↶ ${__("Tua lại")}</button></div>` : ''}</div>`); }
     else if (ev.t === 'text') {
       hasAnswer = true;
       const last = msgs.lastElementChild;
@@ -2047,6 +2098,9 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       // Token và chi phí của lượt này, ghi ở chân câu trả lời cuối.
       const last = [...msgs.querySelectorAll('.msg.ai')].at(-1);
       const txt = usageText(ev);
+      tot.turns++; tot.input += ev.input || 0; tot.output += ev.output || 0; tot.cacheRead += ev.cacheRead || 0; tot.cacheWrite += ev.cacheWrite || 0;
+      if (ev.usd != null) { tot.usd += ev.usd; tot.est ||= !!ev.est; }
+      drawTot();
       if (last && txt) { let u = $('.musage', last); if (!u) { u = document.createElement('span'); u.className = 'musage'; const mm = $('.mmodel', last); if (mm) mm.after(u); else $('.mact', last)?.prepend(u); } u.textContent = txt; u.title = usageTitle(ev); }
     }
     else if (ev.t === 'state') { if (ev.state === 'running') { runModel = ev.model || null; runEffort = ev.effort || null; } setRunning(ev.state === 'running'); }
@@ -2068,7 +2122,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     w.innerHTML = (qPaused ? `<div class="qpause" role="status"><b>${__("Hàng đợi tạm dừng")}</b><span class="small muted">· ${esc(Q_REASON[qPaused] || qPaused)}</span><span class="grow"></span><button type="button" class="small primary" data-qresume>${__("Tiếp tục")}</button><button type="button" class="small ghost" data-qclear>${__("Xóa hàng đợi")}</button></div>` : '')
       + queue.map((q, i) => `<div class="qmsg" data-qid="${esc(q.id)}">
         <div class="qhead small"><span class="qlabel">${__("Chờ gửi #{0}", [i + 1])}</span><span class="grow"></span>${qEdit?.id === q.id ? '' : `<button type="button" class="ghost small" data-qedit>${__("Sửa")}</button><button type="button" class="ghost small" data-qrm>${__("Bỏ")}</button>`}</div>
-        ${(q.images || []).length ? `<div class="mimgs">${q.images.map((n) => `<img src="/api/chats/${chatId}/images/${esc(n)}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy">`).join('')}</div>` : ''}
+        ${(q.images || []).length ? `<div class="mimgs">${q.images.map((n) => `<img src="/api/chats/${chatId}/images/${esc(n)}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy">`).join('')}</div>` : ''}${fileChips(chatId, q.files)}
         ${qEdit?.id === q.id ? `<textarea class="qedit" rows="3" aria-label="${esc(__("Sửa tin trong hàng đợi"))}">${esc(qEdit.draft)}</textarea><div class="row qeditrow"><span class="grow"></span><button type="button" class="ghost small" data-qcancel>${__("Hủy")}</button><button type="button" class="primary small" data-qsave>${__("Lưu")}</button></div>` : `<div class="qtext">${esc(q.text)}</div>`}
       </div>`).join('');
     if (focused) $('#qwrap textarea', el)?.focus();
@@ -2113,6 +2167,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
 
   async function open(id) {
     chatId = id; count = 0; msgs.innerHTML = id ? '' : CHAT_EMPTY;
+    tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, usd: 0, est: false, turns: 0 }; drawTot();
     hasAnswer = false; showSummary(null); runModel = null; runEffort = null; qEdit = null; setQueue({ queue: [] });
     if (!id) { $('#agentSel', el).disabled = false; curAgent = $('#agentSel', el).value; setRunning(false); picker.load(curAgent, preferredModelFor(curAgent)); return; }
     try {
@@ -2131,13 +2186,25 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       msgs.scrollTop = msgs.scrollHeight;
       connect();
       // Nhánh vừa tạo: điền sẵn tin nhắn đã chọn để sửa rồi gửi.
-      try { const k = `hub.chatDraft.${id}`, dr = sessionStorage.getItem(k); if (dr != null) { sessionStorage.removeItem(k); if (!inp.value) { inp.value = dr; inp.dispatchEvent(new Event('input')); inp.focus(); } } } catch {}
+      try {
+        const k = `hub.chatDraft.${id}`, raw = sessionStorage.getItem(k);
+        if (raw != null) {
+          sessionStorage.removeItem(k);
+          let dr; try { dr = JSON.parse(raw); } catch { dr = null; }
+          if (!dr || typeof dr !== 'object') dr = { text: raw };
+          if (!inp.value) { inp.value = dr.text || ''; inp.dispatchEvent(new Event('input')); inp.focus(); }
+          // Đính kèm của tin gốc đã được chép sang cuộc mới: gửi lại theo tên, không cần tải lên lần nữa.
+          for (const n of dr.images || []) pending.push({ kind: 'img', ref: n, url: `/api/chats/${id}/images/${n}` });
+          for (const n of dr.files || []) pending.push({ kind: 'file', ref: n });
+          drawAtts();
+        }
+      } catch {}
     } catch (e) { cerr.textContent = e.message; }
   }
 
   async function send() {
     const text = inp.value.trim();
-    if (!text && !pending.length) { cerr.textContent = __("Nhập tin nhắn trước"); return; }
+    if (!text && !pending.length) { cerr.textContent = __("Nhập tin nhắn trước"); inp.focus(); return; }
     // Agent đang trả lời (hoặc hàng đợi đang gửi dở) thì xếp hàng; server gửi lần lượt khi agent xong.
     const toQueue = !!chatId && (isRunning || (queue.length > 0 && !qPaused));
     cerr.textContent = '';
@@ -2150,20 +2217,29 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
         onCreate?.(c.id);
         connect();
       }
-      let images = [];
-      if (pending.length) {
+      const images = pending.filter((p) => p.kind === 'img' && p.ref).map((p) => p.ref);
+      const files = pending.filter((p) => p.kind === 'file' && p.ref).map((p) => p.ref);
+      const newImgs = pending.filter((p) => p.kind === 'img' && !p.ref), newFiles = pending.filter((p) => p.kind === 'file' && !p.ref);
+      if (newImgs.length) {
         const fd = new FormData();
-        for (const p of pending) fd.append('image', p.file);
-        images = (await api(`/api/chats/${chatId}/images`, { method: 'POST', form: fd })).images;
+        for (const p of newImgs) fd.append('image', p.file);
+        const r = (await api(`/api/chats/${chatId}/images`, { method: 'POST', form: fd })).images;
+        r.forEach((n, i) => { newImgs[i].ref = n; }); images.push(...r);
+      }
+      if (newFiles.length) {
+        const fd = new FormData();
+        for (const p of newFiles) fd.append('file', p.file, p.file.name);
+        const r = (await api(`/api/chats/${chatId}/files`, { method: 'POST', form: fd })).files.map((x) => x.name);
+        r.forEach((n, i) => { newFiles[i].ref = n; }); files.push(...r);
       }
       const rehearse = $('#rehearse', el).getAttribute('aria-pressed') === 'true';
       if (rehearse && toQueue) throw new Error(__("Đợi agent trả lời xong rồi mới gửi diễn tập"));
       inp.value = ''; grow();
-      if (toQueue) setQueue(await api(`/api/chats/${chatId}/queue`, { method: 'POST', json: { text, images } }));
-      else await api(`/api/chats/${chatId}/messages`, { method: 'POST', json: { text, images, ...(rehearse ? { rehearse: true } : {}) } });
+      if (toQueue) setQueue(await api(`/api/chats/${chatId}/queue`, { method: 'POST', json: { text, images, files } }));
+      else await api(`/api/chats/${chatId}/messages`, { method: 'POST', json: { text, images, files, ...(rehearse ? { rehearse: true } : {}) } });
       if (rehearse) $('#rehearse', el).setAttribute('aria-pressed', 'false');
       $('#agentSel', el).disabled = true;
-      pending.forEach((p) => URL.revokeObjectURL(p.url)); pending = []; drawAtts();
+      pending.forEach((p) => { if (p.url && p.file) URL.revokeObjectURL(p.url); }); pending = []; drawAtts();
     } catch (e) { cerr.textContent = e.message; inp.value = inp.value || text; }
   }
 
@@ -2211,7 +2287,9 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       openMdReader(m.dataset.raw, $('.mmodel', m)?.textContent || '');
     }
   });
-  inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+  // Bàn phím cảm ứng: Enter xuống dòng, gửi bằng nút. Ctrl/⌘+Enter luôn gửi.
+  const touch = matchMedia('(pointer: coarse)').matches;
+  inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && ((!e.shiftKey && !touch) || e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } };
   inp.oninput = () => { cerr.textContent = ''; };
   $('#stop', el).onclick = () => api(`/api/chats/${chatId}/stop`, { method: 'POST' }).catch((e) => toast(e.message));
   $('#sumChat', el).onclick = async () => {
@@ -2230,7 +2308,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     b.disabled = true;
     try {
       const r = await api(`/api/chats/${chatId}/branch`, { method: 'POST', json: { at: +(b.dataset.branch ?? b.dataset.rewind), rewind } });
-      try { sessionStorage.setItem(`hub.chatDraft.${r.id}`, r.draft || ''); } catch {}
+      try { sessionStorage.setItem(`hub.chatDraft.${r.id}`, JSON.stringify({ text: r.draft || '', images: r.images || [], files: r.files || [] })); } catch {}
       if (rewind) toast(r.reverted.conflicts.length ? __("Đã hoàn tác {0} file; {1} file giữ nguyên vì đã sửa sau", [r.reverted.done.length, r.reverted.conflicts.length]) : __("Đã hoàn tác {0} file", [r.reverted.done.length]));
       location.hash = `#/chat/${r.id}`;
     } catch (err) { toast(err.message); b.disabled = false; }
@@ -4195,6 +4273,25 @@ async function loadPrefs() {
   return prefsCur;
 }
 const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+// Nút sáng/tối cạnh tên app: đổi qua lại giữa Sáng và Tối (Cài đặt → Giao diện vẫn có "Theo hệ thống").
+function themeBtn() {
+  const b = document.getElementById('themeBtn');
+  if (!b) return;
+  const dark = isDark(), t = dark ? __("Chuyển sang chế độ sáng") : __("Chuyển sang chế độ tối");
+  b.innerHTML = icon(dark ? 'sun' : 'moon');
+  b.title = t; b.setAttribute('aria-label', t); b.hidden = false;
+}
+async function toggleTheme() {
+  const theme = isDark() ? 'light' : 'dark';
+  const p = { ...(prefsCur || cachedPrefs() || {}), theme };
+  window.hubApplyPrefs?.(p); window.hubSavePrefsCache?.(p);
+  if (prefsCur) prefsCur.theme = theme;
+  if (document.getElementById('appear')) route(); // trang Cài đặt đang mở: vẽ lại lựa chọn
+  try { const r = await api('/api/prefs', { method: 'PUT', json: { theme } }); prefsCur = r; } catch (e) { toast(e.message); }
+}
+// Cập nhật biểu tượng mỗi khi chế độ đổi (nút này, trang Cài đặt, máy chủ, hay hệ điều hành).
+new MutationObserver(themeBtn).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', themeBtn);
 
 function appearanceCard() {
   const T = APPEAR_T;
@@ -4489,7 +4586,7 @@ async function renderConnections() {
   const A = ACC_T;
   const accRows = d.accounts.map((a) => `<div class="crow2" data-acc="${esc(a.name)}" data-acctype="${esc(a.type)}"><span class="grow"><b>${A.typeLabel[a.type] || esc(a.type)} (${esc(a.name)})</b><br><span class="small muted">${a.kind ? `${A.via} ${esc(a.kind)}` : A.noCred} · agent <code>${esc(a.agent)}</code></span>${quota(a.agent)}</span>${own ? `<button class="small ghost errtext" data-accrm="${esc(a.name)}" data-acctype="${esc(a.type)}">${A.remove}</button>` : ''}</div>`).join('');
   const kinds = d.kinds;
-  const provRows = d.providers.map((p) => `<div class="crow2" data-prov="${esc(p.id)}"><span class="grow" style="min-width:0"><b>${esc(p.label)}</b> <span class="small muted mono">api:${esc(p.id)}</span><br>
+  const provRows = d.providers.map((p) => `<div class="crow2" data-prov="${esc(p.id)}"><span class="grow"><b>${esc(p.label)}</b> <span class="small muted mono">api:${esc(p.id)}</span><br>
       <span class="small muted">${esc(kinds[p.kind]?.label || p.kind)} · ${esc(p.model)}${p.baseURL ? ` · <span class="mono">${esc(p.baseURL)}</span>` : ''} · ${p.hasKey ? `${__("khóa")} ${esc(p.keyHint)}` : __("không có khóa")}</span>
       <br><span class="small ${p.capMonth && p.month.usd >= 0.8 * p.capMonth ? 'errtext' : 'muted'}" data-pspend="${esc(p.id)}">${__("Tháng này:")} ${p.priceIn != null || p.priceOut != null ? usd(p.month.usd) : `${ktok(p.month.input + p.month.output)} token`}${p.capMonth ? ` / ${usd(p.capMonth)}` : ''} · ${__("{0} lượt", [p.month.runs])}${p.priceIn == null && p.priceOut == null ? ` · ${__("chưa đặt giá")}` : ''}</span>
       <span class="small ptest" data-ptest-out="${esc(p.id)}"></span></span>
@@ -4620,6 +4717,8 @@ else {
   await Promise.all([refreshStatus(), loadPrefs()]);
   await loadPluginNav();
   document.querySelector('#palBtn')?.addEventListener('click', openPalette);
+  document.querySelector('#themeBtn')?.addEventListener('click', toggleTheme);
+  themeBtn();
   every(refreshStatus, 30000);
   route();
 }

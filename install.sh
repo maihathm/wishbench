@@ -34,8 +34,8 @@ main() {
   local port_set=1
   if [ -z "$port" ]; then
     port_set=0
-    port="$(sed -n 's/^HUB_PORT=//p' "$dir/apps/docker/.env" 2>/dev/null | tail -1)"
-    [ -n "$port" ] || port="$(sed -n 's/^Environment=PORT=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/wishbench.service" 2>/dev/null | tail -1)"
+    port="$(sed -n 's/^HUB_PORT=//p' "$dir/apps/docker/.env" 2>/dev/null | tail -1 || true)"
+    [ -n "$port" ] || port="$(sed -n 's/^Environment=PORT=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/wishbench.service" 2>/dev/null | tail -1 || true)"
     port="${port:-8787}"
   fi
   case "$port" in ''|*[!0-9]*) die "--port must be a number" ;; esac

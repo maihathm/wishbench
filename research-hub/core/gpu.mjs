@@ -53,7 +53,7 @@ export function readHosts(file = HOSTS_FILE()) {
 
 function run(cmd, args) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: TIMEOUT, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
+    execFile(cmd, args, { timeout: TIMEOUT, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024, encoding: 'utf8', windowsHide: true }, (err, stdout, stderr) => {
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, enoent: err?.code === 'ENOENT', killed: !!err?.killed, stdout: stdout || '', stderr: stderr || '' });
     });
   });
@@ -112,6 +112,8 @@ export function parseOutput(text) {
 async function probe(h) {
   const base = { name: h.name, kind: h.kind, target: h.kind === 'ssh' ? `${h.ssh}${h.port !== 22 ? `:${h.port}` : ''}` : os.hostname(), gpus: [], jobs: [] };
   let r;
+  // Windows không có sh: trang GPU chỉ theo dõi máy SSH; GPU của máy này vẫn hiện ở Tổng quan (nvidia-smi).
+  if (h.kind === 'local' && process.platform === 'win32') return { ...base, state: 'none', message: 'Trên Windows, trang GPU theo dõi máy qua SSH; GPU của máy này xem ở Tổng quan.' };
   if (h.kind === 'local') r = await run('sh', ['-c', SCRIPT]);
   else r = await run('ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'LogLevel=ERROR',
     '-p', String(h.port), '--', h.ssh, `sh -c '${SCRIPT}'`]);

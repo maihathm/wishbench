@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/maihathm/wishbench/security/advisories/new
+    about: Report vulnerabilities privately here, not in a public issue.
+  - name: How to help test
+    url: https://github.com/maihathm/wishbench/blob/main/docs/help-test.md
+    about: A 30-minute test checklist for Linux, Windows, macOS and Docker.

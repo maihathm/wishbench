@@ -64,3 +64,35 @@ jobs:
           name: e2e-screenshots
           path: ${{ runner.temp }}/e2e-shots
           if-no-files-found: ignore
+
+  # Hub, share service, CLI and a chat with a fake agent on each OS (no browser).
+  # On Windows the fake agent is an npm-style claude.cmd shim, which the Hub must run without a shell.
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: research-hub/package-lock.json
+      - name: Install dependencies
+        working-directory: research-hub
+        run: npm ci --omit=dev
+      - name: Smoke test
+        working-directory: research-hub
+        run: node tests/smoke.mjs
+      - name: Local branch for the installers
+        run: git checkout -B wb-ci
+      - name: Installer (Windows, native)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./install.ps1 -Repo $PWD -Branch wb-ci -Dir "$env:RUNNER_TEMP\wb" -Port 18787 -NoAutostart
+      - name: Installer (Linux/macOS, native, no start)
+        if: runner.os != 'Windows'
+        run: WISHBENCH_REPO="$PWD" WISHBENCH_BRANCH=wb-ci bash install.sh --native --dir "$RUNNER_TEMP/wb" --no-start

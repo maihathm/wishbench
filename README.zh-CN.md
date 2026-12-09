@@ -203,6 +203,14 @@ Hub 从不独占你的数据：它读写的正是你和智能体也在编辑的�
 curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
 ```
 
+**Windows**（PowerShell；需要 `git` 和 Node.js 22，或 Docker Desktop）：
+
+```powershell
+irm https://raw.githubusercontent.com/maihathm/wishbench/main/install.ps1 | iex
+```
+
+加 `-Docker` 使用 Docker；默认以隐藏的 Node 进程运行 Hub 和分享服务，并在登录时自动启动（启动文件夹中的 `Wishbench.cmd`；`-NoAutostart` 可跳过）。其他选项：`-Dir`、`-Port`、`-NoStart`（下载 [`install.ps1`](install.ps1) 后运行 `./install.ps1 -Docker`）。
+
 它把工作区放在 `~/wishbench`、代码放在 `~/wishbench/apps`，在 `http://127.0.0.1:8787` 启动 Hub，并打印首次登录用的一次性设置码。选项放在 `bash -s --` 之后：`--docker`、`--native`、`--dir DIR`、`--port N`、`--no-start`。脚本不使用 sudo，也不会在 127.0.0.1 之外开放端口；想先阅读的话，下载 [`install.sh`](install.sh) 再运行 `bash install.sh`。手动完成的等价步骤：
 
 **Docker（推荐）。** 隔离程度最高：智能体只能看到挂载的工作区和容器自己的主目录。镜像内置 Claude Code 和 Codex。用 `docker compose exec -it research-hub claude` / `codex login --device-auth` 登录，或在**连接**页面登录（`claude setup-token` 令牌、Codex 的 `auth.json`）。详情、GPU 与限制：[docker/README.md](docker/README.md)。
@@ -415,7 +423,7 @@ Hub 和内置 API 智能体可以：把一个 OpenAI 兼容提供方指向 Ollam
 <details>
 <summary><b>支持 Windows 或 macOS 吗？</b></summary>
 
-项目在 Linux 上开发和测试。Hub 是纯 Node.js，在 macOS 上应该可以运行；Windows 请使用 WSL2 或 Docker。部分功能依赖 Linux 工具（`/proc/meminfo`、`nvidia-smi`、systemd）。欢迎反馈和修复。
+项目在 Linux 上开发。CI 在 Ubuntu、Windows 和 macOS 上运行冒烟测试（启动服务、文件、带附件的聊天、通过 npm `.cmd` shim 调用智能体 CLI、路径检查）和安装脚本。Windows 上用 `install.ps1` 安装（Node.js 或 Docker Desktop），WSL2 也可以。Windows 上的差异：GPU 页面只通过 SSH 监控机器，没有 systemd（安装脚本改用启动文件夹）。欢迎反馈和修复。
 </details>
 
 <details>

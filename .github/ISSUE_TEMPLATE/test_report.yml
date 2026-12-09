@@ -1,0 +1,36 @@
+name: Test report (it worked / partly worked)
+description: Tell us what you tried, even if nothing broke. Reports from Windows and macOS are especially useful.
+labels: [test-report]
+body:
+  - type: markdown
+    attributes:
+      value: The checklist is in [docs/help-test.md](https://github.com/maihathm/wishbench/blob/main/docs/help-test.md). Tick what you tried; open a separate bug report for each problem.
+  - type: dropdown
+    id: os
+    attributes:
+      label: System running the Hub
+      options: [Linux, Windows (native), Windows (WSL2), macOS, Docker on Linux, Docker Desktop (Windows/macOS), Other]
+    validations:
+      required: true
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: What you tried
+      options:
+        - label: Install with the one-liner, and run it again to update
+        - label: First login with the setup code
+        - label: Library (add a paper from arXiv, notes, progress)
+        - label: Chat with a CLI agent (Claude Code, Codex or Antigravity)
+        - label: Chat with an API or local model
+        - label: Image and file attachments in chat
+        - label: Branch / rewind / rehearse a chat
+        - label: Agent tasks (review diff, undo a hunk)
+        - label: Quota card (Claude % via status line, Codex, Antigravity)
+        - label: Share link (with password and comments)
+        - label: Phone layout
+        - label: Dark mode and another interface language
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: What felt slow, confusing or missing? Links to bug reports you opened.

@@ -203,6 +203,14 @@ Hub không giữ dữ liệu riêng: nó đọc ghi đúng các file mà bạn v
 curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
 ```
 
+**Windows** (PowerShell; cần `git` và Node.js 22, hoặc Docker Desktop):
+
+```powershell
+irm https://raw.githubusercontent.com/maihathm/wishbench/main/install.ps1 | iex
+```
+
+Thêm `-Docker` để chạy bằng Docker; mặc định chạy Hub và dịch vụ chia sẻ bằng Node ẩn, tự bật khi đăng nhập (file `Wishbench.cmd` trong thư mục Startup; `-NoAutostart` để bỏ). Tùy chọn khác: `-Dir`, `-Port`, `-NoStart` (tải [`install.ps1`](install.ps1) về rồi chạy `./install.ps1 -Docker`).
+
 Lệnh này tạo thư mục làm việc `~/wishbench`, đặt mã ở `~/wishbench/apps`, chạy Hub ở `http://127.0.0.1:8787` và in mã thiết lập dùng một lần cho lần đăng nhập đầu. Tùy chọn đặt sau `bash -s --`: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. Script không dùng sudo và không mở cổng ra ngoài 127.0.0.1; muốn đọc trước thì tải [`install.sh`](install.sh) rồi chạy `bash install.sh`. Các bước tương đương nếu làm tay:
 
 **Docker (khuyên dùng).** Cách cô lập nhất: agent chỉ thấy thư mục làm việc được mount và thư mục home riêng của container. Image có sẵn Claude Code và Codex. Đăng nhập bằng `docker compose exec -it research-hub claude` / `codex login --device-auth`, hoặc trên trang **Kết nối** (token `claude setup-token`, file `auth.json` của Codex). Chi tiết, GPU và giới hạn: [docker/README.md](docker/README.md).
@@ -415,7 +423,7 @@ Không. Hub là ứng dụng Node.js nhỏ. Trang GPU là tuỳ chọn và chỉ
 <details>
 <summary><b>Có chạy trên Windows hay macOS không?</b></summary>
 
-Dự án được phát triển và kiểm thử trên Linux. Hub là Node.js thuần nên có lẽ chạy được trên macOS; trên Windows hãy dùng WSL2 hoặc Docker. Một số tính năng giả định công cụ Linux (`/proc/meminfo`, `nvidia-smi`, systemd). Rất hoan nghênh báo lỗi và bản sửa.
+Dự án được phát triển trên Linux. CI chạy smoke test (khởi động server, file, chat có đính kèm file, agent CLI qua shim `.cmd` của npm, kiểm tra đường dẫn) và trình cài trên Ubuntu, Windows và macOS. Trên Windows, cài bằng `install.ps1` (Node.js hoặc Docker Desktop); WSL2 cũng được. Khác biệt trên Windows: trang GPU chỉ theo dõi máy qua SSH, không có systemd (trình cài thêm mục Startup thay thế). Rất hoan nghênh báo lỗi và bản sửa.
 </details>
 
 <details>

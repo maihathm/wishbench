@@ -203,6 +203,14 @@ Hub はデータを抱え込みません。あなたやエージェントが編�
 curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
 ```
 
+**Windows**（PowerShell。`git` と Node.js 22、または Docker Desktop が必要）:
+
+```powershell
+irm https://raw.githubusercontent.com/maihathm/wishbench/main/install.ps1 | iex
+```
+
+`-Docker` で Docker を使います。既定では Hub と共有サービスを非表示の Node プロセスで動かし、サインイン時に自動起動します（スタートアップフォルダーの `Wishbench.cmd`。`-NoAutostart` で省略）。その他のオプション: `-Dir`、`-Port`、`-NoStart`（[`install.ps1`](install.ps1) をダウンロードして `./install.ps1 -Docker` のように実行）。
+
 ワークスペースを `~/wishbench`、コードを `~/wishbench/apps` に置き、`http://127.0.0.1:8787` で Hub を起動して、初回ログイン用のワンタイム設定コードを表示します。オプションは `bash -s --` の後に：`--docker`、`--native`、`--dir DIR`、`--port N`、`--no-start`。sudo は使わず、127.0.0.1 以外にポートを開きません。先に中身を読みたい場合は [`install.sh`](install.sh) をダウンロードして `bash install.sh` を実行してください。手動で行う場合の同じ手順：
 
 **Docker（推奨）。** 最も隔離された構成です。エージェントに見えるのはマウントしたワークスペースとコンテナ自身のホームだけ。イメージには Claude Code と Codex が入っています。`docker compose exec -it research-hub claude` / `codex login --device-auth` でログインするか、**接続**ページから（`claude setup-token` のトークン、Codex の `auth.json`）。詳細、GPU、制限：[docker/README.md](docker/README.md)。
@@ -415,7 +423,7 @@ Hub と組み込み API エージェントなら可能です。OpenAI 互換プ�
 <details>
 <summary><b>Windows や macOS で動きますか？</b></summary>
 
-開発とテストは Linux で行っています。Hub は素の Node.js なので macOS でも動くはずです。Windows では WSL2 か Docker を使ってください。一部の機能は Linux のツール（`/proc/meminfo`、`nvidia-smi`、systemd）を前提にしています。報告や修正を歓迎します。
+開発は Linux で行っています。CI は Ubuntu・Windows・macOS でスモークテスト（サーバー起動、ファイル、ファイル添付つきチャット、npm の `.cmd` シム経由のエージェント CLI、パスの検査）とインストーラーを実行します。Windows では `install.ps1`（Node.js または Docker Desktop）で入れてください。WSL2 でも動きます。Windows での違い: GPU ページは SSH 経由のマシンのみ監視し、systemd はありません（インストーラーはスタートアップフォルダーを使います）。報告や修正を歓迎します。
 </details>
 
 <details>

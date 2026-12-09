@@ -203,6 +203,14 @@ El Hub nunca se adueña de tus datos: lee y escribe los mismos archivos que edit
 curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
 ```
 
+**Windows** (PowerShell; necesita `git` y Node.js 22, o Docker Desktop):
+
+```powershell
+irm https://raw.githubusercontent.com/maihathm/wishbench/main/install.ps1 | iex
+```
+
+Con `-Docker` usa Docker; si no, ejecuta el Hub y el servicio de enlaces como procesos Node ocultos que arrancan al iniciar sesión (un `Wishbench.cmd` en la carpeta Inicio; `-NoAutostart` lo omite). Otras opciones: `-Dir`, `-Port`, `-NoStart` (descarga [`install.ps1`](install.ps1) y ejecuta `./install.ps1 -Docker`).
+
 Crea el espacio de trabajo en `~/wishbench`, pone el código en `~/wishbench/apps`, arranca el Hub en `http://127.0.0.1:8787` y muestra el código de configuración de un solo uso para el primer inicio de sesión. Las opciones van tras `bash -s --`: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. Nunca usa sudo ni abre puertos fuera de 127.0.0.1; para leerlo antes, descarga [`install.sh`](install.sh) y ejecuta `bash install.sh`. Los mismos pasos a mano:
 
 **Docker (recomendado).** La opción más aislada: los agentes solo ven el espacio de trabajo montado y el home propio del contenedor. La imagen incluye Claude Code y Codex. Inicia sesión con `docker compose exec -it research-hub claude` / `codex login --device-auth`, o desde la página **Conexiones** (un token de `claude setup-token`, un `auth.json` de Codex). Detalles, GPU y límites: [docker/README.md](docker/README.md).
@@ -415,7 +423,7 @@ No. El Hub es una pequeña aplicación de Node.js. La página de GPU es opcional
 <details>
 <summary><b>¿Funciona en Windows o macOS?</b></summary>
 
-Se desarrolla y prueba en Linux. El Hub es Node.js puro y debería funcionar en macOS; en Windows usa WSL2 o Docker. Algunas funciones suponen herramientas de Linux (`/proc/meminfo`, `nvidia-smi`, systemd). Se agradecen informes y correcciones.
+Se desarrolla en Linux. La CI ejecuta una prueba de humo (arranque del servidor, archivos, chat con archivo adjunto, CLI de agente mediante un shim `.cmd` de npm, comprobación de rutas) y los instaladores en Ubuntu, Windows y macOS. En Windows, instala con `install.ps1` (Node.js o Docker Desktop); WSL2 también funciona. Diferencias en Windows: la página de GPU solo vigila máquinas por SSH y no hay systemd (el instalador usa la carpeta Inicio). Se agradecen informes y correcciones.
 </details>
 
 <details>

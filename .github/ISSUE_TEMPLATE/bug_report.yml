@@ -1,0 +1,60 @@
+name: Bug report
+description: Something broke, looked wrong, or was confusing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Before you paste anything: **remove tokens, API keys, setup codes, share-link passwords and file paths with your name in them.** Security problems go to [private reporting](https://github.com/maihathm/wishbench/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw instead. A screenshot helps a lot for layout bugs.
+      placeholder: |
+        1. Opened Chat on my phone
+        2. Attached a PDF
+        3. The send button was hidden under the keyboard
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System running the Hub
+      options: [Linux, Windows (native), Windows (WSL2), macOS, Docker on Linux, Docker Desktop (Windows/macOS), Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options: [install.sh one-liner, install.ps1 one-liner, Docker Compose by hand, Manual (git clone + npm ci), Other]
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Firefox 133 on Android, 390 px wide
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: "Output of `git -C <workspace>/apps rev-parse --short HEAD` (the installers put the code in `~/wishbench/apps`)."
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent involved (if any)
+      multiple: true
+      options: [None, Claude Code, Codex, Antigravity, API connection (Anthropic/OpenAI/compatible), Local model (Ollama/LM Studio)]
+  - type: dropdown
+    id: lang
+    attributes:
+      label: Interface language
+      options: [English, Tiếng Việt, 中文, 日本語, 한국어, Español]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: "Linux: `journalctl --user -u wishbench -n 80`. Windows: `<install dir>\\.logs\\hub.log`. Docker: `docker compose logs research-hub --tail 80`. Check for secrets first."
+      render: text

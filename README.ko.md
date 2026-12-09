@@ -203,6 +203,14 @@ Hub는 데이터를 독점하지 않습니다. 당신과 에이전트가 편집�
 curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
 ```
 
+**Windows** (PowerShell; `git`과 Node.js 22, 또는 Docker Desktop 필요):
+
+```powershell
+irm https://raw.githubusercontent.com/maihathm/wishbench/main/install.ps1 | iex
+```
+
+`-Docker`를 붙이면 Docker를 씁니다. 기본으로는 Hub와 공유 서비스를 숨은 Node 프로세스로 실행하고 로그인할 때 자동 시작합니다(시작프로그램 폴더의 `Wishbench.cmd`, `-NoAutostart`로 생략). 다른 옵션: `-Dir`, `-Port`, `-NoStart` ([`install.ps1`](install.ps1)을 내려받아 `./install.ps1 -Docker`처럼 실행).
+
 작업 공간을 `~/wishbench`, 코드를 `~/wishbench/apps`에 두고 `http://127.0.0.1:8787`에서 Hub를 시작한 뒤 첫 로그인용 일회용 설정 코드를 출력합니다. 옵션은 `bash -s --` 뒤에 붙입니다: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. sudo를 쓰지 않고 127.0.0.1 밖으로 포트를 열지 않습니다. 먼저 읽어 보려면 [`install.sh`](install.sh)를 내려받아 `bash install.sh`로 실행하세요. 직접 하는 경우의 같은 단계:
 
 **Docker(권장).** 가장 격리된 구성입니다. 에이전트는 마운트한 작업 공간과 컨테이너 자체의 홈만 볼 수 있습니다. 이미지에 Claude Code와 Codex가 들어 있습니다. `docker compose exec -it research-hub claude` / `codex login --device-auth`로 로그인하거나 **연결** 페이지에서 로그인하세요(`claude setup-token` 토큰, Codex `auth.json`). 자세한 내용, GPU, 제한: [docker/README.md](docker/README.md).
@@ -415,7 +423,7 @@ Hub와 내장 API 에이전트는 가능합니다. OpenAI 호환 제공자를 Ol
 <details>
 <summary><b>Windows나 macOS에서 되나요?</b></summary>
 
-Linux에서 개발·테스트합니다. Hub는 순수 Node.js라 macOS에서도 동작할 것입니다. Windows에서는 WSL2나 Docker를 쓰세요. 일부 기능은 Linux 도구(`/proc/meminfo`, `nvidia-smi`, systemd)를 전제로 합니다. 제보와 수정을 환영합니다.
+Linux에서 개발합니다. CI가 Ubuntu, Windows, macOS에서 스모크 테스트(서버 시작, 파일, 파일 첨부 채팅, npm `.cmd` shim을 통한 에이전트 CLI, 경로 검사)와 설치 스크립트를 실행합니다. Windows에서는 `install.ps1`(Node.js 또는 Docker Desktop)로 설치하세요. WSL2도 됩니다. Windows에서 다른 점: GPU 페이지는 SSH로 연결한 컴퓨터만 보고, systemd가 없습니다(설치 스크립트가 시작프로그램 폴더를 씁니다). 제보와 수정을 환영합니다.
 </details>
 
 <details>

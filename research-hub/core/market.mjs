@@ -32,7 +32,7 @@ function okUrl(u) {
     return x.protocol === 'https:' || (x.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(x.hostname));
   } catch { return false; }
 }
-const safeRel = (p) => typeof p === 'string' && !p.startsWith('/') && !p.split('/').some((s) => s === '..' || s === '.' || s === '') && p.length < 200;
+const safeRel = (p) => typeof p === 'string' && !p.startsWith('/') && !p.split('/').some((s) => s === '..' || s === '.' || s === '' || /[\\:\0]/.test(s)) && p.length < 200;
 
 async function fetchCapped(url, max, fetchImpl, timeoutMs = 15000) {
   if (!okUrl(url)) throw err(400, 'Nguồn chợ phải là https');

@@ -10,7 +10,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test:e2e": "node tests/e2e.mjs"
+    "test:e2e": "node tests/e2e.mjs",
+    "test:smoke": "node tests/smoke.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { spawnable } from './platform.mjs';
 
 export const MODEL_RE = /^[A-Za-z0-9._:/@-]{1,80}$/;
 // Mức effort mỗi CLI nhận (claude --help, agy --help; codex: model_reasoning_effort).
@@ -99,7 +100,9 @@ export function parseAgyModels(text) {
 }
 function runAgyModels() {
   return new Promise((resolve) => {
-    execFile('agy', ['models'], { timeout: 5000, maxBuffer: 256 * 1024, env: { ...process.env, NO_COLOR: '1' } }, (err, stdout, stderr) => {
+    let f, a;
+    try { [f, a] = spawnable('agy', ['models']); } catch (e) { return resolve({ models: [], error: e.message }); }
+    execFile(f, a, { timeout: 5000, maxBuffer: 256 * 1024, env: { ...process.env, NO_COLOR: '1' }, windowsHide: true }, (err, stdout, stderr) => {
       if (err && !stdout) return resolve({ models: [], error: String(stderr || err.message).replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').pop().slice(0, 200) });
       resolve({ models: parseAgyModels(stdout) });
     }).stdin?.end();

@@ -140,6 +140,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":
 fs.writeFileSync(path.join(FAKE, 'agy'), `#!/usr/bin/env bash
 [ "$1" = "--version" ] && { echo "agy 1.0.0"; exit 0; }
 [ "$1" = "models" ] && { printf 'Available models:\\n  gemini-3-pro     Gemini 3 Pro\\n  gemini-3-flash   Gemini 3 Flash\\n'; exit 0; }
+[ "$1" = "usage" ] && [ "$2" = "--json" ] && { echo '{"plan":"pro","quotas":[{"name":"Gemini 3 Pro","used_percent":45,"resets_at":"2099-01-01T00:00:00Z"},{"name":"Gemini 3 Flash","remaining_fraction":0.9}]}'; exit 0; }
 exit 1
 `, { mode: 0o755 });
 
@@ -1218,6 +1219,7 @@ try {
     assert(fs.readFileSync(path.join(TMP, 'fake-env'), 'utf8').includes(`CFG=${path.join(TMP, 'claude-accounts/acc2')}`), 'không chạy bằng tài khoản acc2');
     await page.goto(`${HUB}/#/chat/${n.id}`);
     await page.locator('#agentSel').waitFor();
+    await page.waitForFunction(() => document.querySelector('#agentSel')?.value === 'claude@acc2', null, { timeout: 5000 }).catch(() => {});
     assert(await page.locator('#agentSel').inputValue() === 'claude@acc2', 'chat mới không ghi agent acc2');
     await page.locator('#handoff').waitFor();
   });
@@ -1741,6 +1743,69 @@ try {
     await page.locator('[data-pspend="fakeoa"]', { hasText: '/ $0.100' }).waitFor();
     // Gỡ hạn mức để các bước sau không bị chặn.
     await keep('/api/providers/fakeoa', { method: 'PUT', body: JSON.stringify({ kind: 'openai', label: 'OpenAI giả', baseURL: `${LLM}/v1`, model: 'fake-model', capMonth: '' }) });
+  });
+
+  await step('Quota: Claude % qua status line (bật/tắt, giữ status line cũ), Antigravity từ agy usage --json', async () => {
+    const CH = path.join(TMP, 'claude-home');
+    fs.writeFileSync(path.join(CH, 'settings.json'), JSON.stringify({ statusLine: { type: 'command', command: 'echo cũ' }, model: 'x' }));
+    const on = await keep('/api/usage/claude-statusline', { method: 'POST', body: JSON.stringify({ agent: 'claude' }) });
+    assert(on.status === 200 && on.json.chained, `bật status line lỗi: ${JSON.stringify(on.json)}`);
+    const st = JSON.parse(fs.readFileSync(path.join(CH, 'settings.json'), 'utf8'));
+    assert(/claude-statusline\.mjs' --then 'echo cũ'$/.test(st.statusLine.command) && st.model === 'x', `settings.json sai: ${JSON.stringify(st)}`);
+    // Giả Claude Code gọi status line với dữ liệu phiên.
+    const now = Math.floor(Date.now() / 1000);
+    const out = execFileSync('bash', ['-c', st.statusLine.command], { input: JSON.stringify({ model: { display_name: 'Opus' }, rate_limits: { five_hour: { used_percentage: 34, resets_at: now + 7200 }, seven_day: { used_percentage: 83, resets_at: now + 3 * 86400 } } }), env: { ...process.env, CLAUDE_CONFIG_DIR: CH }, encoding: 'utf8' });
+    assert(out.trim() === 'cũ', `status line cũ không chạy tiếp: ${out}`);
+    const u = (await keep('/api/usage?fresh=1')).json;
+    const cl = u.agents.find((a) => a.id === 'claude').usage;
+    assert(cl.limits?.primary?.usedPercent === 34 && cl.limits.secondary.usedPercent === 83 && cl.statusline.installed, `không đọc được % Claude: ${JSON.stringify(cl.limits)}`);
+    const ag = u.agents.find((a) => a.id === 'agy').usage;
+    assert(ag.windows?.[0]?.label === 'Gemini 3 Pro' && ag.windows[0].usedPercent === 45 && ag.windows[1].usedPercent === 10, `agy usage sai: ${JSON.stringify(ag)}`);
+    const att = (await keep('/api/attention')).json.items;
+    assert(att.some((x) => x.kind === 'quota' && /Claude Code: đã dùng 83% quota tuần/.test(x.title)), `thiếu cảnh báo 83%: ${JSON.stringify(att.map((x) => x.title))}`);
+    await page.goto(`${HUB}/#/`);
+    await page.locator('#usage .urow[data-agent="claude"]', { hasText: '83%' }).waitFor();
+    await page.locator('#usage .urow[data-agent="agy"]', { hasText: 'Gemini 3 Pro' }).waitFor();
+    await shot('44-quota-claude-agy', false);
+    const off = await keep('/api/usage/claude-statusline', { method: 'POST', body: JSON.stringify({ agent: 'claude', action: 'uninstall' }) });
+    assert(off.status === 200 && JSON.parse(fs.readFileSync(path.join(CH, 'settings.json'), 'utf8')).statusLine.command === 'echo cũ', 'tắt không trả lại status line cũ');
+    // Dọn để các bước sau không thấy cảnh báo 83%.
+    fs.renameSync(path.join(CH, 'wishbench-rate-limits.json'), path.join(TMP, 'rate-limits.bak'));
+    await keep('/api/usage?fresh=1');
+  });
+
+  await step('Nút sáng/tối cạnh tên app; đính kèm file trong chat (tên tiếng Việt, tải lại được)', async () => {
+    const theme0 = (await keep('/api/prefs')).json?.theme;
+    await page.goto(`${HUB}/#/`);
+    await page.locator('#themeBtn').waitFor();
+    const before = await page.evaluate(() => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')));
+    await page.locator('#themeBtn').click();
+    const after = await page.evaluate(() => document.documentElement.dataset.theme);
+    assert(after && after !== before, `nút không đổi chế độ: ${before} -> ${after}`);
+    let saved;
+    for (let i = 0; i < 20; i++) { saved = (await keep('/api/prefs')).json?.theme; if (saved === after) break; await new Promise((r) => setTimeout(r, 150)); }
+    assert(saved === after, `không lưu chế độ: ${saved}`);
+    assert(/Chuyển sang chế độ/.test(await page.locator('#themeBtn').getAttribute('title')), 'nút thiếu nhãn');
+    await keep('/api/prefs', { method: 'PUT', body: JSON.stringify({ theme: theme0 }) });
+    const c = (await keep('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '' }) })).json;
+    await page.goto(`${HUB}/#/chat/${c.id}`);
+    await page.setInputFiles('#fileIn', { name: 'bảng số liệu.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') });
+    await page.locator('#atts .attf', { hasText: 'bảng số liệu.csv' }).waitFor();
+    await page.fill('#inp', 'Đọc file đính kèm');
+    await page.locator('#send').click();
+    await page.locator('.msg.me .mfile').waitFor();
+    const done = await idleChat(c.id);
+    const ue = done.events.find((e) => e.t === 'user');
+    assert(ue.files?.length === 1 && /-bảng số liệu\.csv$/.test(ue.files[0]), `sự kiện thiếu file: ${JSON.stringify(ue)}`);
+    const stdin = fs.readFileSync(path.join(TMP, 'fakebin', 'stdin-log'), 'utf8');
+    assert(stdin.includes(`${c.id}.files`) && stdin.includes('tên gốc: bảng số liệu.csv'), 'agent không nhận đường dẫn file');
+    const link = page.locator('.msg.me .mfile', { hasText: 'bảng số liệu.csv' });
+    await link.waitFor();
+    const r = await fetch(HUB + await link.getAttribute('href'));
+    assert(r.ok && (await r.text()) === 'a,b\n1,2\n' && /attachment/.test(r.headers.get('content-disposition') || ''), 'tải file đính kèm sai');
+    const bad = await fetch(`${HUB}/api/chats/${c.id}/files/..%2F..%2Fprivate`);
+    assert(bad.status === 400, `tên file lạ không bị chặn: ${bad.status}`);
+    await shot('45-dinh-kem-file', false);
   });
 
   await step('Lịch tự động: tới giờ thì chạy đúng một lần, lỗi hiện ở Cần xử lý, thêm lịch từ gợi ý', async () => {
