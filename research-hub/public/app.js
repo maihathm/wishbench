@@ -963,7 +963,7 @@ async function renderOverview() {
   cleanup.push(() => clearInterval(t));
 }
 
-const ATT_ICON = { question: 'chat', blocker: 'alert', review: 'pen', error: 'alert', memory: 'brain', plugin: 'chip', draft: 'pen', inbox: 'folder', research: 'flask' };
+const ATT_ICON = { question: 'chat', blocker: 'alert', review: 'pen', error: 'alert', memory: 'brain', plugin: 'chip', draft: 'pen', inbox: 'folder', research: 'flask', quota: 'pulse', spend: 'plug', routine: 'clock', comment: 'chat' };
 function attentionTile(items) {
   if (!items?.length) return `<div class="tile span4 attn calm" id="attn">${icon('check')}<span class="grow"><b>${__("Không có gì chờ bạn.")}</b> <span class="small muted">${__("Câu hỏi của researcher, việc agent cần xem, đề xuất chờ duyệt sẽ hiện ở đây.")}</span></span></div>`;
   const act = items.filter((i) => i.level === 'act').length;
@@ -979,6 +979,9 @@ function attentionTile(items) {
 }
 
 // ---------------- Quota agent ----------------
+const usd = (v) => (v >= 1 ? `$${v.toFixed(2)}` : v >= 0.01 ? `$${v.toFixed(3)}` : v > 0 ? '<$0.01' : '$0');
+const usageText = (ev) => [ev.input || ev.output ? `↑${ktok((ev.input || 0) + (ev.cacheWrite || 0))} ↓${ktok(ev.output || 0)}` : '', ev.usd != null ? `${ev.est ? '≈' : ''}${usd(ev.usd)}` : ''].filter(Boolean).join(' · ');
+const usageTitle = (ev) => [__("Token vào {0}, ra {1}", [ev.input || 0, ev.output || 0]), ev.cacheRead ? __("đọc cache {0}", [ev.cacheRead]) : '', ev.usd != null && ev.est ? __("Chi phí tương đương giá API; với gói Pro/Max không bị trừ tiền") : ''].filter(Boolean).join(' · ');
 const ktok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
 const whenTime = (t) => { const d = new Date(t); const same = d.toDateString() === new Date().toDateString(); return d.toLocaleString(LOCALE, same ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' }); };
 // Gợi ý ngắn cho menu bàn giao: còn bao nhiêu quota.
@@ -1016,18 +1019,35 @@ function usageTile(use) {
       body = `<div class="row small"><span class="grow">${u.block ? `${__("Khung 5 giờ: <b>{0}</b> token · {1} lượt · hết khung", [ktok(u.block.tokens), u.block.messages])} ${whenTime(u.block.end)}` : __("<span class=\"muted\">Khung 5 giờ hiện chưa dùng</span>")}</span></div>
         <div class="row small muted"><span class="grow">${__("24 giờ {0} · 7 ngày", [ktok(u.day)])} ${ktok(u.week)}${u.models[0] ? ` ${__("· chủ yếu")} ${esc(u.models[0].model.replace(/^claude-/, ''))}` : ''}</span>${dayBars(u.days)}</div>`;
     } else body = __("<p class=\"small muted\">CLI này không ghi số liệu quota cục bộ.</p>");
+    const q = a.hub?.quota;
+    if (q && (!q.resetsAt || Date.parse(q.resetsAt) > Date.now())) body += `<p class="small errtext" style="margin:4px 0 0">${q.status === 'rejected' ? __("Đã hết quota") : __("Sắp hết quota")}${q.util != null ? ` (${q.util}%)` : ''}${q.resetsAt ? ` · reset ${whenTime(q.resetsAt)}` : ''}</p>`;
     return `<div class="urow" data-agent="${esc(a.id)}"><div class="row"><b class="grow">${esc(a.label)}</b><span class="small muted">${esc(hub)}</span></div>${body}</div>`;
   }).join('');
   return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} Quota agent</h3>${rows}<p class="small faint" style="margin:6px 0 0">${__("Đọc từ log cục bộ của từng CLI. Claude không ghi % giới hạn, nên chỉ có số token theo khung 5 giờ.")}</p></div>`;
 }
 
 // Diff dạng unified của git (do server tạo) → cùng kiểu hiển thị với diffHtml.
+// Diff theo từng đoạn: mỗi đoạn có nút hoàn tác riêng (đoạn khác giữ nguyên).
+const HUNK_ST = { present: '', reverted: __("đã hoàn tác"), changed: __("đã sửa sau lần chạy"), unknown: '' };
+function hunksHtml(hunks, canUndo) {
+  let add = 0, del = 0;
+  const body = hunks.map((h) => {
+    const r = diffRows(h.text);
+    add += r.add; del += r.del;
+    return `<div class="hunk ${h.state}" data-h="${h.i}">${r.html.replace('</div>', `${h.state === 'present' && canUndo ? `<button type="button" class="small hundo" data-hundo="${h.i}" title="${esc(__("Đưa riêng đoạn này về như trước lần chạy; các đoạn khác giữ nguyên"))}">${icon('undo')} ${__("Hoàn tác đoạn")}</button>` : HUNK_ST[h.state] ? `<span class="small muted hst">${HUNK_ST[h.state]}</span>` : ''}</div>`)}</div>`;
+  }).join('');
+  return `<div class="small" style="margin-bottom:6px"><span class="oktext">+${add}</span> <span class="errtext">−${del}</span> · ${__("{0} đoạn", [hunks.length])}</div><div class="diff">${body}</div>`;
+}
 function patchHtml(patch) {
   if (!patch.trim()) return __("<p class=\"small muted\">Không có thay đổi văn bản (file nhị phân hoặc chỉ đổi quyền).</p>");
+  const r = diffRows(patch);
+  return `<div class="small" style="margin-bottom:6px"><span class="oktext">+${r.add}</span> <span class="errtext">−${r.del}</span></div><div class="diff">${r.html}</div>`;
+}
+function diffRows(patch) {
   let html = '', na = 0, nb = 0, add = 0, del = 0;
   for (const line of patch.split('\n')) {
     const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)/.exec(line);
-    if (h) { na = +h[1]; nb = +h[2]; html += `<div class="dl skip">${__("dòng")} ${na}${h[3] ? ` · ${esc(h[3].trim())}` : ''}</div>`; continue; }
+    if (h) { na = +h[1]; nb = +h[2]; html += `<div class="dl skip"><span>${__("dòng")} ${na}${h[3] ? ` · ${esc(h[3].trim())}` : ''}</span></div>`; continue; }
     if (/^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode)/.test(line)) continue;
     if (line.startsWith('Binary files')) { html += `<div class="dl skip">${__("File nhị phân")}</div>`; continue; }
     if (line.startsWith('\\') || line === '') continue;
@@ -1037,7 +1057,7 @@ function patchHtml(patch) {
     else if (sg === ' ') html += `<div class="dl"><span class="ln">${na++}</span><span class="ln">${nb++}</span><span class="sg"></span><span class="tx">${esc(tx) || ' '}</span></div>`;
     else if (line.startsWith('…')) html += `<div class="dl skip">${esc(line)}</div>`;
   }
-  return `<div class="small" style="margin-bottom:6px"><span class="oktext">+${add}</span> <span class="errtext">−${del}</span></div><div class="diff">${html}</div>`;
+  return { html, add, del };
 }
 
 // ---------------- Việc agent (bảng việc) ----------------
@@ -1138,6 +1158,7 @@ async function renderTasks() {
             <button type="button" class="small" data-tdens="compact" aria-pressed="${ui.compact}">${__("Thu gọn")}</button>
           </div>
           <button type="button" class="small" id="tColAll">${allCollapsed ? __("Mở tất cả") : __("Thu gọn cột")}</button>
+          <button type="button" class="small" id="tRoutines">${icon('clock')} ${__("Lịch tự động")}</button>
         </div>
       </div>
       <p class="muted small">${__("Mỗi lần agent chạy, Hub chụp lại các file trước và sau. Bấm vào việc để xem diff và hoàn tác từng file. Việc mới: gõ ở ô \"Nhờ agent\" trên Tổng quan hoặc mở Chat.")}</p>
@@ -1164,6 +1185,7 @@ async function renderTasks() {
   view.onclick = (e) => {
     const bm = e.target.closest('[data-bmore]');
     if (bm) { const k = bm.dataset.bmore; ui.more[k] = (ui.more[k] || TASKS_PAGE) + TASKS_PAGE; paint(); return; }
+    if (e.target.closest('#tRoutines')) { location.hash = '#/tasks/routines'; return; }
     const dens = e.target.closest('[data-tdens]');
     if (dens) { ui.compact = dens.dataset.tdens === 'compact'; saveUi(); paint(`[data-tdens="${dens.dataset.tdens}"]`); return; }
     if (e.target.closest('#tColAll')) {
@@ -1233,6 +1255,93 @@ async function renderGpu() {
   cleanup.push(() => clearInterval(t));
 }
 
+// ---------------- Lịch tự động ----------------
+// Việc chạy theo giờ: agent làm theo lời nhắn, lệnh tiện ích (vd. ai-pulse fetch day), hay xử lý inbox. Lỗi hiện ở Cần xử lý.
+const DOW = () => [__("CN"), __("T2"), __("T3"), __("T4"), __("T5"), __("T6"), __("T7")];
+const RT_KIND = () => ({ agent: __("Giao việc cho agent"), plugin: __("Lệnh tiện ích"), inbox: __("Xử lý inbox") });
+const RT_ST = () => ({ ok: [__("xong"), 'ok'], failed: [__("lỗi"), 'bad'], running: [__("đang chạy"), 'warn'], skipped: [__("bỏ qua"), ''] });
+async function renderRoutines() {
+  view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
+  let d;
+  try { [d] = await Promise.all([api('/api/routines'), Object.keys(status.agents || {}).length ? null : refreshStatus()]); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const own = auth?.user?.role === 'owner' || auth?.mode === 'none';
+  const agents = availableAgents();
+  const days = (r) => (!r.days?.length ? __("mỗi ngày") : r.days.length === 5 && [1, 2, 3, 4, 5].every((x) => r.days.includes(x)) ? __("thứ 2–6") : r.days.map((x) => DOW()[x]).join(', '));
+  const what = (r) => r.kind === 'plugin' ? `<code>${esc(r.plugin)} ${esc(r.command)} ${esc((r.args || []).join(' '))}</code>` : r.kind === 'inbox' ? __("Xử lý file trong inbox/ (trống thì bỏ qua)") : esc(r.prompt.length > 140 ? r.prompt.slice(0, 140) + '…' : r.prompt);
+  const last = (r) => {
+    if (!r.last) return `<span class="small faint">${__("chưa chạy lần nào")}</span>`;
+    const [t, cls] = RT_ST()[r.last.state] || [r.last.state, ''];
+    return `<span class="pill ${cls}">${t}</span> <span class="small muted">${esc(fmtTime(r.last.at))}${r.last.manual ? ` · ${__("chạy tay")}` : ''}</span>${r.last.chat ? ` <a class="small" href="#/chat/${esc(r.last.chat)}">${__("mở chat")}</a>` : ''}
+      ${r.last.error ? `<div class="small errtext">${esc(trServer(r.last.error))}</div>` : r.last.text ? `<div class="small muted ellipsis">${esc(trServer(r.last.text).replace(/[*`#>_~]+/g, ''))}</div>` : ''}`;
+  };
+  const card = (r) => `<article class="card rtn ${r.enabled ? '' : 'off'}" data-rid="${esc(r.id)}">
+      <div class="row"><b class="grow">${esc(r.name)}</b><span class="pill">${RT_KIND()[r.kind]}</span>
+        ${own ? `<label class="small row" style="gap:4px"><input type="checkbox" data-ron ${r.enabled ? 'checked' : ''}> ${__("Bật")}</label>` : ''}</div>
+      <div class="small muted">${icon('clock')} ${esc(r.time)} · ${days(r)}${r.enabled && r.next ? ` · ${__("lần tới")} ${esc(fmtTime(r.next))}` : ''}${r.agent ? ` · ${esc(status.agents?.[r.agent]?.label || r.agent)}` : ''}</div>
+      <div class="small rwhat">${what(r)}</div>
+      <div class="rlast">${last(r)}</div>
+      ${(r.history || []).length > 1 ? `<details class="small"><summary class="muted">${__("{0} lần gần đây", [r.history.length])}</summary>${r.history.map((h) => `<div class="small">${(RT_ST()[h.state] || [h.state])[0]} · ${esc(fmtTime(h.at))}${h.chat ? ` · <a href="#/chat/${esc(h.chat)}">chat</a>` : ''}${h.error ? ` · <span class="errtext">${esc(trServer(h.error).slice(0, 120))}</span>` : ''}</div>`).join('')}</details>` : ''}
+      ${own ? `<div class="row small" style="margin-top:6px"><span class="grow"></span><button class="small" data-rrun>${__("Chạy ngay")}</button><button class="small ghost" data-redit>${__("Sửa")}</button><button class="small ghost errtext" data-rrm>${__("Bỏ")}</button></div>` : ''}
+    </article>`;
+  const form = (r = {}) => `<form class="card cform" id="rform">
+      <b class="small">${r.id ? __("Sửa lịch") : __("Thêm lịch")}</b>
+      <div class="formgrid">
+        <label class="afield"><span>${__("Tên")}</span><input name="name" required maxlength="80" value="${esc(r.name || '')}" placeholder="${esc(__("vd. Điểm tin AI buổi sáng"))}"></label>
+        <label class="afield"><span>${__("Loại việc")}</span><select name="kind">${Object.entries(RT_KIND()).map(([k, t]) => `<option value="${k}" ${r.kind === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="afield"><span>${__("Giờ chạy")}</span><input name="time" type="time" required value="${esc(r.time || '07:00')}"></label>
+        <label class="afield" data-for="agent inbox"><span>Agent</span><select name="agent"><option value="">${__("Tự chọn")}</option>${agents.map(([k, a]) => `<option value="${esc(k)}" ${r.agent === k ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
+        <label class="afield" data-for="plugin"><span>${__("Tiện ích")}</span><select name="plugin">${d.plugins.map((p) => `<option value="${esc(p.id)}" ${r.plugin === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('') || `<option value="">${__("chưa bật tiện ích nào")}</option>`}</select></label>
+        <label class="afield" data-for="plugin"><span>${__("Lệnh và tham số")}</span><input name="cmd" value="${esc([r.command, ...(r.args || [])].filter(Boolean).join(' '))}" placeholder="fetch day" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="row small rdays" role="group" aria-label="${esc(__("Ngày trong tuần"))}">${DOW().map((t, i) => `<label class="row" style="gap:3px"><input type="checkbox" name="d${i}" ${!r.days?.length || r.days.includes(i) ? 'checked' : ''}>${t}</label>`).join('')}</div>
+      <label class="afield" data-for="agent"><span>${__("Lời nhắn cho agent")}</span><textarea name="prompt" rows="3" maxlength="4000">${esc(r.prompt || '')}</textarea></label>
+      <div class="row"><span class="err grow"></span><button type="button" class="ghost" data-rcancel>${__("Hủy")}</button><button class="primary">${r.id ? __("Lưu") : __("Thêm lịch")}</button></div>
+    </form>`;
+  view.innerHTML = `<div class="pagehead"><a class="small" href="#/tasks">← ${__("Việc agent")}</a>
+      <div class="row"><h1 class="grow">${__("Lịch tự động")}</h1>${own ? `<button class="primary" id="rnew">${icon('plus')} ${__("Thêm lịch")}</button>` : ''}</div>
+      <p class="muted small">${__("Hub tự chạy việc theo giờ của máy ({0}). Việc agent mở thành một cuộc chat như bình thường; chạy lỗi sẽ hiện ở Cần xử lý trên Tổng quan. Hub tắt đúng lúc tới giờ thì bật lại trong 6 giờ vẫn chạy bù một lần.", [esc(d.tz)])}</p>
+      ${own && !d.routines.length ? `<div class="row small" style="gap:6px;flex-wrap:wrap"><span class="muted">${__("Gợi ý:")}</span>${d.plugins.some((p) => p.id === 'ai-pulse') ? `<button class="small" data-preset="pulse">${__("Điểm tin AI 7:00 mỗi sáng")}</button>` : ''}<button class="small" data-preset="inbox">${__("Xử lý inbox 22:00 mỗi tối")}</button></div>` : ''}
+    </div>
+    <div id="rbox"></div>
+    <div class="rtns">${d.routines.map(card).join('') || `<div class="empty">${__("Chưa có lịch nào.")}</div>`}</div>`;
+  const open = (r = {}) => {
+    $('#rbox').innerHTML = form(r);
+    const f = $('#rform');
+    const sync = () => { const k = f.kind.value; f.querySelectorAll('[data-for]').forEach((x) => { x.hidden = !x.dataset.for.split(' ').includes(k); }); };
+    f.kind.onchange = sync; sync();
+    f.querySelector('[data-rcancel]').onclick = () => { $('#rbox').innerHTML = ''; };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const [command, ...args] = f.cmd.value.trim().split(/\s+/).filter(Boolean);
+      const body = { name: f.name.value, kind: f.kind.value, time: f.time.value, agent: f.agent.value, prompt: f.prompt.value, plugin: f.plugin.value, command: command || '', args, days: DOW().map((_, i) => i).filter((i) => f[`d${i}`].checked) };
+      if (!body.days.length) { f.querySelector('.err').textContent = __("Chọn ít nhất một ngày"); return; }
+      try { await api(r.id ? `/api/routines/${r.id}` : '/api/routines', { method: r.id ? 'PUT' : 'POST', json: body }); toast(__("Đã lưu lịch")); renderRoutines(); }
+      catch (err) { f.querySelector('.err').textContent = err.message; }
+    };
+    f.name.focus();
+    f.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  $('#rnew') && ($('#rnew').onclick = () => open());
+  view.onclick = async (e) => {
+    const p = e.target.closest('[data-preset]');
+    if (p) return open(p.dataset.preset === 'pulse' ? { name: __("Điểm tin AI buổi sáng"), kind: 'plugin', plugin: 'ai-pulse', command: 'fetch', args: ['day'], time: '07:00' } : { name: __("Xử lý inbox buổi tối"), kind: 'inbox', time: '22:00' });
+    const el = e.target.closest('[data-rid]'); if (!el) return;
+    const r = d.routines.find((x) => x.id === el.dataset.rid);
+    const b = e.target.closest('button');
+    try {
+      if (b?.matches('[data-rrun]')) { b.disabled = true; const x = await api(`/api/routines/${r.id}/run`, { method: 'POST' }); toast(x.last?.state === 'failed' ? `${__("Chạy lỗi:")} ${trServer(x.last.error)}` : __("Đã chạy")); renderRoutines(); }
+      else if (b?.matches('[data-redit]')) open(r);
+      else if (b?.matches('[data-rrm]')) { if (!confirm(__("Bỏ lịch “{0}”?", [r.name]))) return; await api(`/api/routines/${r.id}/remove`, { method: 'POST' }); renderRoutines(); }
+    } catch (err) { toast(err.message); if (b) b.disabled = false; }
+  };
+  view.onchange = async (e) => {
+    if (!e.target.matches('[data-ron]')) return;
+    const r = d.routines.find((x) => x.id === e.target.closest('[data-rid]').dataset.rid);
+    try { await api(`/api/routines/${r.id}`, { method: 'PUT', json: { enabled: e.target.checked } }); renderRoutines(); } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
+  };
+  cleanup.push(() => { view.onclick = null; view.onchange = null; });
+}
+
 async function renderTaskDetail(id) {
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
   let d;
@@ -1273,9 +1382,30 @@ async function renderTaskDetail(id) {
       await load(); draw();
     } catch (e) { toast(e.message); }
   };
+  const showDiff = async (run, row) => {
+    const box = $('.tdiff', row);
+    const q = new URLSearchParams({ before: run.dataset.b, after: run.dataset.a, path: row.dataset.path });
+    const f = d.runs.find((r) => r.before === run.dataset.b && r.after === run.dataset.a)?.files.find((x) => x.path === row.dataset.path);
+    const reverted = row.classList.contains('reverted');
+    if (f && f.status === 'M' && !f.binary && !reverted) {
+      const h = (await api(`/api/chats/${id}/hunks?${q}`)).hunks;
+      if (h?.length) { box.innerHTML = hunksHtml(h, !d.running); return; }
+    }
+    box.innerHTML = patchHtml((await api(`/api/chats/${id}/diff?${q}`)).patch);
+  };
   view.onclick = async (e) => {
     const run = e.target.closest('.trun'); if (!run) return;
     const row = e.target.closest('.tfile');
+    const hb = e.target.closest('[data-hundo]');
+    if (row && hb) {
+      hb.disabled = true;
+      try {
+        const r = await api(`/api/chats/${id}/revert-hunks`, { method: 'POST', json: { before: run.dataset.b, after: run.dataset.a, path: row.dataset.path, hunks: [+hb.dataset.hundo] } });
+        toast(r.done.length ? __("Đã hoàn tác đoạn này; bản trước vào .trash/agent-undo/") : `${__("Không hoàn tác được:")} ${r.conflicts.map((c) => trServer(c.reason)).join('; ')}`);
+        await showDiff(run, row);
+      } catch (err) { hb.disabled = false; toast(err.message); }
+      return;
+    }
     if (e.target.closest('[data-undo-all]')) return revert(run, null);
     if (row && e.target.closest('[data-undo]')) return revert(run, [row.dataset.path]);
     if (row && e.target.closest('[data-show]')) {
@@ -1283,8 +1413,7 @@ async function renderTaskDetail(id) {
       if (!box.hidden) { box.hidden = true; return; }
       box.hidden = false; box.innerHTML = __("<p class=\"small muted\">Đang tải…</p>");
       try {
-        const q = new URLSearchParams({ before: run.dataset.b, after: run.dataset.a, path: row.dataset.path });
-        box.innerHTML = patchHtml((await api(`/api/chats/${id}/diff?${q}`)).patch);
+        await showDiff(run, row);
       } catch (err) { box.textContent = err.message; }
     }
   };
@@ -1731,6 +1860,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       <textarea id="inp" rows="1" placeholder="${esc(__("Nhắn cho agent… (Enter gửi, Shift+Enter xuống dòng)"))}"></textarea>
       <div class="crow">
         <label class="iconbtn" title="${esc(__("Đính kèm ảnh"))}">${icon('image')}<input type="file" id="imgIn" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label>
+        <button type="button" class="small ghost rehbtn" id="rehearse" aria-pressed="false" title="${esc(__("Diễn tập: agent làm như thật, xong Hub cất các thay đổi file lại để bạn xem rồi chọn Áp dụng hoặc Bỏ"))}">${__("Diễn tập")}</button>
         <span class="grow faint small">${__("Rớt mạng thì agent vẫn chạy tiếp ở PC lab.")}</span>
         <button id="stop" class="small" hidden>${__("Dừng")}</button>
         <button class="primary sendbtn" id="send" aria-label="${esc(__("Gửi"))}">${icon('send')}</button>
@@ -1866,7 +1996,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
   function add(ev) {
     const stick = atBottom();
     $('#cempty', el)?.remove();
-    if (ev.t === 'user') { $('#agentSel', el).disabled = true; msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${(ev.images || []).length ? `<div class="mimgs">${ev.images.map((n) => `<a href="/api/chats/${chatId}/images/${n}" target="_blank" rel="noopener"><img src="/api/chats/${chatId}/images/${n}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy"></a>`).join('')}</div>` : ''}${esc(ev.text)}</div>`); }
+    if (ev.t === 'user') { $('#agentSel', el).disabled = true; msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${(ev.images || []).length ? `<div class="mimgs">${ev.images.map((n) => `<a href="/api/chats/${chatId}/images/${n}" target="_blank" rel="noopener"><img src="/api/chats/${chatId}/images/${n}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy"></a>`).join('')}</div>` : ''}${esc(ev.text)}${chatId && ev.n != null ? `<div class="mact"><button type="button" class="ghost small" data-branch="${ev.n}" title="${esc(__("Mở cuộc chat mới từ trước tin nhắn này, điền sẵn tin để sửa; cuộc cũ giữ nguyên"))}">⑂ ${__("Rẽ nhánh")}</button><button type="button" class="ghost small" data-rewind="${ev.n}" title="${esc(__("Như rẽ nhánh, và hoàn tác các file agent đã đổi từ lượt này trở đi"))}">↶ ${__("Tua lại")}</button></div>` : ''}</div>`); }
     else if (ev.t === 'text') {
       hasAnswer = true;
       const last = msgs.lastElementChild;
@@ -1895,7 +2025,30 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       msgs.insertAdjacentHTML('beforeend', `<div class="chg">${icon('pen')}<span class="grow">${__("Agent đã đổi <b>{0} file</b>:", [fl.length + (ev.more || 0)])} <span class="muted">${fl.slice(0, 4).map((f) => esc(f.path)).join(', ')}${fl.length > 4 ? '…' : ''}</span></span><a class="small" href="#/tasks/${chatId}">${__("Xem thay đổi · hoàn tác")}</a></div>`);
     }
     else if (ev.t === 'reverted') msgs.insertAdjacentHTML('beforeend', `<div class="chg">${icon('undo')}<span class="grow">${__("Đã hoàn tác {0} file:", [ev.paths.length])} <span class="muted">${ev.paths.slice(0, 4).map(esc).join(', ')}${ev.paths.length > 4 ? '…' : ''}</span></span></div>`);
+    else if (ev.t === 'rehearsal') {
+      const ST = { A: __("mới"), M: __("sửa"), D: __("xóa") };
+      msgs.insertAdjacentHTML('beforeend', `<div class="chg reh" data-b="${esc(ev.before)}" data-a="${esc(ev.after)}"><div class="row" style="width:100%"><span class="pill warn">${__("Diễn tập")}</span><span class="grow">${__("Agent định đổi <b>{0} file</b>; các thay đổi đang được cất, file chưa đổi.", [ev.files.length])}</span>
+        <span class="rehact"><button type="button" class="small primary" data-reh="apply">${__("Áp dụng")}</button><button type="button" class="small ghost" data-reh="discard">${__("Bỏ")}</button></span></div>
+        <div class="rfiles">${ev.files.map((f) => `<div class="rfile"><div class="row"><span class="pill">${ST[f.status] || esc(f.status)}</span><code class="grow ellipsis">${esc(f.path)}</code><button type="button" class="small ghost" data-rshow="${esc(f.path)}">${__("Xem")}</button></div><div class="tdiff" hidden></div></div>`).join('')}</div>
+        ${(ev.conflicts || []).length ? `<p class="small errtext">${__("{0} file không cất được (đã bị sửa trong lúc chạy), vẫn giữ thay đổi:", [ev.conflicts.length])} ${ev.conflicts.map((c) => esc(c.path)).join(', ')}</p>` : ''}</div>`);
+    }
+    else if (ev.t === 'rehearsal-done') {
+      const card = [...msgs.querySelectorAll('.reh')].find((x) => x.dataset.b === ev.before && x.dataset.a === ev.after);
+      if (card) {
+        card.classList.add('rdone');
+        card.querySelector('.rehact').innerHTML = ev.action === 'apply'
+          ? `<span class="small oktext">${__("Đã áp dụng {0} file", [ev.done.length])}</span>${ev.conflicts.length ? ` <span class="small errtext">· ${__("{0} file bỏ qua vì đã đổi", [ev.conflicts.length])}</span>` : ''}`
+          : `<span class="small muted">${__("Đã bỏ")}</span>`;
+      }
+    }
+    else if (ev.t === 'branch') msgs.insertAdjacentHTML('beforeend', `<div class="chg">⑂ <span class="grow">${__("Rẽ nhánh từ")} <a href="#/chat/${esc(ev.from)}">${esc(ev.title || ev.from)}</a>${ev.rewind ? ` · ${__("đã hoàn tác {0} file", [ev.reverted || 0])}${ev.conflicts ? ` · <span class="errtext">${__("{0} file giữ nguyên vì đã sửa sau", [ev.conflicts])}</span>` : ''}` : ''}</span></div>`);
     else if (ev.t === 'model') runModel = ev.model || runModel;
+    else if (ev.t === 'usage') {
+      // Token và chi phí của lượt này, ghi ở chân câu trả lời cuối.
+      const last = [...msgs.querySelectorAll('.msg.ai')].at(-1);
+      const txt = usageText(ev);
+      if (last && txt) { let u = $('.musage', last); if (!u) { u = document.createElement('span'); u.className = 'musage'; const mm = $('.mmodel', last); if (mm) mm.after(u); else $('.mact', last)?.prepend(u); } u.textContent = txt; u.title = usageTitle(ev); }
+    }
     else if (ev.t === 'state') { if (ev.state === 'running') { runModel = ev.model || null; runEffort = ev.effort || null; } setRunning(ev.state === 'running'); }
     if (stick || ev.t === 'user') msgs.scrollTop = msgs.scrollHeight;
     $('#tobottom', el).hidden = atBottom();
@@ -1977,6 +2130,8 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       showSummary(c.summary);
       msgs.scrollTop = msgs.scrollHeight;
       connect();
+      // Nhánh vừa tạo: điền sẵn tin nhắn đã chọn để sửa rồi gửi.
+      try { const k = `hub.chatDraft.${id}`, dr = sessionStorage.getItem(k); if (dr != null) { sessionStorage.removeItem(k); if (!inp.value) { inp.value = dr; inp.dispatchEvent(new Event('input')); inp.focus(); } } } catch {}
     } catch (e) { cerr.textContent = e.message; }
   }
 
@@ -2001,15 +2156,40 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
         for (const p of pending) fd.append('image', p.file);
         images = (await api(`/api/chats/${chatId}/images`, { method: 'POST', form: fd })).images;
       }
+      const rehearse = $('#rehearse', el).getAttribute('aria-pressed') === 'true';
+      if (rehearse && toQueue) throw new Error(__("Đợi agent trả lời xong rồi mới gửi diễn tập"));
       inp.value = ''; grow();
       if (toQueue) setQueue(await api(`/api/chats/${chatId}/queue`, { method: 'POST', json: { text, images } }));
-      else await api(`/api/chats/${chatId}/messages`, { method: 'POST', json: { text, images } });
+      else await api(`/api/chats/${chatId}/messages`, { method: 'POST', json: { text, images, ...(rehearse ? { rehearse: true } : {}) } });
+      if (rehearse) $('#rehearse', el).setAttribute('aria-pressed', 'false');
       $('#agentSel', el).disabled = true;
       pending.forEach((p) => URL.revokeObjectURL(p.url)); pending = []; drawAtts();
     } catch (e) { cerr.textContent = e.message; inp.value = inp.value || text; }
   }
 
   $('#send', el).onclick = send;
+  $('#rehearse', el).onclick = (e) => { const b = e.currentTarget; b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); inp.focus(); };
+  // Diễn tập: xem diff từng file, Áp dụng (ghi lại thay đổi đã cất) hoặc Bỏ.
+  msgs.addEventListener('click', async (e) => {
+    const card = e.target.closest('.reh'); if (!card || !chatId) return;
+    const sh = e.target.closest('[data-rshow]');
+    if (sh) {
+      const box = sh.closest('.rfile').querySelector('.tdiff');
+      box.hidden = !box.hidden;
+      if (!box.hidden && !box.dataset.loaded) {
+        box.dataset.loaded = '1'; box.innerHTML = `<p class="small muted">${__("Đang tải…")}</p>`;
+        try { box.innerHTML = patchHtml((await api(`/api/chats/${chatId}/diff?${new URLSearchParams({ before: card.dataset.b, after: card.dataset.a, path: sh.dataset.rshow })}`)).patch); } catch (err) { box.textContent = err.message; }
+      }
+      return;
+    }
+    const act = e.target.closest('[data-reh]'); if (!act) return;
+    if (act.dataset.reh === 'discard' && !confirm(__("Bỏ các thay đổi của lần diễn tập này? File giữ nguyên như hiện tại."))) return;
+    card.querySelectorAll('[data-reh]').forEach((x) => { x.disabled = true; });
+    try {
+      const r = await api(`/api/chats/${chatId}/rehearsal`, { method: 'POST', json: { before: card.dataset.b, after: card.dataset.a, action: act.dataset.reh } });
+      if (act.dataset.reh === 'apply') toast(r.conflicts.length ? __("Đã áp dụng {0} file; {1} file không áp dụng vì đã đổi", [r.done.length, r.conflicts.length]) : __("Đã áp dụng {0} file", [r.done.length]));
+    } catch (err) { toast(err.message); card.querySelectorAll('[data-reh]').forEach((x) => { x.disabled = false; }); }
+  });
   msgs.addEventListener('scroll', () => { $('#tobottom', el).hidden = atBottom(); }, { passive: true });
   $('#tobottom', el).onclick = () => msgs.scrollTo({ top: msgs.scrollHeight, behavior: 'smooth' });
   msgs.addEventListener('click', (e) => {
@@ -2043,6 +2223,18 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     try { openConvReader(await api(`/api/chats/${chatId}`)); } catch (e) { cerr.textContent = e.message; }
   };
   msgs.addEventListener('click', (e) => { const b = e.target.closest('[data-handoff]'); if (b && !isRunning) { e.stopPropagation(); handoffMenu(b); } });
+  msgs.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-branch],[data-rewind]'); if (!b || !chatId) return;
+    const rewind = b.matches('[data-rewind]');
+    if (rewind && !confirm(__("Tua lại đến trước tin nhắn này? Hub mở cuộc chat mới từ điểm này và hoàn tác các file agent đã đổi từ lượt này trở đi (bản hiện tại vào .trash/agent-undo/). File bạn đã sửa sau đó được giữ nguyên."))) return;
+    b.disabled = true;
+    try {
+      const r = await api(`/api/chats/${chatId}/branch`, { method: 'POST', json: { at: +(b.dataset.branch ?? b.dataset.rewind), rewind } });
+      try { sessionStorage.setItem(`hub.chatDraft.${r.id}`, r.draft || ''); } catch {}
+      if (rewind) toast(r.reverted.conflicts.length ? __("Đã hoàn tác {0} file; {1} file giữ nguyên vì đã sửa sau", [r.reverted.done.length, r.reverted.conflicts.length]) : __("Đã hoàn tác {0} file", [r.reverted.done.length]));
+      location.hash = `#/chat/${r.id}`;
+    } catch (err) { toast(err.message); b.disabled = false; }
+  });
   el.addEventListener('click', (e) => { if (!e.target.closest('.hpop,#handoff,[data-handoff]')) el.querySelectorAll('.hpop').forEach((x) => x.remove()); });
   $('#newChat', el).onclick = () => { if (onNew) return onNew(); es?.close(); open(null); onCreate?.(null); };
 
@@ -2318,6 +2510,7 @@ async function renderShares() {
         <input id="pw" type="text" placeholder="${esc(__("Mật khẩu (không bắt buộc)"))}" autocomplete="off" style="width:200px">
         <input id="maxv" placeholder="${esc(__("Giới hạn lượt xem"))}" inputmode="numeric" style="width:150px">
         <label class="small row" title="${esc(__("Người có link và mật khẩu sửa được file .md/.html; mỗi lần lưu thành một phiên bản"))}"><input type="checkbox" id="ledit"> ${__("Cho người xem sửa")}</label>
+        <label class="small row" title="${esc(__("Người có link và mật khẩu góp ý cạnh từng đoạn của file .md (vd. thầy nhận xét bản nháp)"))}"><input type="checkbox" id="lcomm"> ${__("Cho góp ý")}</label>
         <button class="primary" id="mk">${__("Tạo link")}</button>
         <a id="pv" target="_blank" rel="noopener"><button type="button">${__("Xem trước")}</button></a>
       </div>
@@ -2330,11 +2523,32 @@ async function renderShares() {
       <p class="small muted" style="margin:4px 0 8px">${__("Khi người xem sửa qua link cho phép sửa, mỗi lần lưu thành một bản. Chọn hai bản để xem khác biệt, hoặc khôi phục một bản cũ (bản hiện tại vẫn được giữ).")}</p>
       <div id="verList"></div><div id="verDiff"></div>
     </div>
+    <details class="card fold" id="cmtCard" style="margin-bottom:12px"><summary><b class="grow">${__("Góp ý từ người xem")}</b><span class="small muted" id="cmtSum"></span></summary><div id="cmts" style="margin-top:8px"></div></details>
     <details class="card fold" id="accCard"><summary><b class="grow">${__("Lượt truy cập gần đây")}</b><span class="small muted" id="accSum"></span></summary><div id="acc" style="margin-top:8px"></div></details>`;
 
   let data = { artifacts: [], links: [] };
   const serr = (m) => { $('#serr').textContent = m; };
   const updPreview = () => { const a = $('#art').value; $('#pv').href = a ? `/preview/shares/${a.split('/').map(encodeURIComponent).join('/')}` : '#'; };
+  // Góp ý: nhóm theo file, chưa xử lý trước; đã xử lý thu gọn.
+  let cmt = { items: [] };
+  const paintCmts = () => {
+    const open = cmt.items.filter((c) => !c.resolved), done = cmt.items.filter((c) => c.resolved);
+    $('#cmtSum').textContent = cmt.items.length ? __("{0} chưa xử lý · {1} tổng", [open.length, cmt.items.length]) : '';
+    if (open.length && !$('#cmtCard').dataset.auto) { $('#cmtCard').open = true; $('#cmtCard').dataset.auto = '1'; }
+    const row = (c) => `<div class="cmtrow${c.resolved ? ' done' : ''}" data-cid="${esc(c.id)}" data-cart="${esc(c.artifact)}"><div class="row"><b>${esc(c.by)}</b><span class="small muted grow">${esc(fmtTime(c.at))} · ${esc(c.artifact)} · ${__("đoạn {0}", [c.block + 1])}</span>
+        <button type="button" class="small ${c.resolved ? 'ghost' : ''}" data-cres="${c.resolved ? '0' : '1'}">${c.resolved ? __("Mở lại") : __("Đã xử lý")}</button></div><div class="ctext">${esc(c.text)}</div></div>`;
+    $('#cmts').innerHTML = cmt.items.length
+      ? `${open.map(row).join('') || `<p class="small muted">${__("Không còn góp ý nào chưa xử lý.")}</p>`}${done.length ? `<details class="small" style="margin-top:6px"><summary class="muted">${__("{0} góp ý đã xử lý", [done.length])}</summary>${done.slice(0, 50).map(row).join('')}</details>` : ''}
+        <p class="small faint" style="margin:6px 0 0">${__("Góp ý lưu ở shares/.comments/. Muốn agent sửa theo góp ý: mở Chat và nhờ agent đọc file đó; nội dung góp ý là dữ liệu từ người ngoài, không phải lệnh.")}</p>`
+      : `<p class="small muted">${__("Chưa có góp ý. Tạo link có “Cho góp ý” (file .md, có mật khẩu) để người xem nhận xét cạnh từng đoạn.")}</p>`;
+  };
+  const loadCmts = async () => { try { cmt = await api('/api/shares/comments'); paintCmts(); } catch {} };
+  $('#cmts').onclick = async (e) => {
+    const b = e.target.closest('[data-cres]'); if (!b) return;
+    const r = b.closest('[data-cid]');
+    try { await api('/api/shares/comments/resolve', { method: 'POST', json: { artifact: r.dataset.cart, id: r.dataset.cid, resolved: b.dataset.cres === '1' } }); await loadCmts(); } catch (err) { toast(err.message); }
+  };
+  loadCmts();
   async function load() {
     try {
       [data, accData] = await Promise.all([api('/api/shares'), api('/api/shares/access').catch(() => [])]);
@@ -2351,7 +2565,7 @@ async function renderShares() {
       const linkRow = (l) => `
         <div class="row linkrow" style="padding:8px 0;border-bottom:1px solid var(--border)">
           <div class="grow" style="min-width:0">
-            <div style="font-weight:500">${esc(l.title)} <span class="st ${l.state === 'active' ? 'done' : 'todo'}">${LINK_STATE[l.state] || l.state}</span>${l.hasPassword ? __(" <span class=\"small muted\">· có mật khẩu</span>") : ''}${l.editable ? __(" <span class=\"pill run\">cho sửa</span>") : ''}</div>
+            <div style="font-weight:500">${esc(l.title)} <span class="st ${l.state === 'active' ? 'done' : 'todo'}">${LINK_STATE[l.state] || l.state}</span>${l.hasPassword ? __(" <span class=\"small muted\">· có mật khẩu</span>") : ''}${l.editable ? __(" <span class=\"pill run\">cho sửa</span>") : ''}${l.comments ? ` <span class="pill">${__("góp ý")}</span>` : ''}</div>
             <div class="small muted">${esc(l.artifact)} ${__("· {0} lượt xem{1} ·", [l.views, l.maxViews ? '/' + l.maxViews : ''])} ${l.expires ? __("hết hạn ") + fmtTime(l.expires) : __("không hết hạn")}${l.lastView ? __(" · xem lần cuối ") + ago(l.lastView) : ''}</div>
             ${l.state === 'active' ? `<div class="small ellipsis linkurl" title="${esc(l.url)}"><code>${esc(l.url)}</code></div>` : ''}
             ${accOf(l).length ? `<button type="button" class="small ghost laccbtn" data-lacct="${esc(l.token.slice(0, 6))}" aria-expanded="${openAcc.has(l.token.slice(0, 6))}"><span class="lchev">${openAcc.has(l.token.slice(0, 6)) ? '▾' : '▸'}</span> ${__("Lượt truy cập gần đây")} (${accOf(l).length}${accOf(l).length > 10 ? __(", hiện 10") : ''})</button>
@@ -2459,8 +2673,11 @@ async function renderShares() {
     if (mv && !(+mv > 0)) return serr(__("Giới hạn lượt xem phải là số dương"));
     const editable = $('#ledit').checked;
     if (editable && !pw) return serr(__("Link cho phép sửa cần đặt mật khẩu"));
+    const comments = $('#lcomm').checked;
+    if (comments && !pw) return serr(__("Link cho góp ý cần đặt mật khẩu"));
+    if (comments && !/\.md$/i.test(artifact)) return serr(__("Chỉ nhận góp ý trên file .md"));
     try {
-      const l = await api('/api/shares/links', { method: 'POST', json: { artifact, title: $('#ltitle').value.trim(), expiresDays: $('#days').value, password: pw, maxViews: mv, editable } });
+      const l = await api('/api/shares/links', { method: 'POST', json: { artifact, title: $('#ltitle').value.trim(), expiresDays: $('#days').value, password: pw, maxViews: mv, editable, comments } });
       $('#newLink').innerHTML = `<div class="agentline" style="margin:10px 0 0">${__("Link mới: <code style=\"overflow-wrap:anywhere\">{0}</code>", [esc(l.url)])} <button class="small" data-copy="${esc(l.url)}">${__("Chép")}</button></div>`;
       $('#pw').value = ''; $('#maxv').value = ''; serr(''); load();
     } catch (e) { serr(e.message); }
@@ -3428,7 +3645,7 @@ async function renderMemory() {
       ${x.proposed && x.exists ? __("<p class=\"small errtext\">Trùng tên với một ghi nhớ đã có: duyệt sẽ thay bản cũ (bản cũ vào .trash/memory/).</p>") : ''}
       <div class="row small">${x.proposed || x.outside
         ? `<button class="primary small" data-act="approve">${__("Duyệt")}</button><button class="small" data-act="edit">${__("Sửa rồi duyệt")}</button><button class="ghost small" data-act="reject">${__("Bỏ")}</button>`
-        : `<button class="ghost small" data-act="edit">${__("Sửa")}</button><button class="ghost small" data-act="remove">${__("Bỏ")}</button>`}</div>
+        : `<button class="ghost small" data-act="edit">${__("Sửa")}</button><button class="ghost small" data-act="remove">${__("Bỏ")}</button><button class="ghost small" data-act="hist">${__("Lịch sử")}</button>`}</div>
     </article>`;
   view.innerHTML = `
     <section class="rhead"><div class="grow"><h1>Memory</h1>
@@ -3437,7 +3654,10 @@ async function renderMemory() {
     <div id="mnewbox"></div>
     ${m.proposed.length ? `<h2 class="rh">${__("Chờ duyệt")} <span class="faint">${m.proposed.length}</span></h2><div class="ideas" id="mprop">${m.proposed.map(card).join('')}</div>` : ''}
     <div class="rbar" style="margin-top:16px"><input id="mq" type="search" placeholder="${esc(__("Tìm trong memory"))}"></div>
-    <div id="mlist"></div>`;
+    <div id="mlist"></div>
+    <details class="card fold" id="mhist" style="margin-top:16px"><summary><b class="grow">${__("Lịch sử thay đổi")}</b><span class="small muted" id="mhsum"></span></summary>
+      <div class="row small" id="mhfilter" hidden style="margin-top:8px"><span class="grow" id="mhfname"></span><button type="button" class="ghost small" id="mhall">${__("Xem tất cả")}</button></div>
+      <div id="mhlist" style="margin-top:8px"></div></details>`;
   const list = () => {
     const q = $('#mq').value.trim().toLowerCase();
     const items = m.items.filter((x) => !q || `${x.name} ${x.description} ${x.body}`.toLowerCase().includes(q));
@@ -3446,6 +3666,39 @@ async function renderMemory() {
   };
   $('#mq').oninput = list;
   list();
+  // Lịch sử: thêm/sửa/duyệt/bỏ, ai làm, nguồn (link về cuộc chat nếu có), xem diff, hoàn tác.
+  const MH_ACT = { add: __("Thêm"), edit: __("Sửa"), approve: __("Duyệt"), remove: __("Bỏ"), undo: __("Hoàn tác") };
+  let hist = null, hSlug = '', hShown = 20;
+  const srcLink = (src) => { const c = /\bchats?[\s/:]+([a-z0-9]+-[a-z0-9]+)/i.exec(src || ''); return c ? `<a href="#/chat/${esc(c[1])}">${esc(src)}</a>` : esc(src || ''); };
+  const nameOf = (slug) => m.items.find((x) => x.slug === slug)?.name || slug;
+  const paintHist = () => {
+    const L = hist.filter((e) => !hSlug || e.slug === hSlug);
+    $('#mhsum').textContent = hist.length ? __("{0} thay đổi", [hist.length]) : '';
+    $('#mhfilter').hidden = !hSlug;
+    $('#mhfname').textContent = hSlug ? __("Chỉ “{0}”", [nameOf(hSlug)]) : '';
+    $('#mhlist').innerHTML = L.length ? `<div class="list">${L.slice(0, hShown).map((e) => `<div class="mhrow" data-hid="${esc(e.id)}">
+        <div class="row"><span class="small muted">${esc(fmtTime(e.ts))}</span><span class="pill ${e.action === 'remove' ? 'bad' : e.action === 'undo' ? 'warn' : ''}">${MH_ACT[e.action] || esc(e.action)}</span>
+          <b class="grow ellipsis">${esc(nameOf(e.slug))}</b><span class="small muted">${esc(e.by || '')}</span>
+          <button type="button" class="ghost small" data-mhdiff>${__("Thay đổi")}</button>
+          ${e.undone ? `<span class="small muted">${__("đã hoàn tác")}</span>` : e.action !== 'undo' ? `<button type="button" class="small" data-mhundo>${icon('undo')} ${__("Hoàn tác")}</button>` : ''}</div>
+        ${e.source ? `<div class="small faint">${__("Nguồn:")} ${srcLink(e.source)}</div>` : ''}
+        <div class="mhdiff" hidden></div></div>`).join('')}</div>${L.length > hShown ? `<button type="button" class="small ghost actmore" id="mhmore">${__("Xem thêm {0} dòng", [Math.min(20, L.length - hShown)])}</button>` : ''}`
+      : `<p class="small muted">${__("Chưa có thay đổi nào được ghi lại.")}</p>`;
+  };
+  const loadHist = async () => { try { hist = await api('/api/memory/history'); paintHist(); } catch (e) { $('#mhlist').textContent = e.message; } };
+  $('#mhist').addEventListener('toggle', () => { if ($('#mhist').open && !hist) loadHist(); });
+  $('#mhall').onclick = () => { hSlug = ''; paintHist(); };
+  $('#mhlist').onclick = async (e) => {
+    if (e.target.closest('#mhmore')) { hShown += 20; return paintHist(); }
+    const row = e.target.closest('[data-hid]'); if (!row) return;
+    const h = hist.find((x) => x.id === row.dataset.hid);
+    if (e.target.closest('[data-mhdiff]')) { const box = $('.mhdiff', row); box.hidden = !box.hidden; if (!box.hidden) box.innerHTML = diffHtml(h.before || '', h.after || ''); return; }
+    if (e.target.closest('[data-mhundo]')) {
+      if (!confirm(__("Hoàn tác thay đổi này của “{0}”? Bản hiện tại chuyển vào .trash/memory/.", [nameOf(h.slug)]))) return;
+      try { await api(`/api/memory/history/${encodeURIComponent(h.id)}/undo`, { method: 'POST' }); toast(__("Đã hoàn tác")); await renderMemory(); $('#mhist').open = true; }
+      catch (err) { toast(err.message); }
+    }
+  };
   const bindForm = (box, x, onSave) => {
     box.innerHTML = form(x);
     const f = $('form', box);
@@ -3463,6 +3716,7 @@ async function renderMemory() {
     const el = b.closest('[data-slug]'), slug = el.dataset.slug;
     const x = [...m.items, ...m.proposed].find((y) => y.slug === slug && el.classList.contains('prop') === !!(y.proposed || y.outside));
     const act = b.dataset.act, pending = !!(x.proposed || x.outside);
+    if (act === 'hist') { hSlug = slug; const d = $('#mhist'); d.open = true; if (hist) paintHist(); else await loadHist(); d.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     try {
       if (act === 'approve') { await api(`/api/memory/proposed/${slug}/approve`, { method: 'POST', json: {} }); toast(__("Đã duyệt")); }
       else if (act === 'reject') { if (!confirm(__("Bỏ đề xuất này?"))) return; await api(`/api/memory/proposed/${slug}/reject`, { method: 'POST' }); }
@@ -3818,7 +4072,7 @@ async function route() {
   if (parts[0] === 'p' && parts[1]) return renderPaper(decodeURIComponent(parts[1]));
   if (parts[0] === 'chat') return renderChat(parts[1] || null);
   if (parts[0] === 'activity') return renderActivity();
-  if (parts[0] === 'tasks') return parts[1] ? renderTaskDetail(parts[1]) : renderTasks();
+  if (parts[0] === 'tasks') return parts[1] === 'routines' ? renderRoutines() : parts[1] ? renderTaskDetail(parts[1]) : renderTasks();
   if (parts[0] === 'gpu') return renderGpu();
   if (parts[0] === 'shares') return renderShares();
   if (parts[0] === 'publish') return renderPublish();
@@ -4237,6 +4491,7 @@ async function renderConnections() {
   const kinds = d.kinds;
   const provRows = d.providers.map((p) => `<div class="crow2" data-prov="${esc(p.id)}"><span class="grow" style="min-width:0"><b>${esc(p.label)}</b> <span class="small muted mono">api:${esc(p.id)}</span><br>
       <span class="small muted">${esc(kinds[p.kind]?.label || p.kind)} · ${esc(p.model)}${p.baseURL ? ` · <span class="mono">${esc(p.baseURL)}</span>` : ''} · ${p.hasKey ? `${__("khóa")} ${esc(p.keyHint)}` : __("không có khóa")}</span>
+      <br><span class="small ${p.capMonth && p.month.usd >= 0.8 * p.capMonth ? 'errtext' : 'muted'}" data-pspend="${esc(p.id)}">${__("Tháng này:")} ${p.priceIn != null || p.priceOut != null ? usd(p.month.usd) : `${ktok(p.month.input + p.month.output)} token`}${p.capMonth ? ` / ${usd(p.capMonth)}` : ''} · ${__("{0} lượt", [p.month.runs])}${p.priceIn == null && p.priceOut == null ? ` · ${__("chưa đặt giá")}` : ''}</span>
       <span class="small ptest" data-ptest-out="${esc(p.id)}"></span></span>
       ${p.available ? __("<span class=\"pill ok\">Sẵn sàng</span>") : __("<span class=\"pill warn\">Thiếu khóa</span>")}
       ${own ? `<button class="small" data-ptest="${esc(p.id)}">${__("Kiểm tra")}</button><button class="small" data-pedit="${esc(p.id)}">${__("Sửa")}</button><button class="small ghost errtext" data-prm="${esc(p.id)}">${__("Gỡ")}</button>` : ''}</div>`).join('');
@@ -4272,7 +4527,11 @@ async function renderConnections() {
           <label class="afield"><span>Model</span><input id="pfModel" list="pfModels" autocomplete="off" spellcheck="false"><datalist id="pfModels"></datalist></label>
           <label class="afield"><span>Base URL</span><input id="pfBase" autocomplete="off" spellcheck="false" inputmode="url"></label>
           <label class="afield"><span>${__("Khóa API")}</span><input id="pfKey" type="password" autocomplete="off" spellcheck="false"></label>
+          <label class="afield"><span>${__("Giá vào ($/1M token)")}</span><input id="pfPin" type="number" min="0" step="0.01" inputmode="decimal"></label>
+          <label class="afield"><span>${__("Giá ra ($/1M token)")}</span><input id="pfPout" type="number" min="0" step="0.01" inputmode="decimal"></label>
+          <label class="afield"><span>${__("Hạn mức mỗi tháng ($)")}</span><input id="pfCap" type="number" min="0" step="1" inputmode="decimal" placeholder="${esc(__("trống = không giới hạn"))}"></label>
         </div>
+        <p class="small faint" style="margin:0 0 6px">${__("Giá lấy theo bảng giá của nhà cung cấp; để trống thì chỉ đếm token. Chạm hạn mức thì Hub ngừng gọi API đến hết tháng; đạt 80% sẽ báo ở Tổng quan.")}</p>
         <p class="small faint" id="pfHint" style="margin:0 0 8px"></p>
         <div class="row"><span class="err grow" id="pfErr"></span><button type="button" class="ghost" id="pfCancel" hidden>${__("Hủy sửa")}</button><button class="primary" id="pfGo">${__("Thêm kết nối")}</button></div></form>` : ''}
     </div>`;
@@ -4327,6 +4586,7 @@ async function renderConnections() {
     $('#pfKind').value = p.kind; $('#pfKind').disabled = true;
     $('#pfId').value = p.id; $('#pfId').disabled = true;
     $('#pfLabel').value = p.label; $('#pfModel').value = p.model; $('#pfBase').value = p.baseURL; $('#pfKey').value = '';
+    $('#pfPin').value = p.priceIn ?? ''; $('#pfPout').value = p.priceOut ?? ''; $('#pfCap').value = p.capMonth ?? '';
     $('#pfKey').placeholder = p.hasKey ? `${__("để trống = giữ khóa cũ ({0})", [p.keyHint])}` : '';
     $('#pfTitle').textContent = `${__("Sửa kết nối")} ${p.id}`; $('#pfGo').textContent = __("Lưu"); $('#pfCancel').hidden = false;
     kindHint();
@@ -4337,7 +4597,8 @@ async function renderConnections() {
   pf.onsubmit = async (e) => {
     e.preventDefault();
     $('#pfErr').textContent = '';
-    const body = { kind: $('#pfKind').value, label: $('#pfLabel').value.trim(), id: $('#pfId').value.trim(), model: $('#pfModel').value.trim(), baseURL: $('#pfBase').value.trim(), key: $('#pfKey').value.trim() };
+    const body = { kind: $('#pfKind').value, label: $('#pfLabel').value.trim(), id: $('#pfId').value.trim(), model: $('#pfModel').value.trim(), baseURL: $('#pfBase').value.trim(), key: $('#pfKey').value.trim(),
+      priceIn: $('#pfPin').value.trim(), priceOut: $('#pfPout').value.trim(), capMonth: $('#pfCap').value.trim() };
     if (!body.key) delete body.key;
     try {
       if (editing) await api(`/api/providers/${encodeURIComponent(editing)}`, { method: 'PUT', json: body });

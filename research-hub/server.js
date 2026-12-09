@@ -12,6 +12,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { shareStore } from '../share-service/links.js';
 import { mdToHtml } from '../share-service/render.js';
 import { versionStore } from '../share-service/versions.js';
+import { commentStore } from '../share-service/comments.js';
 import { planPublish, applyPublish, pushSite } from './publish.js';
 import { research } from './research.js';
 import { memoryStore } from './memory.js';
@@ -24,6 +25,8 @@ import { claudeUsage, codexUsage } from './core/usage.mjs';
 import { gpuStatus } from './core/gpu.mjs';
 import { userStore, sessionStore, failLimiter, newSetupCode, sameCode, parseCookies, SESSION_IDLE_MS } from './core/auth.mjs';
 import { secretStore, publicProvider, providerAvailable, KINDS as PROVIDER_KINDS, PROVIDER_RE } from './core/secrets.mjs';
+import { spendLedger, costOf } from './core/spend.mjs';
+import { routineStore, due as routineDue, nextSlot } from './core/routines.mjs';
 import { saveToken } from './core/claude-accounts.mjs';
 import { detectCredential, suggestName, saveCredential, removeAccount as removeAgentAccount, listAll as listAgentAccounts, takenNames, ACCOUNT_RE, TYPES as ACCOUNT_TYPES } from './core/agent-accounts.mjs';
 import { checkModel, checkEffort, agentKind, modelArgs, modelSuggestions } from './core/models.mjs';
@@ -48,6 +51,7 @@ const LOG = path.join(ROOT, 'activity.log');
 const SHARE_BASE = (process.env.SHARE_BASE_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '');
 const shares = shareStore(ROOT);
 const shareVersions = versionStore(shares.SHARES);
+const shareComments = commentStore(shares.SHARES);
 const MAX_RUNNING = 3;
 const JOB_TIMEOUT_MS = 30 * 60 * 1000;
 // Đăng nhập: tailscale (danh tính từ Tailscale Serve, chỉ HUB_OWNER) | password (tài khoản trong users.json) | none (dev/test).
@@ -224,6 +228,7 @@ function refreshAccounts() {
 refreshAccounts();
 // Nhà cung cấp API (trang Kết nối) thành agent `api:<id>`. Khóa không bao giờ nằm trong AGENTS.
 const secrets = secretStore();
+const spend = spendLedger(process.env.HUB_SPEND || path.join(path.dirname(secrets.file), 'spend.jsonl'));
 const isApiAgent = (a) => String(a || '').startsWith('api:');
 async function refreshApiAgents() {
   let list = [];
@@ -351,6 +356,20 @@ function toolDetail(name, input = {}) {
   return short(input, 100);
 }
 
+// rate_limit_info của Claude Code: {status: allowed|allowed_warning|rejected, rateLimitType, resetsAt (giây), utilization (0–1)}.
+// Chỉ giữ khi đáng báo (gần hết hoặc đã chặn); trường lạ thì bỏ qua.
+function quotaInfo(r) {
+  const status = typeof r.status === 'string' ? r.status.slice(0, 30) : '';
+  let util = Number(r.utilization);
+  if (Number.isFinite(util) && util <= 1.5) util *= 100;
+  util = Number.isFinite(util) ? Math.round(util) : null;
+  let resetsAt = Number(r.resetsAt);
+  if (Number.isFinite(resetsAt) && resetsAt < 1e12) resetsAt *= 1000;
+  const kind = typeof r.rateLimitType === 'string' && /^[\w-]{1,30}$/.test(r.rateLimitType) ? r.rateLimitType : '';
+  if (!(status && status !== 'allowed') && !(util >= 80)) return null;
+  return { status, kind, util, resetsAt: Number.isFinite(resetsAt) ? new Date(resetsAt).toISOString() : null };
+}
+
 // Chuyển từng dòng JSON của agent thành sự kiện cho UI.
 function parseAgentLine(agent, obj, job) {
   const out = [];
@@ -367,6 +386,15 @@ function parseAgentLine(agent, obj, job) {
     if (obj.type === 'result') {
       if (obj.session_id) job.session = obj.session_id;
       if (obj.is_error && obj.result !== job.lastText) out.push({ t: 'error', text: obj.result || obj.subtype || 'Agent báo lỗi' });
+      // Chi phí của lượt này. Với tài khoản gói (Pro/Max) đây là giá tương đương theo API, không phải tiền bị trừ.
+      const u = obj.usage || {};
+      const usd = Number(obj.total_cost_usd);
+      if (u.input_tokens || u.output_tokens || usd > 0) out.push({ t: 'usage', input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, ...(usd >= 0 && Number.isFinite(usd) ? { usd: Math.round(usd * 1e6) / 1e6, est: true } : {}) });
+    }
+    // Claude Code báo trạng thái giới hạn gói (5 giờ / tuần): giữ lại để cảnh báo trước khi hết.
+    if (obj.type === 'rate_limit_event' && obj.rate_limit_info && typeof obj.rate_limit_info === 'object') {
+      const q = quotaInfo(obj.rate_limit_info);
+      if (q && JSON.stringify(q) !== JSON.stringify(job.quota || null)) { job.quota = q; usageCache = null; out.push({ t: 'quota', ...q }); }
     }
   } else if (baseAgent(agent) === 'codex') {
     if (obj.type === 'thread.started' && obj.thread_id) job.session = obj.thread_id;
@@ -378,6 +406,10 @@ function parseAgentLine(agent, obj, job) {
       else if (it.type === 'web_search') out.push({ t: 'tool', name: 'Web', detail: it.query || '' });
       else if (it.type === 'mcp_tool_call') out.push({ t: 'tool', name: it.tool || 'MCP', detail: it.server || '' });
       else if (it.type === 'error') out.push({ t: 'error', text: it.message || 'Lỗi' });
+    }
+    if (obj.type === 'turn.completed' && obj.usage) {
+      const u = obj.usage;
+      if (u.input_tokens || u.output_tokens) out.push({ t: 'usage', input: Math.max(0, (u.input_tokens || 0) - (u.cached_input_tokens || 0)), output: u.output_tokens || 0, cacheRead: u.cached_input_tokens || 0 });
     }
     if (obj.type === 'turn.failed' || obj.type === 'error') {
       const msg = obj.error?.message || obj.message || 'Codex báo lỗi';
@@ -522,8 +554,15 @@ async function finishJob(chat, job, { stopped = false, error = null, failed = fa
       if (files.length) {
         // Việc khác chạy cùng lúc thì diff có thể lẫn thay đổi của nó.
         const overlap = [...running.keys()].some((k) => k !== chat.id);
-        await pushEvent(chat.id, { t: 'changes', before: job.before, after, files: files.slice(0, 300), more: Math.max(0, files.length - 300), overlap });
-        fresh.review = 'pending';
+        if (job.rehearse && !overlap && files.length <= 300) {
+          // Cất thay đổi: đưa file về như trước lần chạy (bản agent để lại vẫn nằm trong kho chụp để áp dụng sau).
+          const out = await snaps.revert(job.before, after, files.map((f) => f.path), { trash: path.join(ROOT, '.trash/agent-undo') });
+          await pushEvent(chat.id, { t: 'rehearsal', before: job.before, after, files, stashed: out.done, conflicts: out.conflicts });
+        } else {
+          if (job.rehearse) await pushEvent(chat.id, { t: 'error', text: overlap ? 'Không diễn tập được vì có việc khác chạy cùng lúc; thay đổi được giữ như lần chạy thường' : 'Quá nhiều file để diễn tập; thay đổi được giữ như lần chạy thường' });
+          await pushEvent(chat.id, { t: 'changes', before: job.before, after, files: files.slice(0, 300), more: Math.max(0, files.length - 300), overlap });
+          fresh.review = 'pending';
+        }
       }
     } catch (e) { console.error('snapshot:', e.message); }
   }
@@ -634,7 +673,11 @@ async function startApiJob(chat, text, job, userText) {
     } catch (e) { err = e; }
     clearTimeout(timer);
     await queue;
-    if (res?.usage && (res.usage.input || res.usage.output)) await pushEvent(chat.id, { t: 'usage', input: res.usage.input, output: res.usage.output });
+    if (res?.usage && (res.usage.input || res.usage.output)) {
+      const usd = costOf(saved, res.usage.input, res.usage.output);
+      await pushEvent(chat.id, { t: 'usage', input: res.usage.input, output: res.usage.output, ...(usd != null ? { usd } : {}) });
+      await spend.add({ provider: saved.id, model: provider.model, input: res.usage.input, output: res.usage.output, usd: usd || 0 }).catch((e) => console.error('spend:', e.message));
+    }
     const stopped = ac.signal.aborted;
     await finishJob(chat, job, {
       stopped, failed: !!err, error: err && !stopped ? `${label}: ${err.message}` : null,
@@ -646,20 +689,30 @@ async function startApiJob(chat, text, job, userText) {
   })().catch((e) => console.error('api agent:', e));
 }
 
-async function sendMessage(chat, text, { display, images } = {}) {
+async function sendMessage(chat, text, { display, images, rehearse = false } = {}) {
   if (running.has(chat.id)) throw httpError(409, 'Agent đang làm việc trong cuộc trò chuyện này');
   if (running.size >= MAX_RUNNING) throw httpError(429, 'Đang có quá nhiều việc chạy cùng lúc, thử lại sau');
   const api = isApiAgent(chat.agent);
   if (api) await refreshApiAgents();
   if (!AGENTS[chat.agent]?.available) throw httpError(400, api ? `${AGENTS[chat.agent]?.label || chat.agent} chưa sẵn sàng (thiếu khóa hoặc đã bị gỡ ở trang Kết nối)` : `${AGENTS[chat.agent]?.label || chat.agent} chưa được cài trên PC lab`);
   if (chat.agent === 'agy' && !agyGuardOk()) throw httpError(500, 'Hook bảo vệ của Antigravity (.agents/hooks.json) không hoạt động, không chạy để tránh lộ private/');
+  // Hạn mức tháng của kết nối API: đã chạm thì không gọi API nữa (nâng hạn mức ở Kết nối).
+  if (api) {
+    const p = await secrets.get(chat.agent.slice(4));
+    const used = p?.capMonth > 0 ? (await spend.month())[p.id]?.usd || 0 : 0;
+    if (p?.capMonth > 0 && used >= p.capMonth) throw httpError(402, `Kết nối ${p.id} đã chạm hạn mức tháng ($${used.toFixed(2)} / $${p.capMonth}). Nâng hạn mức ở Kết nối nếu muốn chạy tiếp.`);
+  }
 
-  await pushEvent(chat.id, { t: 'user', text: display || text, ...(images?.length ? { images } : {}) });
-  if (chat.title === 'Cuộc trò chuyện mới') chat.title = text.slice(0, 60);
+  // Nhánh mới: tin đầu tiên kèm bản tóm các lượt trước (chỉ gửi cho agent, không hiện trong chat).
+  if (chat.preamble) { display = display || text; text = chat.preamble + text; delete chat.preamble; }
+  // Diễn tập: agent làm như thật, xong Hub cất các thay đổi file lại để người dùng xem rồi Áp dụng hoặc Bỏ.
+  if (rehearse) { display = display || text; text = `[Chế độ diễn tập: cứ làm như thật trong workspace; khi xong, Hub cất các thay đổi file lại để người dùng xem và chọn Áp dụng hoặc Bỏ. Không chạy lệnh có tác dụng ra ngoài workspace (gửi mạng, push, cài đặt).]\n\n${text}`; }
+  await pushEvent(chat.id, { t: 'user', text: display || text, ...(images?.length ? { images } : {}), ...(rehearse ? { rehearse: true } : {}) });
+  if (chat.title === 'Cuộc trò chuyện mới') chat.title = (display || text).slice(0, 60);
   chat.updated = new Date().toISOString();
   await saveChat(chat);
 
-  const job = { proc: null, session: chat.session, before: null, started: new Date().toISOString(), model: chat.model || null, effort: chat.effort || null };
+  const job = { proc: null, session: chat.session, before: null, started: new Date().toISOString(), model: chat.model || null, effort: chat.effort || null, rehearse };
   running.set(chat.id, job);
   // Chụp trước khi chạy để sau đó xem được agent đã đổi gì và hoàn tác từng file.
   try { job.before = await snaps.snap(`trước ${chat.id}`); } catch (e) { console.error('snapshot:', e.message); }
@@ -918,7 +971,7 @@ app.get('/api/connections', wrap(async (req, res) => {
     clis,
     // Tài khoản agent phụ: chỉ tên, loại, kiểu đăng nhập; không bao giờ có nội dung file.
     accounts: listAgentAccounts(ACCOUNT_DIRS).map((a) => ({ ...a, active: !!AGENTS[a.agent] })),
-    providers: (await secrets.list()).map(publicProvider),
+    providers: await (async () => { const m = await spend.month(); return (await secrets.list()).map((p) => ({ ...publicProvider(p), month: m[p.id] || { usd: 0, input: 0, output: 0, runs: 0 } })); })(),
     kinds: PROVIDER_KINDS,
     canEdit: req.user?.role === 'owner',
   });
@@ -1138,12 +1191,14 @@ app.post('/api/memory', wrap(async (req, res) => {
   const b = req.body || {};
   const slug = slugify(b.slug || b.name);
   if (!slug) throw httpError(400, 'Cần tên ghi nhớ');
-  await mem.save({ ...b, slug }, { create: true });
+  await mem.save({ ...b, slug }, { create: true, by: req.user?.name || 'Bạn' });
   res.status(201).json({ slug });
 }));
-app.put('/api/memory/:slug', wrap(async (req, res) => { await mem.save({ ...req.body, slug: req.params.slug }); res.json({ ok: true }); }));
-app.post('/api/memory/:slug/remove', wrap(async (req, res) => { await mem.remove(req.params.slug); res.json({ ok: true }); }));
-app.post('/api/memory/proposed/:slug/approve', ownerOnly, wrap(async (req, res) => { await mem.approve(req.params.slug, req.body || {}); res.json({ ok: true }); }));
+app.put('/api/memory/:slug', wrap(async (req, res) => { await mem.save({ ...req.body, slug: req.params.slug }, { by: req.user?.name || 'Bạn' }); res.json({ ok: true }); }));
+app.post('/api/memory/:slug/remove', wrap(async (req, res) => { await mem.remove(req.params.slug, { by: req.user?.name || 'Bạn' }); res.json({ ok: true }); }));
+app.post('/api/memory/proposed/:slug/approve', ownerOnly, wrap(async (req, res) => { await mem.approve(req.params.slug, req.body || {}, { by: req.user?.name || 'Bạn' }); res.json({ ok: true }); }));
+app.get('/api/memory/history', wrap(async (req, res) => { res.json(await mem.history({ slug: String(req.query.slug || '') })); }));
+app.post('/api/memory/history/:id/undo', ownerOnly, wrap(async (req, res) => { res.json(await mem.undo(req.params.id, { by: req.user?.name || 'Bạn' })); }));
 app.post('/api/memory/proposed/:slug/reject', ownerOnly, wrap(async (req, res) => { await mem.reject(req.params.slug); res.json({ ok: true }); }));
 
 // ---------- tóm tắt cuộc chat để lưu (chú thích cho paper, ghi chú, đề xuất memory) ----------
@@ -1156,6 +1211,9 @@ function chatColumn(chat, evs) {
   const lastUser = evs.findLastIndex((e) => e.t === 'user');
   const after = evs.slice(lastUser + 1);
   if (chat.review === 'pending') return 'review';
+  // Diễn tập chưa Áp dụng/Bỏ cũng chờ người dùng xem.
+  const done = new Set(evs.filter((e) => e.t === 'rehearsal-done').map((e) => `${e.before}:${e.after}`));
+  if (evs.some((e) => e.t === 'rehearsal' && !done.has(`${e.before}:${e.after}`))) return 'review';
   if (after.some((e) => e.t === 'error')) return 'error';
   return 'done';
 }
@@ -1201,6 +1259,7 @@ app.get('/api/chats/:id/changes', wrap(async (req, res) => {
 }));
 app.get('/api/chats/:id/diff', wrap(async (req, res) => {
   const { runs } = await chatRuns(req.params.id);
+  for (const e of await readEvents(req.params.id)) if (e.t === 'rehearsal') runs.push({ before: e.before, after: e.after, files: e.files });
   const { before, after, path: p } = req.query;
   const r = findRun(runs, String(before), String(after));
   if (!r.files.some((f) => f.path === p)) throw httpError(404, 'File không thuộc lần chạy này');
@@ -1217,6 +1276,28 @@ app.post('/api/chats/:id/revert', wrap(async (req, res) => {
   if (out.done.length) {
     await pushEvent(chat.id, { t: 'reverted', before: r.before, after: r.after, paths: out.done });
     await appendLog('hub', `Hoàn tác ${out.done.length} file của chat ${chat.id}: ${out.done.slice(0, 5).join(', ')}${out.done.length > 5 ? '…' : ''}`);
+  }
+  res.json(out);
+}));
+// Từng đoạn thay đổi của một file (diff -U3), kèm trạng thái so với file hiện tại.
+app.get('/api/chats/:id/hunks', wrap(async (req, res) => {
+  const { runs } = await chatRuns(req.params.id);
+  const { before, after, path: p } = req.query;
+  const r = findRun(runs, String(before), String(after));
+  if (!r.files.some((f) => f.path === p)) throw httpError(404, 'File không thuộc lần chạy này');
+  res.json({ path: p, hunks: await snaps.hunks(r.before, r.after, String(p)) });
+}));
+app.post('/api/chats/:id/revert-hunks', wrap(async (req, res) => {
+  const { chat, runs } = await chatRuns(req.params.id);
+  if (req.user?.role !== 'owner' && chat.user !== req.user?.name) throw httpError(403, 'Chỉ chủ Hub hoàn tác được việc của người khác');
+  if (running.has(chat.id)) throw httpError(409, 'Agent đang chạy, dừng trước khi hoàn tác');
+  const r = findRun(runs, String(req.body?.before), String(req.body?.after));
+  const p = String(req.body?.path || '');
+  const idx = Array.isArray(req.body?.hunks) ? req.body.hunks : [];
+  const out = await snaps.revertHunks(r.before, r.after, p, idx, { trash: path.join(ROOT, '.trash/agent-undo') });
+  if (out.done.length) {
+    await pushEvent(chat.id, { t: 'hunks-reverted', before: r.before, after: r.after, path: p, hunks: out.done });
+    await appendLog('hub', `Hoàn tác ${out.done.length} đoạn trong ${p} (chat ${chat.id})`);
   }
   res.json(out);
 }));
@@ -1276,6 +1357,92 @@ ${files.length ? `\n## File agent trước đã đọc/sửa\n${files.map((f) =>
   }
   await appendLog('hub', `Bàn giao chat ${chat.id} → ${next.id} (${agent})${moved.length ? `, chuyển ${moved.length} tin trong hàng đợi (tạm dừng)` : ''}`);
   res.status(201).json({ id: next.id, queued: moved.length });
+}));
+
+// ---------- diễn tập: áp dụng hoặc bỏ các thay đổi đã cất ----------
+app.post('/api/chats/:id/rehearsal', wrap(async (req, res) => {
+  const chat = await readChat(req.params.id);
+  if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
+  if (req.user?.role !== 'owner' && chat.user !== req.user?.name) throw httpError(403, 'Chỉ chủ Hub làm được việc này');
+  if (running.has(chat.id)) throw httpError(409, 'Agent đang chạy, đợi xong rồi áp dụng');
+  const { before, after, action } = req.body || {};
+  if (!['apply', 'discard'].includes(action)) throw httpError(400, 'Hành động không hợp lệ');
+  const evs = await readEvents(chat.id);
+  const r = evs.find((e) => e.t === 'rehearsal' && e.before === before && e.after === after);
+  if (!r) throw httpError(404, 'Không có lần diễn tập này');
+  if (evs.some((e) => e.t === 'rehearsal-done' && e.before === before && e.after === after)) throw httpError(409, 'Lần diễn tập này đã xử lý rồi');
+  let out = { done: [], conflicts: [] };
+  if (action === 'apply') {
+    // Ngược với hoàn tác: chỉ ghi khi file hiện tại còn y như trước lần chạy, không đè sửa của người dùng.
+    const stashed = Array.isArray(r.stashed) ? r.stashed : r.files.map((f) => f.path);
+    out = await snaps.revert(r.after, r.before, stashed, { trash: path.join(ROOT, '.trash/agent-undo') });
+    out.conflicts = out.conflicts.map((c) => ({ ...c, reason: c.reason === 'file đã đổi sau lần chạy' ? 'file đã đổi từ lúc diễn tập' : c.reason }));
+    if (out.done.length) {
+      await pushEvent(chat.id, { t: 'changes', before: r.before, after: r.after, files: r.files.filter((f) => out.done.includes(f.path)), more: 0, overlap: false, applied: true });
+      chat.review = 'pending';
+      await saveChat(chat);
+    }
+  }
+  await pushEvent(chat.id, { t: 'rehearsal-done', before, after, action, done: out.done, conflicts: out.conflicts });
+  await appendLog('hub', `${action === 'apply' ? `Áp dụng diễn tập (${out.done.length} file${out.conflicts.length ? `, ${out.conflicts.length} xung đột` : ''})` : 'Bỏ diễn tập'} (chat ${chat.id})`);
+  res.json(out);
+}));
+
+// ---------- rẽ nhánh / tua lại từ một tin nhắn ----------
+// Rẽ nhánh: cuộc chat mới mang các lượt TRƯỚC tin nhắn đã chọn (agent mới nhận bản tóm lại các lượt đó), ô nhập điền sẵn tin nhắn để sửa.
+// Tua lại: như rẽ nhánh, và hoàn tác file mà agent đã đổi từ lượt đó trở đi trong cuộc cũ (mới nhất trước; file đã bị sửa sau thì giữ nguyên, báo xung đột).
+const BRANCH_KEEP = new Set(['user', 'text', 'tool', 'error', 'model', 'usage']);
+app.post('/api/chats/:id/branch', wrap(async (req, res) => {
+  const chat = await readChat(req.params.id);
+  if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
+  const rewind = !!req.body?.rewind;
+  if (rewind && req.user?.role !== 'owner' && chat.user !== req.user?.name) throw httpError(403, 'Chỉ chủ Hub hoàn tác được việc của người khác');
+  if (rewind && running.has(chat.id)) throw httpError(409, 'Agent đang chạy, dừng trước khi tua lại');
+  const evs = await readEvents(chat.id);
+  const at = Number(req.body?.at);
+  const pick = evs.find((e) => e.n === at) || (Number.isInteger(at) ? evs[at] : null);
+  if (!pick || pick.t !== 'user') throw httpError(400, 'Chỉ rẽ nhánh được từ một tin nhắn của bạn');
+  const idx = evs.indexOf(pick);
+  // Hoàn tác các lần chạy từ lượt đó trở đi.
+  let reverted = { done: [], conflicts: [] };
+  if (rewind) {
+    const later = evs.slice(idx).filter((e) => e.t === 'changes');
+    const gone = new Map();
+    for (const e of evs.filter((x) => x.t === 'reverted')) gone.set(`${e.before}:${e.after}`, new Set([...(gone.get(`${e.before}:${e.after}`) || []), ...e.paths]));
+    for (const r of later.reverse()) {
+      const skip = gone.get(`${r.before}:${r.after}`) || new Set();
+      const paths = (r.files || []).map((f) => f.path).filter((p) => !skip.has(p));
+      if (!paths.length) continue;
+      const out = await snaps.revert(r.before, r.after, paths, { trash: path.join(ROOT, '.trash/agent-undo') });
+      if (out.done.length) await pushEvent(chat.id, { t: 'reverted', before: r.before, after: r.after, paths: out.done });
+      reverted.done.push(...out.done);
+      reverted.conflicts.push(...out.conflicts);
+    }
+    reverted.done = [...new Set(reverted.done)];
+  }
+  // Bản tóm các lượt trước cho agent của nhánh mới (agent mới không có phiên cũ).
+  const kept = evs.slice(0, idx);
+  const cut = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n) + ' …' : t; };
+  const turns = [];
+  for (const e of kept) {
+    if (e.t === 'user') turns.push(`### Bạn\n${cut(e.text, 1500)}`);
+    else if (e.t === 'text') turns.push(`### Agent\n${cut(e.text, 2000)}`);
+  }
+  let hist = turns.join('\n\n');
+  if (hist.length > 14000) hist = '… (các lượt đầu đã lược bớt)\n\n' + hist.slice(-14000);
+  const preamble = turns.length ? `[Cuộc chat này rẽ nhánh từ "${chat.title}" (${chat.id}). Các lượt trước đó, chỉ để làm bối cảnh${rewind ? '; file agent đổi từ lượt bị bỏ trở đi đã được hoàn tác, hãy xem trạng thái thật của file' : ''}:]\n\n${hist}\n\n[Hết bối cảnh. Tin nhắn mới của người dùng:]\n\n` : '';
+  const next = await createChat({ agent: chat.agent, context: chat.context, title: `${chat.title.slice(0, 50)} (nhánh)`, kind: chat.kind, user: req.user?.name || chat.user, model: chat.model, effort: chat.effort });
+  next.branchOf = { id: chat.id, at: pick.n ?? idx };
+  if (preamble) next.preamble = preamble;
+  await saveChat(next);
+  const copy = kept.filter((e) => BRANCH_KEEP.has(e.t)).map(({ n, ...e }) => e);
+  for (const n of copy.flatMap((e) => (e.t === 'user' && Array.isArray(e.images) ? e.images : []))) {
+    try { await fsp.mkdir(chatFilesDir(next.id), { recursive: true }); await fsp.copyFile(path.join(chatFilesDir(chat.id), path.basename(String(n))), path.join(chatFilesDir(next.id), path.basename(String(n)))); } catch {}
+  }
+  for (const e of copy) await pushEvent(next.id, e);
+  await pushEvent(next.id, { t: 'branch', from: chat.id, title: chat.title, rewind, reverted: reverted.done.length, conflicts: reverted.conflicts.length });
+  await appendLog('hub', `${rewind ? 'Tua lại' : 'Rẽ nhánh'} chat ${chat.id} → ${next.id}${rewind ? ` (hoàn tác ${reverted.done.length} file${reverted.conflicts.length ? `, ${reverted.conflicts.length} xung đột` : ''})` : ''}`);
+  res.status(201).json({ id: next.id, draft: pick.text, images: pick.images || [], reverted });
 }));
 
 app.post('/api/chats/:id/summarize', wrap(async (req, res) => {
@@ -1709,17 +1876,19 @@ async function hubRuns() {
   for (const f of (await fsp.readdir(CHATS).catch(() => [])).filter((x) => x.endsWith('.json'))) {
     let c; try { c = JSON.parse(await fsp.readFile(path.join(CHATS, f), 'utf8')); } catch { continue; }
     if (Date.parse(c.updated) < since) continue;
-    const o = (out[c.agent] ||= { day: 0, week: 0, lastLimit: null });
+    const o = (out[c.agent] ||= { day: 0, week: 0, lastLimit: null, quota: null });
     for (const e of await readEvents(c.id)) {
       const t = Date.parse(e.ts); if (!(t >= since)) continue;
       if (e.t === 'user') { o.week++; if (t > Date.now() - 86400e3) o.day++; }
       if (e.t === 'error' && LIMIT_RE.test(e.text || '') && (!o.lastLimit || e.ts > o.lastLimit)) o.lastLimit = e.ts;
+      if (e.t === 'quota' && (!o.quota || e.ts > o.quota.at)) o.quota = { at: e.ts, status: e.status, kind: e.kind, util: e.util, resetsAt: e.resetsAt };
     }
   }
   return out;
 }
-app.get('/api/usage', wrap(async (req, res) => {
-  if (usageCache && Date.now() - usageCache.at < 60000 && !req.query.fresh) return res.json(usageCache.data);
+app.get('/api/usage', wrap(async (req, res) => { res.json(await usageData(!!req.query.fresh)); }));
+async function usageData(fresh = false) {
+  if (usageCache && Date.now() - usageCache.at < 60000 && !fresh) return usageCache.data;
   refreshAccounts();
   const runs = await hubRuns();
   const list = [];
@@ -1730,11 +1899,38 @@ app.get('/api/usage', wrap(async (req, res) => {
       if (base === 'claude') u = await claudeUsage(accountHome(id) || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'));
       else if (base === 'codex') u = await codexUsage(codexHome(id)); // codex@<tên>: đọc đúng CODEX_HOME của tài khoản đó
     } catch (e) { u = { available: false, error: e.message }; }
-    list.push({ id, label: a.label, kind: base, installed: !!a.available, usage: u, hub: runs[id] || { day: 0, week: 0, lastLimit: null } });
+    list.push({ id, label: a.label, kind: base, installed: !!a.available, usage: u, hub: runs[id] || { day: 0, week: 0, lastLimit: null, quota: null } });
   }
   usageCache = { at: Date.now(), data: { at: new Date().toISOString(), agents: list } };
-  res.json(usageCache.data);
-}));
+  return usageCache.data;
+}
+// Cảnh báo quota/chi tiêu cho hộp Cần xử lý: gói Claude/Codex sắp hết hoặc vừa hết, kết nối API gần chạm hạn mức tháng.
+const WIN = (m) => (m >= 9000 ? 'tuần' : m >= 1000 ? 'ngày' : `${Math.round(m / 60)} giờ`);
+const hhmm = (t) => new Date(t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: process.env.TZ || undefined });
+async function quotaAlerts() {
+  const out = [], now = Date.now();
+  for (const a of (await usageData()).agents) {
+    if (!a.installed) continue;
+    const L = a.usage?.limits;
+    for (const w of [L?.primary, L?.secondary]) {
+      if (!w || w.stale || !(w.usedPercent >= 80)) continue;
+      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: đã dùng ${Math.round(w.usedPercent)}% quota ${WIN(w.windowMinutes || 0)}`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
+    }
+    const q = a.hub?.quota;
+    if (q && (!q.resetsAt || Date.parse(q.resetsAt) > now) && now - Date.parse(q.at) < 7 * 86400e3) {
+      const t = q.status === 'rejected' ? `${a.label}: đã hết quota${q.kind ? ` (${q.kind})` : ''}` : `${a.label}: sắp hết quota${q.util != null ? ` (${q.util}%)` : ''}`;
+      out.push({ kind: 'quota', level: 'warn', title: t, sub: q.resetsAt ? `Làm mới lúc ${hhmm(q.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
+    } else if (a.hub?.lastLimit && now - Date.parse(a.hub.lastLimit) < 5 * 3600e3) {
+      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: báo hết quota lúc ${hhmm(a.hub.lastLimit)}`, sub: 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
+    }
+  }
+  const m = await spend.month();
+  for (const p of await secrets.list()) {
+    const used = m[p.id]?.usd || 0;
+    if (p.capMonth > 0 && used >= 0.8 * p.capMonth) out.push({ kind: 'spend', level: 'warn', title: used >= p.capMonth ? `Kết nối ${p.id} đã chạm hạn mức tháng` : `Kết nối ${p.id} đã dùng ${Math.round(used / p.capMonth * 100)}% hạn mức tháng`, sub: `$${used.toFixed(2)} / $${p.capMonth}`, href: '#/connections' });
+  }
+  return out;
+}
 
 // ---------- GPU: máy cục bộ + máy SSH trong gpu-hosts.json (chỉ đọc, cache 15 giây) ----------
 app.get('/api/gpu', wrap(async (req, res) => { res.json(await gpuStatus({ fresh: req.query.fresh === '1' })); }));
@@ -1760,6 +1956,18 @@ app.get('/api/attention', wrap(async (req, res) => {
     const b = await boardData();
     if (b.review.length) items.push({ kind: 'review', level: 'act', title: `${b.review.length} việc agent đã sửa file, chờ bạn xem`, sub: b.review.slice(0, 3).map((c) => c.title).join(' · '), href: '#/tasks', count: b.review.length });
     for (const c of b.error.filter((x) => Date.now() - Date.parse(x.updated) < 3 * 86400e3).slice(0, 3)) items.push({ kind: 'error', level: 'warn', title: `Chat lỗi: ${c.title}`, sub: c.error, href: `#/chat/${c.id}`, chat: c.id, limit: LIMIT_RE.test(c.error) });
+  });
+  await safe(async () => { items.push(...await quotaAlerts()); });
+  await safe(async () => {
+    const open = (await shareComments.summary()).filter((x) => x.open);
+    const n = open.reduce((a, x) => a + x.open, 0);
+    if (n) items.push({ kind: 'comment', level: 'act', title: `${n} góp ý chưa xử lý trên link chia sẻ`, sub: open.slice(0, 3).map((x) => x.artifact).join(' · '), href: '#/shares', count: n });
+  });
+  await safe(async () => {
+    for (let r of await routines.list()) {
+      r = await settleRoutine(r);
+      if (r.last?.state === 'failed') items.push({ kind: 'routine', level: 'warn', title: `Lịch “${r.name}” chạy lỗi`, sub: r.last.error || '', href: r.last.chat ? `#/chat/${r.last.chat}` : '#/tasks' });
+    }
   });
   await safe(async () => { const n = await mem.pendingCount(); if (n) items.push({ kind: 'memory', level: 'act', title: `${n} ghi nhớ chờ duyệt`, sub: 'Agent đề xuất từ các cuộc chat', href: '#/memory', count: n }); });
   await safe(async () => {
@@ -1920,12 +2128,90 @@ app.post('/api/inbox', uploadInbox.array('files', 10), wrap(async (req, res) => 
   res.status(201).json({ ok: true, count: files.length });
 }));
 
+const inboxItems = async () => (await fsp.readdir(INBOX).catch(() => [])).filter((n) => !n.startsWith('.'));
+async function inboxTask(items, agent, user, opts = {}) {
+  return startTask('Xử lý inbox', `Xử lý các file trong inbox/ theo CLAUDE.md: PDF paper thì tạo thư mục trong papers/ (meta.yaml + notes.md + paper.pdf), sau đó chuyển file gốc đã xử lý vào inbox/.done/. File không rõ là gì thì để nguyên và báo lại. Ghi activity.log khi xong.\n\nFile hiện có: ${items.join(', ')}`, '', agent, user, opts);
+}
 app.post('/api/inbox/process', wrap(async (req, res) => {
-  const items = (await fsp.readdir(INBOX)).filter((n) => !n.startsWith('.'));
+  const items = await inboxItems();
   if (!items.length) throw httpError(400, 'Inbox đang trống');
   const { agent, model, effort } = req.body || {};
-  const chat = await startTask('Xử lý inbox', `Xử lý các file trong inbox/ theo CLAUDE.md: PDF paper thì tạo thư mục trong papers/ (meta.yaml + notes.md + paper.pdf), sau đó chuyển file gốc đã xử lý vào inbox/.done/. File không rõ là gì thì để nguyên và báo lại. Ghi activity.log khi xong.\n\nFile hiện có: ${items.join(', ')}`, '', agent, req.user?.name, { model, effort });
+  const chat = await inboxTask(items, agent, req.user?.name, { model, effort });
   res.status(202).json({ task: chat.id });
+}));
+
+// ---------- lịch chạy tự động (routine) ----------
+const routines = routineStore();
+// Việc agent của routine chạy xong chưa, lỗi không: đọc từ chính cuộc chat (lỗi sau tin nhắn cuối = thất bại).
+async function settleRoutine(r) {
+  const l = r.last;
+  if (l?.state !== 'running' || !l.chat) return r;
+  if (running.has(l.chat)) return r;
+  const evs = await readEvents(l.chat).catch(() => null);
+  if (!evs) return (await routines.record(r.id, { ...l, state: 'failed', error: 'Không còn cuộc chat của lần chạy này', replace: true })) || r;
+  const err = evs.slice(evs.findLastIndex((e) => e.t === 'user') + 1).findLast((e) => e.t === 'error');
+  const text = evs.findLast((e) => e.t === 'text')?.text || '';
+  return (await routines.record(r.id, { ...l, state: err ? 'failed' : 'ok', error: err ? String(err.text) : '', text: String(text).slice(0, 300), replace: true })) || r;
+}
+async function runRoutine(r, { manual = false } = {}) {
+  const at = new Date().toISOString();
+  const rec = (x) => routines.record(r.id, { at, manual, ...x });
+  try {
+    if (r.last?.state === 'running' && r.last.chat && running.has(r.last.chat)) return rec({ state: 'skipped', text: 'Lần trước chưa xong, bỏ qua lần này', chat: r.last.chat });
+    if (r.kind === 'plugin') {
+      const out = await plug.rpc(r.plugin, { type: 'command', name: r.command, args: r.args || [] });
+      if (!out.ok || out.status >= 400) return rec({ state: 'failed', error: out.error || `Tiện ích trả lỗi ${out.status || ''}`.trim() });
+      return rec({ state: 'ok', text: String(out.text ?? JSON.stringify(out.json ?? '')).slice(0, 400) });
+    }
+    if (r.kind === 'inbox') {
+      const items = await inboxItems();
+      if (!items.length) return rec({ state: 'ok', text: 'Inbox trống, không có gì để xử lý' });
+      const chat = await inboxTask(items, r.agent, r.by);
+      return rec({ state: 'running', chat: chat.id, text: `${items.length} file` });
+    }
+    const chat = await startTask(r.name, r.prompt, '', r.agent, r.by);
+    return rec({ state: 'running', chat: chat.id });
+  } catch (e) {
+    return rec({ state: 'failed', error: e.message });
+  } finally {
+    await appendLog('hub', `Lịch "${r.name}" ${manual ? 'chạy tay' : 'tới giờ chạy'}`).catch(() => {});
+  }
+}
+let routineBusy = false;
+async function routineTick() {
+  if (routineBusy) return;
+  routineBusy = true;
+  try {
+    for (let r of await routines.list()) {
+      r = await settleRoutine(r);
+      const slot = routineDue(r);
+      if (slot && await routines.claim(r.id, slot)) await runRoutine(r);
+    }
+  } catch (e) { console.error('routine:', e.message); } finally { routineBusy = false; }
+}
+const routineView = (r) => ({ ...r, next: r.enabled ? new Date(nextSlot(r)).toISOString() : null });
+app.get('/api/routines', wrap(async (req, res) => {
+  const list = [];
+  for (const r of await routines.list()) list.push(routineView(await settleRoutine(r)));
+  const plugins = (await plug.list()).filter((p) => p.status === 'ok').map((p) => ({ id: p.id, name: p.name }));
+  res.json({ routines: list, plugins, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+}));
+app.post('/api/routines', ownerOnly, wrap(async (req, res) => {
+  const r = await routines.create(req.body || {}, req.user?.name || '');
+  await appendLog('hub', `Thêm lịch "${r.name}" (${r.time})`);
+  res.status(201).json(routineView(r));
+}));
+app.put('/api/routines/:id', ownerOnly, wrap(async (req, res) => { res.json(routineView(await routines.update(String(req.params.id), req.body || {}))); }));
+app.post('/api/routines/:id/remove', ownerOnly, wrap(async (req, res) => {
+  const r = await routines.get(String(req.params.id));
+  await routines.remove(String(req.params.id));
+  await appendLog('hub', `Bỏ lịch "${r?.name || req.params.id}"`);
+  res.json({ ok: true });
+}));
+app.post('/api/routines/:id/run', ownerOnly, wrap(async (req, res) => {
+  const r = await routines.get(String(req.params.id));
+  if (!r) throw httpError(404, 'Không có lịch này');
+  res.json(routineView(await runRoutine(await settleRoutine(r), { manual: true })));
 }));
 
 // ---------- xuất bản lên web công khai (chỉ người dùng bấm, agent không gọi được) ----------
@@ -1957,7 +2243,7 @@ app.post('/api/publish/push', ownerOnly, wrap(async (req, res) => {
 // ---------- chia sẻ artifact ----------
 const publicLink = (l) => ({
   token: l.token, artifact: l.artifact, title: l.title, created: l.created, expires: l.expires,
-  hasPassword: !!l.password, editable: !!l.editable, maxViews: l.maxViews, views: l.views || 0, lastView: l.lastView || null,
+  hasPassword: !!l.password, editable: !!l.editable, comments: !!l.comments, maxViews: l.maxViews, views: l.views || 0, lastView: l.lastView || null,
   state: shares.linkState(l), url: `${SHARE_BASE}/s/${l.token}`,
 });
 
@@ -2038,10 +2324,10 @@ app.post('/api/shares/import', wrap(async (req, res) => {
 }));
 
 app.post('/api/shares/links', ownerOnly, wrap(async (req, res) => {
-  const { artifact, title, expiresDays, password, maxViews, editable } = req.body || {};
+  const { artifact, title, expiresDays, password, maxViews, editable, comments } = req.body || {};
   if (!artifact) throw httpError(400, 'Chọn artifact trước');
   if (password && String(password).length < 4) throw httpError(400, 'Mật khẩu cần ít nhất 4 ký tự');
-  const link = await shares.createLink({ artifact: String(artifact), title, expiresDays, password, maxViews, editable: !!editable });
+  const link = await shares.createLink({ artifact: String(artifact), title, expiresDays, password, maxViews, editable: !!editable, comments: !!comments });
   await appendLog('Bạn', `Tạo link chia sẻ: ${link.title}`);
   res.status(201).json(publicLink(link));
 }));
@@ -2066,6 +2352,17 @@ app.post('/api/shares/versions/restore', ownerOnly, wrap(async (req, res) => {
   res.json(r);
 }));
 
+// Góp ý của người xem (đọc từ shares/.comments/); đánh dấu đã xử lý.
+app.get('/api/shares/comments', wrap(async (req, res) => {
+  const sum = await shareComments.summary();
+  const items = [];
+  for (const s of sum) for (const c of await shareComments.list(s.artifact)) items.push({ ...c, artifact: s.artifact });
+  res.json({ summary: sum, items: items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 500) });
+}));
+app.post('/api/shares/comments/resolve', ownerOnly, wrap(async (req, res) => {
+  const { artifact, id, resolved } = req.body || {};
+  res.json(await shareComments.setResolved(String(artifact || ''), String(id || ''), resolved !== false));
+}));
 app.get('/api/shares/access', wrap(async (req, res) => {
   res.json(await shares.readAccess(100));
 }));
@@ -2206,7 +2503,7 @@ app.post('/api/chats/:id/messages', wrap(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
   const m = await prepareUserMessage(chat, req.body?.text, req.body?.images);
-  await sendMessage(chat, m.text, { display: m.display, images: m.images });
+  await sendMessage(chat, m.text, { display: m.display, images: m.images, rehearse: !!req.body?.rehearse });
   res.status(202).json({ ok: true });
 }));
 
@@ -2335,6 +2632,8 @@ app.use((err, req, res, next) => {
 app.listen(PORT, HOST, async () => {
   console.log(`Wishbench: http://${HOST}:${PORT}  (dữ liệu: ${ROOT}, đăng nhập: ${AUTH_MODE})`);
   pauseQueuesOnBoot().catch((e) => console.error('queue boot:', e.message));
+  // Lịch tự động: kiểm tra mỗi 30 giây (test đặt nhanh hơn bằng HUB_ROUTINE_TICK_MS).
+  setInterval(routineTick, Math.max(200, Number(process.env.HUB_ROUTINE_TICK_MS) || 30000)).unref();
   if (AUTH_MODE === 'none' && !LOOPBACK_HOST.test(HOST)) {
     console.warn(`\n!!! CẢNH BÁO: HUB_AUTH=none mà đang lắng nghe trên ${HOST} (không phải localhost).\n!!! Ai vào được địa chỉ này đều dùng được Hub và agent với toàn quyền. Chỉ dùng khi phát triển.\n`);
   }

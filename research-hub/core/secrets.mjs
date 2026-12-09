@@ -33,7 +33,16 @@ export function providerAvailable(p) {
   if (p.kind === 'openai' && !p.model) return false;
   return !!p.key || (!!p.baseURL && isLoopbackUrl(p.baseURL));
 }
-export const publicProvider = (p) => ({ id: p.id, kind: p.kind, label: p.label, baseURL: p.baseURL || '', model: p.model || '', keyHint: keyHint(p.key), hasKey: !!p.key, created: p.created, available: providerAvailable(p) });
+export const publicProvider = (p) => ({ id: p.id, kind: p.kind, label: p.label, baseURL: p.baseURL || '', model: p.model || '', keyHint: keyHint(p.key), hasKey: !!p.key, created: p.created, available: providerAvailable(p),
+  priceIn: p.priceIn ?? null, priceOut: p.priceOut ?? null, capMonth: p.capMonth ?? null });
+// Số tiền/giá: trống = không đặt; phải là số không âm, giới hạn hợp lý.
+function money(v, max, what) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > max) throw bad(`${what} không hợp lệ`);
+  return Math.round(n * 1e4) / 1e4;
+}
 
 export function secretStore(file = secretsFile()) {
   const db = secureJson(file, { providers: [] });
@@ -55,12 +64,14 @@ export function secretStore(file = secretsFile()) {
       if (!/^[\w.:/@+-]+$/.test(model)) throw bad('Tên model có ký tự lạ');
       const key = typeof input.key === 'string' ? input.key.trim() : '';
       if (key && (key.length > 500 || /\s/.test(key))) throw bad('Khóa API không hợp lệ');
+      const priceIn = money(input.priceIn, 1000, 'Giá vào'), priceOut = money(input.priceOut, 1000, 'Giá ra'), capMonth = money(input.capMonth, 100000, 'Hạn mức tháng');
       return db.update((d) => {
         const cur = d.providers.find((p) => p.id === id);
         if (create && cur) throw Object.assign(new Error('Mã kết nối đã có'), { status: 409 });
         if (!create && !cur) throw Object.assign(new Error('Không có kết nối này'), { status: 404 });
         const p = cur || { id, created: new Date().toISOString() };
         Object.assign(p, { kind, label, baseURL, model, key: key || cur?.key || '' });
+        for (const [k, v] of Object.entries({ priceIn, priceOut, capMonth })) if (v !== undefined) p[k] = v;
         if (!cur) d.providers.push(p);
         return publicProvider(p);
       });

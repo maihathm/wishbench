@@ -14,7 +14,8 @@ function inline(t) {
 
 const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
 
-export function mdBody(src) {
+// Các khối (tiêu đề, đoạn, danh sách, bảng, code…) đã dựng thành HTML, theo thứ tự. Trang góp ý dùng để gắn góp ý vào từng khối.
+export function mdBlocks(src) {
   const blocks = [];
   const s = String(src).replace(/\r/g, '').replace(/^---\n[\s\S]*?\n---\n/, '')
     .replace(/```[^\n]*\n([\s\S]*?)```/g, (_, c) => { blocks.push(c); return `\n\n\u0000${blocks.length - 1}\u0000\n\n`; });
@@ -48,8 +49,9 @@ export function mdBody(src) {
       out.push(`<${tag}>${items.map((x) => `<li${x.sub ? ' class="sub"' : ''}>${inline(x.t)}</li>`).join('')}</${tag}>`);
     } else out.push(`<p>${rest.map(inline).join('<br>')}</p>`);
   }
-  return out.join('\n').replace(/\u0000(\d+)\u0000/g, (_, i) => `<pre><code>${esc(blocks[i])}</code></pre>`);
+  return out.map((h) => h.replace(/\u0000(\d+)\u0000/g, (_, i) => `<pre><code>${esc(blocks[i])}</code></pre>`));
 }
+export const mdBody = (src) => mdBlocks(src).join('\n');
 
 export function mdToHtml(src, title = '') {
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>

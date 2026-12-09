@@ -5,6 +5,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EDIT_RE } from './versions.js';
+import { COMMENT_RE } from './comments.js';
 
 export function shareStore(root) {
   const SHARES = path.join(root, 'shares');
@@ -74,12 +75,15 @@ export function shareStore(root) {
     return crypto.timingSafeEqual(got, Buffer.from(hash, 'hex'));
   }
 
-  async function createLink({ artifact, title = '', expiresDays = 7, password = '', maxViews = null, editable = false }) {
+  async function createLink({ artifact, title = '', expiresDays = 7, password = '', maxViews = null, editable = false, comments = false }) {
     const p = resolveArtifact(artifact);
     if (!p || !fs.existsSync(p)) throw Object.assign(new Error('Không tìm thấy artifact trong shares/'), { status: 400 });
     // Cho người xem sửa: chỉ file .md/.html nằm thẳng trong shares/, và bắt buộc có mật khẩu.
     if (editable && !EDIT_RE.test(artifact)) throw Object.assign(new Error('Chỉ cho sửa được file .md hoặc .html'), { status: 400 });
     if (editable && !password) throw Object.assign(new Error('Link cho phép sửa cần đặt mật khẩu'), { status: 400 });
+    // Góp ý cạnh đoạn văn: chỉ file .md, và bắt buộc có mật khẩu (form mở ra internet, không để người lạ spam).
+    if (comments && !COMMENT_RE.test(artifact)) throw Object.assign(new Error('Chỉ nhận góp ý trên file .md'), { status: 400 });
+    if (comments && !password) throw Object.assign(new Error('Link cho góp ý cần đặt mật khẩu'), { status: 400 });
     const days = Number(expiresDays);
     const link = {
       token: crypto.randomBytes(18).toString('base64url'),
@@ -90,6 +94,7 @@ export function shareStore(root) {
       password: password ? hashPassword(String(password)) : null,
       maxViews: Number(maxViews) > 0 ? Number(maxViews) : null,
       editable: !!editable,
+      comments: !!comments,
       views: 0,
       revoked: false,
     };

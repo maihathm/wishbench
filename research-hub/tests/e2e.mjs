@@ -106,6 +106,7 @@ echo "$@" >> "${path.join(TMP, 'fake-args')}"
 echo "CFG=$CLAUDE_CONFIG_DIR" >> "${path.join(TMP, 'fake-env')}"
 IN=$(cat); printf '%s\n' "$IN" >> "${path.join(TMP, 'fakebin', 'stdin-log')}"
 if grep -q "SỬA_FILE" <<< "$IN"; then echo "dòng agent thêm" >> notes/y-tuong.md; echo "agent tạo" > notes/agent-moi.md; fi
+if grep -q "HAI_CHO" <<< "$IN"; then sed -i -e 's/^dòng 2$/DÒNG 2 AGENT/' -e 's/^dòng 28$/DÒNG 28 AGENT/' notes/hai-cho.md; fi
 M=claude-fake-default; A=("$@"); for ((i=0;i<\${#A[@]};i++)); do [ "\${A[$i]}" = "--model" ] && M="\${A[$((i+1))]}"; done
 echo '{"type":"system","subtype":"init","session_id":"fake-session-1","model":"'"$M"'"}'
 # SLOW_TEST: chạy lâu (~4 s, từng nhịp ngắn để Dừng có hiệu lực ngay) cho test hàng đợi.
@@ -118,7 +119,12 @@ if grep -q "MD_TEST" <<< "$IN"; then
 else
   echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Đây là **câu trả lời thử** từ agent giả."}]}}'
 fi
+if grep -q "COST_TEST" <<< "$IN"; then
+  echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","rateLimitType":"five_hour","utilization":0.86,"resetsAt":'"$(( $(date +%s) + 7200 ))"'}}'
+  echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"fake-session-1","total_cost_usd":0.0421,"usage":{"input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":5000,"cache_creation_input_tokens":800}}'
+else
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"fake-session-1"}'
+fi
 `, { mode: 0o755 });
 // Codex giả: ghi argv và CODEX_HOME (để kiểm tra codex@<tên> chạy đúng thư mục tài khoản), trả về luồng --json như codex exec.
 fs.writeFileSync(path.join(FAKE, 'codex'), `#!/usr/bin/env bash
@@ -186,7 +192,7 @@ fs.writeFileSync(path.join(TMP, 'claude-home/projects/p1/s.jsonl'), [1, 1, 2].ma
 const d0 = new Date(); const cdir = path.join(TMP, 'codex-home/sessions', String(d0.getFullYear()), String(d0.getMonth() + 1).padStart(2, '0'), String(d0.getDate()).padStart(2, '0'));
 fs.mkdirSync(cdir, { recursive: true });
 fs.writeFileSync(path.join(cdir, 'rollout-x.jsonl'), JSON.stringify({ timestamp: nowIso, type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 5000, cached_input_tokens: 4000, output_tokens: 200 } }, rate_limits: { primary: { used_percent: 12, window_minutes: 300, resets_at: Math.floor(Date.now() / 1000) + 3600 }, secondary: { used_percent: 97, window_minutes: 10080, resets_at: Math.floor(Date.now() / 1000) + 86400 }, plan_type: 'team' } } }) + '\n');
-const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'claude-home'), CODEX_HOME: path.join(TMP, 'codex-home'), SHADOW_GIT: path.join(TMP, 'shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'plugins-approved.json'), PLUGIN_SOURCES: path.join(TMP, 'plugin-sources.json'), HUB_PLUGIN_MARKETS: `${MARKET}/plugins.json`, HUB_MARKET_TARBALL_BASE: MARKET, CLAUDE_ACCOUNTS_DIR: path.join(TMP, 'claude-accounts'), CODEX_ACCOUNTS_DIR: path.join(TMP, 'codex-accounts'), HUB_PREFS_DIR: path.join(TMP, 'prefs'), HUB_MODE_FILE: path.join(TMP, 'mode.json'), HUB_MODE: '', MEMORY_REGISTRY: path.join(TMP, 'memory-approved.json'), HUB_ROOT: ROOT, HOST: '127.0.0.1', PATH: `${FAKE}:${process.env.PATH}`, SHARE_BASE_URL: SHARE, GPU_HOSTS: path.join(TMP, 'gpu-hosts.json'), HUB_OWNER_NAME: 'Alex',
+const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'claude-home'), CODEX_HOME: path.join(TMP, 'codex-home'), SHADOW_GIT: path.join(TMP, 'shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'plugins-approved.json'), PLUGIN_SOURCES: path.join(TMP, 'plugin-sources.json'), HUB_PLUGIN_MARKETS: `${MARKET}/plugins.json`, HUB_MARKET_TARBALL_BASE: MARKET, CLAUDE_ACCOUNTS_DIR: path.join(TMP, 'claude-accounts'), CODEX_ACCOUNTS_DIR: path.join(TMP, 'codex-accounts'), HUB_PREFS_DIR: path.join(TMP, 'prefs'), HUB_MODE_FILE: path.join(TMP, 'mode.json'), HUB_MODE: '', MEMORY_REGISTRY: path.join(TMP, 'memory-approved.json'), HUB_ROUTINES: path.join(TMP, 'routines.json'), HUB_ROUTINE_TICK_MS: '400', HUB_ROOT: ROOT, HOST: '127.0.0.1', PATH: `${FAKE}:${process.env.PATH}`, SHARE_BASE_URL: SHARE, GPU_HOSTS: path.join(TMP, 'gpu-hosts.json'), HUB_OWNER_NAME: 'Alex',
   // Các bước cũ chạy không đăng nhập; file bí mật luôn ở thư mục tạm, không bao giờ đụng ~/.config/mynas-hub thật.
   HUB_AUTH: 'none', HUB_USERS: path.join(TMP, 'hub-users.json'), HUB_SESSIONS: path.join(TMP, 'hub-sessions.json'), HUB_SECRETS: path.join(TMP, 'hub-secrets.json') };
 delete env.HUB_OWNER;
@@ -704,6 +710,56 @@ try {
     await shot('23-phien-ban');
   });
 
+  await step('Link cho góp ý: người xem góp ý cạnh đoạn, Hub thấy ở Cần xử lý và đánh dấu đã xử lý', async () => {
+    const mk = (body) => fetch(`${HUB}/api/shares/links`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert((await mk({ artifact: 'bao-cao-tuan.md', comments: true })).status === 400, 'góp ý không cần mật khẩu');
+    assert((await mk({ artifact: '2023-gu-mamba-demo-paper.pdf', comments: true, password: 'abcd1234' })).status === 400, 'góp ý trên PDF');
+    await page.goto(HUB + '/#/shares'); await page.reload();
+    await page.locator('#art').selectOption('bao-cao-tuan.md');
+    await page.locator('#ltitle').fill('Báo cáo nhờ thầy xem');
+    await page.locator('#pw').fill('gopy1234');
+    await page.locator('#lcomm').check();
+    await page.locator('#mk').click();
+    await page.locator('#links .pill', { hasText: 'góp ý' }).waitFor();
+    const url = (await page.locator('#newLink code').textContent()).replace(/\/$/, '');
+    assert((await fetch(url + '/c', { redirect: 'manual' })).status === 303, 'vào trang góp ý không cần mật khẩu');
+    const guest = await browser.newContext();
+    const g = await guest.newPage();
+    await g.goto(url);
+    await g.fill('input[name=pw]', 'gopy1234'); await g.click('button');
+    await g.locator('a.btn', { hasText: 'Góp ý' }).click();
+    const b1 = g.locator('section.cb').nth(1);
+    await b1.hover();
+    await b1.locator('summary').click();
+    await b1.locator('textarea[name=text]').fill('Đoạn này cần <script>alert(1)</script> số liệu.');
+    await b1.locator('input[name=by]').fill('Thầy H.');
+    await b1.locator('button').click();
+    await g.locator('.ok', { hasText: 'Đã gửi góp ý' }).waitFor();
+    await g.locator('section.cb.has .cmt', { hasText: 'Thầy H.' }).waitFor();
+    assert(await g.locator('section.cb.has .ctext').textContent() === 'Đoạn này cần <script>alert(1)</script> số liệu.', 'góp ý không được escape đúng');
+    assert(await g.locator('section.cb:not(.has) input[name=by]').first().inputValue() === 'Thầy H.', 'không nhớ tên người góp ý');
+    await g.setViewportSize({ width: 1100, height: 800 });
+    await g.screenshot({ path: path.join(OUT, '23b-gop-y-nguoi-xem.png'), fullPage: true });
+    // Gửi từ trang khác bị chặn; quá 10 lần trong 10 phút bị chặn.
+    const ck = (await guest.cookies()).map((c) => `${c.name}=${c.value}`).join('; ');
+    const csrf = await fetch(url + '/c', { method: 'POST', redirect: 'manual', headers: { cookie: ck, origin: 'https://evil.example', 'content-type': 'application/x-www-form-urlencoded' }, body: 'block=0&by=x&text=y' });
+    assert(csrf.status === 403, `góp ý chéo trang: ${csrf.status}`);
+    let last = 0;
+    for (let k = 0; k < 11; k++) last = (await fetch(url + '/c', { method: 'POST', redirect: 'manual', headers: { cookie: ck, 'x-forwarded-for': '10.9.9.9', 'content-type': 'application/x-www-form-urlencoded' }, body: `block=0&by=Spam&text=t${k}` })).status;
+    assert(last === 429, `không giới hạn số góp ý: ${last}`);
+    await guest.close();
+    const stored = JSON.parse(fs.readFileSync(path.join(ROOT, 'shares/.comments/bao-cao-tuan.md.json'), 'utf8'));
+    assert(stored.length === 11 && stored[0].by === 'Thầy H.' && stored[0].block === 1, `lưu góp ý sai: ${stored.length}`);
+    const att = (await api('/api/attention')).items;
+    assert(att.some((x) => x.kind === 'comment' && /11 góp ý/.test(x.title)), 'thiếu Cần xử lý cho góp ý');
+    await page.reload();
+    const row = page.locator('.cmtrow', { hasText: 'Thầy H.' });
+    await row.waitFor();
+    await row.locator('[data-cres="1"]').click();
+    await page.locator('#cmts details .cmtrow', { hasText: 'Thầy H.' }).waitFor({ state: 'attached' });
+    assert(JSON.parse(fs.readFileSync(path.join(ROOT, 'shares/.comments/bao-cao-tuan.md.json'), 'utf8'))[0].resolved === true, 'không lưu đã xử lý');
+  });
+
   await step('Xem trước, cập nhật site, đẩy bị chặn khi chưa nối GitHub', async () => {
     await page.click('[data-nav="shares"]');
     await page.click('.tab[href="#/publish"]');
@@ -1102,6 +1158,33 @@ try {
     await shot('18-memory');
   });
 
+  await step('Memory: lịch sử thay đổi, xem diff, hoàn tác; đã đổi sau thì từ chối', async () => {
+    let h = await api('/api/memory/history');
+    assert(h.some((e) => e.action === 'approve' && e.slug === 'thich-tra-loi-ngan' && e.source === 'chat x') && h.some((e) => e.action === 'add' && e.slug === 'huong-nghien-cuu'), `lịch sử thiếu: ${JSON.stringify(h.map((e) => [e.action, e.slug]))}`);
+    const f = path.join(ROOT, 'memory/huong-nghien-cuu.md');
+    const v1 = fs.readFileSync(f, 'utf8');
+    await api('/api/memory/huong-nghien-cuu', { method: 'PUT', body: JSON.stringify({ name: 'Hướng nghiên cứu', description: 'SSM, Hybrid', type: 'project', body: 'Đổi sang chỉ làm SSM.' }) });
+    await page.goto(HUB + '/#/memory');
+    await page.locator('#mlist .mem', { hasText: 'Hướng nghiên cứu' }).locator('[data-act=hist]').click();
+    await page.locator('#mhfilter:not([hidden])').waitFor();
+    const row = page.locator('.mhrow').first();
+    await row.locator('[data-mhdiff]').click();
+    await row.locator('.mhdiff', { hasText: 'Đổi sang chỉ làm SSM' }).waitFor();
+    await shot('18b-memory-lich-su');
+    await row.locator('[data-mhundo]').click();
+    await page.locator('#mlist .mem', { hasText: 'Tập trung RNN' }).waitFor();
+    assert(fs.readFileSync(f, 'utf8') === v1, 'hoàn tác không trả lại bản cũ');
+    assert(/huong-nghien-cuu\.md/.test(fs.readFileSync(path.join(ROOT, 'memory/MEMORY.md'), 'utf8')), 'hoàn tác làm mất khỏi mục lục');
+    // Sửa lần nữa, rồi có người sửa file ngoài Hub: hoàn tác lần sửa đó phải bị từ chối.
+    await api('/api/memory/huong-nghien-cuu', { method: 'PUT', body: JSON.stringify({ name: 'Hướng nghiên cứu', type: 'project', body: 'Bản B.' }) });
+    h = await api('/api/memory/history?slug=huong-nghien-cuu');
+    fs.appendFileSync(f, 'sửa ngoài Hub\n');
+    const r = await fetch(`${HUB}/api/memory/history/${h[0].id}/undo`, { method: 'POST', headers: { 'x-hub': '1' } });
+    assert(r.status === 409, `hoàn tác không chặn xung đột: ${r.status}`);
+    assert(fs.readFileSync(f, 'utf8').includes('sửa ngoài Hub'), 'ghi đè sửa ngoài Hub');
+    await api('/api/memory/huong-nghien-cuu', { method: 'PUT', body: JSON.stringify({ name: 'Hướng nghiên cứu', description: 'SSM, Hybrid', type: 'project', body: 'Tập trung RNN, liquid, SSM và attention.' }) });
+  });
+
   await step('Chat mới nhận memory đã duyệt trong prompt; Tóm tắt & lưu gửi đúng chỉ dẫn', async () => {
     fs.writeFileSync(path.join(FAKE, 'stdin-log'), '');
     const chat = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '2017-vaswani-attention' }) });
@@ -1186,6 +1269,117 @@ try {
     const bad = await fetch(`${HUB}/api/chats/${c.id}/diff?before=${r2.before}&after=${r2.after}&path=private/bi-mat.md`);
     assert(bad.status === 404, 'diff được file ngoài lần chạy');
     await api(`/api/chats/${c.id}/review`, { method: 'POST', body: JSON.stringify({ state: 'done' }) });
+  });
+
+  await step('Chat: rẽ nhánh và tua lại từ một tin nhắn (hoàn tác file từ lượt đó, điền sẵn tin để sửa)', async () => {
+    const idle = async (id) => { for (let i = 0; i < 60; i++) { const x = await api(`/api/chats/${id}`); if (!x.running) return x; await new Promise((r) => setTimeout(r, 200)); } throw new Error('agent chạy mãi'); };
+    const note = path.join(ROOT, 'notes/y-tuong.md');
+    const orig = fs.readFileSync(note, 'utf8');
+    const moi = path.join(ROOT, 'notes/agent-moi.md');
+    const hadMoi = fs.existsSync(moi) && fs.readFileSync(moi, 'utf8') === 'agent tạo\n';
+    const c = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '' }) });
+    await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'Xin chào nhánh' }) });
+    await idle(c.id);
+    await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'SỬA_FILE theo nhánh cũ' }) });
+    await idle(c.id);
+    assert(fs.existsSync(path.join(ROOT, 'notes/agent-moi.md')) && fs.readFileSync(note, 'utf8') !== orig, 'agent giả chưa sửa file');
+    await page.goto(`${HUB}/#/chat/${c.id}`);
+    const m2 = page.locator('.msg.me', { hasText: 'SỬA_FILE theo nhánh cũ' });
+    await m2.hover();
+    await m2.locator('[data-rewind]').click();
+    await page.waitForURL((u) => !u.hash.endsWith(c.id) && u.hash.startsWith('#/chat/'));
+    await page.locator('.chg', { hasText: `đã hoàn tác ${hadMoi ? 1 : 2} file` }).waitFor();
+    await page.locator('.msg.ai', { hasText: 'câu trả lời thử' }).first().waitFor();
+    assert(await page.locator('#inp').inputValue() === 'SỬA_FILE theo nhánh cũ', 'chưa điền sẵn tin nhắn');
+    assert(await page.locator('.msg.me', { hasText: 'SỬA_FILE' }).count() === 0, 'nhánh còn tin nhắn đã bỏ');
+    assert(fs.readFileSync(note, 'utf8') === orig && fs.existsSync(moi) === hadMoi, 'tua lại không hoàn tác file');
+    await shot('28-chat-re-nhanh');
+    const nid = page.url().split('#/chat/')[1];
+    assert((await api(`/api/chats/${nid}`)).title.endsWith('(nhánh)'), 'tên nhánh sai');
+    fs.writeFileSync(path.join(FAKE, 'stdin-log'), '');
+    await page.locator('#inp').fill('Làm khác đi');
+    await page.locator('#inp').press('Enter');
+    await page.locator('.msg.me', { hasText: 'Làm khác đi' }).waitFor();
+    await idle(nid);
+    const sent = fs.readFileSync(path.join(FAKE, 'stdin-log'), 'utf8');
+    assert(/rẽ nhánh từ/.test(sent) && /Xin chào nhánh/.test(sent) && !/SỬA_FILE theo nhánh cũ/.test(sent), 'agent của nhánh không nhận đúng bối cảnh');
+    assert(!(await api(`/api/chats/${nid}`)).events.some((e) => e.t === 'user' && /rẽ nhánh từ/.test(e.text)), 'bối cảnh nhánh lộ ra chat');
+    // Rẽ nhánh từ tin đầu: không có bối cảnh, cuộc cũ giữ nguyên.
+    const first = (await api(`/api/chats/${c.id}`)).events.find((e) => e.t === 'user');
+    const r = await fetch(`${HUB}/api/chats/${c.id}/branch`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ at: first.n }) });
+    const b = await r.json();
+    assert(r.status === 201 && b.draft === 'Xin chào nhánh' && b.reverted.done.length === 0, `rẽ nhánh lỗi ${JSON.stringify(b)}`);
+    const bad = await fetch(`${HUB}/api/chats/${c.id}/branch`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ at: first.n + 1 }) });
+    assert(bad.status === 400, 'rẽ nhánh từ tin của agent');
+  });
+
+  await step('Diễn tập: agent chạy như thật, file được cất lại; xem diff rồi Áp dụng hoặc Bỏ', async () => {
+    const idle = async (id) => { for (let i = 0; i < 60; i++) { const x = await api(`/api/chats/${id}`); if (!x.running) return x; await new Promise((r) => setTimeout(r, 200)); } throw new Error('agent chạy mãi'); };
+    const f = path.join(ROOT, 'notes/hai-cho.md');
+    const v0 = Array.from({ length: 30 }, (_, i) => `dòng ${i + 1}`).join('\n') + '\n';
+    fs.writeFileSync(f, v0);
+    const c = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '' }) });
+    await page.goto(`${HUB}/#/chat/${c.id}`);
+    await page.locator('#rehearse').click();
+    await page.locator('#inp').fill('HAI_CHO diễn tập trước');
+    await page.locator('#inp').press('Enter');
+    await page.locator('.chg.reh').waitFor();
+    await idle(c.id);
+    assert(fs.readFileSync(f, 'utf8') === v0, 'diễn tập mà file đã đổi');
+    assert(await page.locator('#rehearse').getAttribute('aria-pressed') === 'false', 'nút diễn tập không tự tắt');
+    const sent = fs.readFileSync(path.join(FAKE, 'stdin-log'), 'utf8');
+    assert(/Chế độ diễn tập/.test(sent), 'agent không được báo đang diễn tập');
+    assert((await api(`/api/chats/${c.id}`)).title === 'HAI_CHO diễn tập trước', 'tên chat lấy nhầm lời dặn diễn tập');
+    assert((await api('/api/board')).review.some((x) => x.id === c.id), 'diễn tập chờ xử lý không vào Cần xem');
+    await page.locator('.reh [data-rshow="notes/hai-cho.md"]').click();
+    await page.locator('.reh .tdiff .dl.add', { hasText: 'DÒNG 2 AGENT' }).waitFor();
+    await shot('28b-dien-tap');
+    await page.locator('.reh [data-reh="apply"]').click();
+    await page.locator('.reh .rehact', { hasText: 'Đã áp dụng 1 file' }).waitFor();
+    assert(fs.readFileSync(f, 'utf8').includes('DÒNG 28 AGENT'), 'áp dụng không ghi thay đổi');
+    const ch = await api(`/api/chats/${c.id}/changes`);
+    assert(ch.runs.some((r) => r.files.some((x) => x.path === 'notes/hai-cho.md')), 'áp dụng xong không vào Việc agent để hoàn tác');
+    const again = await fetch(`${HUB}/api/chats/${c.id}/rehearsal`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ before: ch.runs[0].before, after: ch.runs[0].after, action: 'apply' }) });
+    assert(again.status === 409, 'áp dụng hai lần');
+    // Lần hai: người dùng sửa file trong lúc chờ, rồi Bỏ: file giữ nguyên bản người dùng.
+    fs.writeFileSync(f, v0);
+    await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'HAI_CHO lần nữa', rehearse: true }) });
+    await idle(c.id);
+    const ev = (await api(`/api/chats/${c.id}`)).events.findLast((e) => e.t === 'rehearsal');
+    fs.appendFileSync(f, 'người dùng thêm\n');
+    const ap = await api(`/api/chats/${c.id}/rehearsal`, { method: 'POST', body: JSON.stringify({ before: ev.before, after: ev.after, action: 'apply' }) });
+    assert(ap.done.length === 0 && ap.conflicts.length === 1, `áp dụng đè sửa của người dùng: ${JSON.stringify(ap)}`);
+    assert(fs.readFileSync(f, 'utf8').endsWith('người dùng thêm\n'), 'mất sửa của người dùng');
+  });
+
+  await step('Việc agent: hoàn tác từng đoạn, đoạn đã sửa sau thì từ chối', async () => {
+    const idle = async (id) => { for (let i = 0; i < 60; i++) { const x = await api(`/api/chats/${id}`); if (!x.running) return x; await new Promise((r) => setTimeout(r, 200)); } throw new Error('agent chạy mãi'); };
+    const f = path.join(ROOT, 'notes/hai-cho.md');
+    fs.writeFileSync(f, Array.from({ length: 30 }, (_, i) => `dòng ${i + 1}`).join('\n') + '\n');
+    const c = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '' }) });
+    await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'HAI_CHO sửa giúp' }) });
+    await idle(c.id);
+    const run = (await api(`/api/chats/${c.id}/changes`)).runs.at(-1);
+    const q = new URLSearchParams({ before: run.before, after: run.after, path: 'notes/hai-cho.md' });
+    const h = (await api(`/api/chats/${c.id}/hunks?${q}`)).hunks;
+    assert(h.length === 2 && h.every((x) => x.state === 'present'), `đoạn sai: ${JSON.stringify(h.map((x) => x.state))}`);
+    await page.goto(`${HUB}/#/tasks/${c.id}`);
+    const row = page.locator('.tfile[data-path="notes/hai-cho.md"]');
+    await row.locator('[data-show]').click();
+    await row.locator('[data-hundo="1"]').waitFor();
+    await shot('26b-hoan-tac-tung-doan');
+    await row.locator('[data-hundo="1"]').click();
+    await row.locator('.hunk.reverted[data-h="1"]').waitFor();
+    let t = fs.readFileSync(f, 'utf8');
+    assert(t.includes('DÒNG 2 AGENT') && t.includes('dòng 28\n') && !t.includes('DÒNG 28 AGENT'), 'hoàn tác sai đoạn');
+    // Người dùng sửa ngay chỗ đoạn 0: hoàn tác đoạn đó phải bị từ chối, không ghi đè.
+    fs.writeFileSync(f, t.replace('DÒNG 2 AGENT', 'NGƯỜI DÙNG SỬA'));
+    const rv = await api(`/api/chats/${c.id}/revert-hunks`, { method: 'POST', body: JSON.stringify({ before: run.before, after: run.after, path: 'notes/hai-cho.md', hunks: [0, 1] }) });
+    assert(rv.done.length === 0 && rv.conflicts.length === 2, `không chặn xung đột: ${JSON.stringify(rv)}`);
+    assert(fs.readFileSync(f, 'utf8').includes('NGƯỜI DÙNG SỬA'), 'ghi đè sửa của người dùng');
+    await page.reload();
+    await row.locator('[data-show]').click();
+    await row.locator('.hunk.changed[data-h="0"]').waitFor();
   });
 
   await step('Sổ quota: token khung 5 giờ của Claude (bỏ bản trùng), % giới hạn của Codex, CLI mynas usage', async () => {
@@ -1517,6 +1711,74 @@ try {
     assert(!fs.readFileSync(path.join(ROOT, 'activity.log'), 'utf8').includes(KEY_A.slice(0, 20)), 'khóa lọt vào activity.log');
   });
 
+  await step('Chi phí từng câu trả lời, hạn mức tháng của kết nối API, cảnh báo quota ở Cần xử lý', async () => {
+    // Claude Code: chi phí ước tính theo giá API + báo sắp hết quota 5 giờ.
+    const c = (await keep('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '' }) })).json;
+    await keep(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'COST_TEST trả lời' }) });
+    const done = await idleChat(c.id);
+    assert(done.events.some((e) => e.t === 'usage' && e.usd === 0.0421 && e.est && e.input === 1200), 'thiếu usage của Claude');
+    assert(done.events.some((e) => e.t === 'quota' && e.util === 86 && e.kind === 'five_hour'), 'thiếu sự kiện quota');
+    await page.goto(`${HUB}/#/chat/${c.id}`);
+    await page.locator('.msg.ai .musage', { hasText: '≈$0.042' }).waitFor({ state: 'attached' });
+    // Kết nối API: đặt giá và hạn mức nhỏ; chạy một lần là chạm, lần sau bị chặn trước khi gọi API.
+    const put = await keep('/api/providers/fakeoa', { method: 'PUT', body: JSON.stringify({ kind: 'openai', label: 'OpenAI giả', baseURL: `${LLM}/v1`, model: 'fake-model', priceIn: 1000, priceOut: 1000, capMonth: 0.1 }) });
+    assert(put.status === 200 && put.json.capMonth === 0.1 && put.json.priceIn === 1000, `lưu giá lỗi ${JSON.stringify(put.json)}`);
+    const bad = await keep('/api/providers/fakeoa', { method: 'PUT', body: JSON.stringify({ kind: 'openai', baseURL: `${LLM}/v1`, model: 'fake-model', priceIn: -1 }) });
+    assert(bad.status === 400, 'nhận giá âm');
+    const o = (await keep('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'api:fakeoa', context: '' }) })).json;
+    await keep(`/api/chats/${o.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'Đọc ghi chú ý tưởng' }) });
+    const d2 = await idleChat(o.id);
+    assert(d2.events.some((e) => e.t === 'usage' && e.usd > 0.1), `thiếu chi phí API: ${JSON.stringify(d2.events.filter((e) => e.t === 'usage'))}`);
+    const before = llmLog.length;
+    const r = await fetch(`${HUB}/api/chats/${o.id}/messages`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Lần nữa' }) });
+    assert(r.status === 402 && llmLog.length === before, `không chặn khi chạm hạn mức: ${r.status}`);
+    const conn = (await keep('/api/connections')).json;
+    assert(conn.providers.find((p) => p.id === 'fakeoa').month.usd > 0.1, 'Kết nối không hiện chi tiêu tháng');
+    const att = (await keep('/api/attention')).json.items;
+    assert(att.some((x) => x.kind === 'spend' && /fakeoa đã chạm hạn mức/.test(x.title)), 'thiếu cảnh báo hạn mức');
+    assert(att.some((x) => x.kind === 'quota' && /sắp hết quota \(86%\)/.test(x.title)), `thiếu cảnh báo quota: ${JSON.stringify(att.map((x) => x.title))}`);
+    await page.goto(`${HUB}/#/connections`);
+    await page.locator('[data-pspend="fakeoa"]', { hasText: '/ $0.100' }).waitFor();
+    // Gỡ hạn mức để các bước sau không bị chặn.
+    await keep('/api/providers/fakeoa', { method: 'PUT', body: JSON.stringify({ kind: 'openai', label: 'OpenAI giả', baseURL: `${LLM}/v1`, model: 'fake-model', capMonth: '' }) });
+  });
+
+  await step('Lịch tự động: tới giờ thì chạy đúng một lần, lỗi hiện ở Cần xử lý, thêm lịch từ gợi ý', async () => {
+    const d = new Date(Date.now() - 60e3);
+    const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    fs.writeFileSync(path.join(TMP, 'routines.json'), JSON.stringify({ routines: [{ id: 'abc123def0', name: 'Lịch thử', kind: 'agent', time: hhmm, days: [], agent: 'claude', prompt: 'Lịch chạy thử', enabled: true, by: '', created: new Date(Date.now() - 86400e3).toISOString(), slot: null, last: null, history: [] }] }));
+    let r;
+    for (let i = 0; i < 60; i++) { r = (await keep('/api/routines')).json.routines[0]; if (r?.last?.state === 'ok') break; await new Promise((x) => setTimeout(x, 250)); }
+    assert(r.last?.state === 'ok' && r.last.chat, `lịch không tự chạy: ${JSON.stringify(r.last)}`);
+    assert((await api(`/api/chats/${r.last.chat}`)).title === 'Lịch thử', 'chat của lịch sai tên');
+    await new Promise((x) => setTimeout(x, 1500));
+    r = (await keep('/api/routines')).json.routines[0];
+    assert(r.history.length === 1, `chạy lặp: ${r.history.length} lần`);
+    assert(new Date(r.next).getTime() > Date.now(), 'lần tới sai');
+    // Lệnh tiện ích không tồn tại: chạy lỗi, hiện ở Cần xử lý.
+    const bad = (await keep('/api/routines', { method: 'POST', body: JSON.stringify({ name: 'Lịch hỏng', kind: 'plugin', plugin: 'khong-co', command: 'x', time: '03:00' }) })).json;
+    const ran = (await keep(`/api/routines/${bad.id}/run`, { method: 'POST' })).json;
+    assert(ran.last.state === 'failed', `lịch lỗi không báo lỗi: ${JSON.stringify(ran.last)}`);
+    const att = (await keep('/api/attention')).json.items;
+    assert(att.some((x) => x.kind === 'routine' && x.title.includes('Lịch hỏng')), 'thiếu cảnh báo lịch lỗi');
+    assert((await keep('/api/routines', { method: 'POST', body: JSON.stringify({ name: 'x', kind: 'agent', time: '25:00', prompt: 'a' }) })).status === 400, 'nhận giờ sai');
+    // Thêm lịch từ gợi ý trên giao diện.
+    await page.goto(`${HUB}/#/tasks`);
+    await page.locator('#tRoutines').click();
+    await page.locator('.rtn', { hasText: 'Lịch hỏng' }).locator('.pill.bad').waitFor();
+    await page.locator('#rnew').click();
+    await page.locator('#rform [name=name]').fill('Xử lý inbox buổi tối');
+    await page.locator('#rform [name=kind]').selectOption('inbox');
+    await page.locator('#rform [name=time]').fill('22:00');
+    await page.locator('#rform [name=d0]').uncheck();
+    await page.locator('#rform button.primary').click();
+    await page.locator('.rtn', { hasText: 'Xử lý inbox buổi tối' }).waitFor();
+    const saved = (await keep('/api/routines')).json.routines.find((x) => x.name === 'Xử lý inbox buổi tối');
+    assert(saved.kind === 'inbox' && saved.time === '22:00' && saved.days.join() === '1,2,3,4,5,6', `lưu lịch sai: ${JSON.stringify(saved)}`);
+    await shot('27-lich-tu-dong');
+    for (const x of (await keep('/api/routines')).json.routines) await keep(`/api/routines/${x.id}/remove`, { method: 'POST' });
+  });
+
   // ---------- Tài khoản agent nhập từ file JSON (Claude .credentials.json, Codex auth.json) ----------
   const CL_AT = `sk-ant-oat01-IMPORTAT${'a'.repeat(30)}`, CL_RT = `sk-ant-ort01-IMPORTRT${'r'.repeat(30)}`;
   const CX_ID = `eyJIMPORTID${'i'.repeat(40)}`, CX_AT = `eyJIMPORTAT${'c'.repeat(40)}`, CX_RT = `rt_IMPORTRT${'x'.repeat(30)}`;
@@ -1830,7 +2092,7 @@ try {
     const PROOT = path.join(TMP, 'pw-root');
     fs.mkdirSync(path.join(PROOT, 'notes'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'CLAUDE.md'), path.join(PROOT, 'CLAUDE.md'));
-    const penv = { ...env, HUB_AUTH: 'password', PORT: '8803', HUB_ROOT: PROOT, SHADOW_GIT: path.join(TMP, 'pw-shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'pw-plugins.json'), MEMORY_REGISTRY: path.join(TMP, 'pw-memory.json'),
+    const penv = { ...env, HUB_AUTH: 'password', PORT: '8803', HUB_ROOT: PROOT, SHADOW_GIT: path.join(TMP, 'pw-shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'pw-plugins.json'), MEMORY_REGISTRY: path.join(TMP, 'pw-memory.json'), HUB_ROUTINES: path.join(TMP, 'pw-routines.json'),
       HUB_USERS: path.join(TMP, 'pw/users.json'), HUB_SESSIONS: path.join(TMP, 'pw/sessions.json'), HUB_SECRETS: path.join(TMP, 'pw/secrets.json') };
     const proc = spawn(process.execPath, ['server.js'], { cwd: APP, env: penv, stdio: ['ignore', 'pipe', 'pipe'] });
     procs.push(proc);

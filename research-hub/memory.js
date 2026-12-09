@@ -30,8 +30,28 @@ const clean = (s, n) => String(s ?? '').replace(/[\r\u0000]/g, '').trim().slice(
 // File trong memory/ không khớp sổ (agent tự chép vào bằng mv/cp, hay Codex ghi thẳng) không vào mục lục và không vào prompt.
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 
-export function memoryStore({ root, appendLog, today, registry = process.env.MEMORY_REGISTRY || path.join(os.homedir(), '.config/mynas-hub/memory-approved.json') }) {
+export function memoryStore({ root, appendLog, today, registry = process.env.MEMORY_REGISTRY || path.join(os.homedir(), '.config/mynas-hub/memory-approved.json'),
+  historyFile = process.env.MEMORY_HISTORY || path.join(path.dirname(registry), 'memory-history.jsonl') }) {
   const DIR = path.join(root, 'memory');
+  // Nhật ký thay đổi memory (ngoài workspace, cạnh sổ duyệt): mỗi dòng {id, ts, action, slug, by, source, before, after}.
+  const HIST_MAX = 4 * 1024 * 1024, TEXT_MAX = 64 * 1024;
+  const readText = async (slug) => fsp.readFile(path.join(DIR, `${slug}.md`), 'utf8').catch(() => null);
+  async function journal(e) {
+    const row = { id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, ts: new Date().toISOString(), ...e,
+      before: e.before == null ? null : String(e.before).slice(0, TEXT_MAX), after: e.after == null ? null : String(e.after).slice(0, TEXT_MAX) };
+    await fsp.mkdir(path.dirname(historyFile), { recursive: true, mode: 0o700 });
+    const st = await fsp.stat(historyFile).catch(() => null);
+    if (st && st.size > HIST_MAX) {
+      const keep = (await fsp.readFile(historyFile, 'utf8')).trim().split('\n').slice(-300).join('\n') + '\n';
+      await fsp.writeFile(`${historyFile}.tmp`, keep, { mode: 0o600 });
+      await fsp.rename(`${historyFile}.tmp`, historyFile);
+    }
+    await fsp.appendFile(historyFile, JSON.stringify(row) + '\n', { mode: 0o600 });
+    return row;
+  }
+  async function readHistory() {
+    try { return (await fsp.readFile(historyFile, 'utf8')).trim().split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; }
+  }
   const readReg = () => { try { return JSON.parse(fs.readFileSync(registry, 'utf8')); } catch { return {}; } };
   const writeReg = (r) => { fs.mkdirSync(path.dirname(registry), { recursive: true, mode: 0o700 }); fs.writeFileSync(`${registry}.tmp`, JSON.stringify(r, null, 1), { mode: 0o600 }); fs.renameSync(`${registry}.tmp`, registry); };
   async function register(slug) {
@@ -102,22 +122,24 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
   }
 
   // Người dùng tạo hoặc sửa một ghi nhớ trong kho.
-  async function save({ slug, name, description, type, body, source }, { create = false } = {}) {
+  async function save({ slug, name, description, type, body, source }, { create = false, by = '', action = '' } = {}) {
     const p = file(slug);
     if (create && fs.existsSync(p)) throw err(409, 'Đã có ghi nhớ cùng tên');
     if (!clean(body, 20000)) throw err(400, 'Nội dung trống');
+    const before = await readText(slug);
     if (fs.existsSync(p)) await toTrash(p, 'old');
     await fsp.writeFile(p, render({ name: clean(name, 120) || slug, description: clean(description, 300), type: TYPES[type] ? type : 'project', updated: today(), source: clean(source, 200) }, clean(body, 20000)));
     await register(slug);
     await writeIndex();
+    await journal({ action: action || (create ? 'add' : 'edit'), slug, by, source: clean(source, 200), before, after: await readText(slug) });
     await appendLog('hub', `${create ? 'Thêm' : 'Sửa'} memory ${slug}`);
   }
 
-  async function approve(slug, edits = {}) {
+  async function approve(slug, edits = {}, { by = '' } = {}) {
     // File lạ nằm thẳng trong memory/: duyệt = ghi nhận nội dung hiện tại (có thể kèm sửa).
     if (!fs.existsSync(file(slug, true)) && fs.existsSync(file(slug))) {
       const { fm, body } = parse(await fsp.readFile(file(slug), 'utf8'));
-      await save({ slug, name: edits.name ?? fm.name, description: edits.description ?? fm.description, type: edits.type ?? fm.type, body: edits.body ?? body, source: fm.source });
+      await save({ slug, name: edits.name ?? fm.name, description: edits.description ?? fm.description, type: edits.type ?? fm.type, body: edits.body ?? body, source: fm.source }, { by, action: 'approve' });
       return;
     }
     const p = file(slug, true);
@@ -125,11 +147,13 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
     const { fm, body } = parse(text);
     const m = { slug, name: edits.name ?? fm.name, description: edits.description ?? fm.description, type: edits.type ?? fm.type, body: edits.body ?? body, source: fm.source };
     const target = file(slug);
+    const before = await readText(slug);
     if (fs.existsSync(target)) await toTrash(target, 'old');
     await fsp.writeFile(target, render({ name: clean(m.name, 120) || slug, description: clean(m.description, 300), type: TYPES[m.type] ? m.type : 'project', updated: today(), source: clean(m.source, 200) }, clean(m.body, 20000)));
     await toTrash(p, 'approved-proposals');
     await register(slug);
     await writeIndex();
+    await journal({ action: 'approve', slug, by, source: clean(m.source, 200), before, after: await readText(slug) });
     await appendLog('hub', `Duyệt memory ${slug}`);
   }
 
@@ -140,10 +164,12 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
     await appendLog('hub', `Bỏ đề xuất memory ${slug}`);
   }
 
-  async function remove(slug) {
+  async function remove(slug, { by = '' } = {}) {
+    const before = await readText(slug);
     await toTrash(file(slug), 'removed');
     await register(slug);
     await writeIndex();
+    await journal({ action: 'remove', slug, by, before, after: null });
     await appendLog('hub', `Bỏ memory ${slug} (chuyển vào .trash/memory/)`);
   }
 
@@ -155,5 +181,28 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
     return items.map((x) => `- [${TYPES[x.type]}] ${x.name}: ${x.description}${x.body.length <= 400 ? `\n  ${x.body.replace(/\n+/g, ' ')}` : ` (chi tiết: memory/${x.slug}.md)`}`).join('\n').slice(0, 6000);
   }
 
-  return { list, save, approve, reject, remove, writeIndex, indexText, pendingCount: async () => (await list()).proposed.length };
+  // Lịch sử, mới nhất trước. slug: lọc theo một ghi nhớ.
+  async function history({ slug = '', limit = 200 } = {}) {
+    const all = await readHistory();
+    const undone = new Set(all.filter((e) => e.action === 'undo').map((e) => e.ref));
+    return all.filter((e) => !slug || e.slug === slug).reverse().slice(0, limit).map((e) => ({ ...e, undone: undone.has(e.id) }));
+  }
+  // Hoàn tác một thay đổi: chỉ khi ghi nhớ hiện tại còn y như sau thay đổi đó (không thì báo xung đột, không ghi).
+  async function undo(id, { by = '' } = {}) {
+    const e = (await readHistory()).find((x) => x.id === id);
+    if (!e) throw err(404, 'Không thấy thay đổi này');
+    if (!SLUG_RE.test(e.slug || '')) throw err(400, 'Tên ghi nhớ không hợp lệ');
+    const cur = await readText(e.slug);
+    if ((cur ?? null) !== (e.after ?? null)) throw err(409, 'Ghi nhớ đã đổi sau lần này; hãy hoàn tác thay đổi mới hơn trước');
+    const p = file(e.slug);
+    if (cur != null) await toTrash(p, 'undo');
+    if (e.before != null) await fsp.writeFile(p, e.before);
+    await register(e.slug);
+    await writeIndex();
+    await journal({ action: 'undo', ref: e.id, slug: e.slug, by, before: cur, after: e.before });
+    await appendLog('hub', `Hoàn tác thay đổi memory ${e.slug} (${e.action})`);
+    return { slug: e.slug };
+  }
+
+  return { list, save, approve, reject, remove, writeIndex, indexText, history, undo, pendingCount: async () => (await list()).proposed.length };
 }

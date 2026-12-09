@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { shareStore } from './links.js';
-import { mdToHtml } from './render.js';
+import { mdToHtml, mdBlocks } from './render.js';
+import { commentStore, blockHash, COMMENT_MAX } from './comments.js';
 import { versionStore } from './versions.js';
 import { diffHtml } from './diff.js';
 
@@ -15,6 +16,8 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8788);
 const store = shareStore(ROOT);
 const versions = versionStore(store.SHARES);
+const comments = commentStore(store.SHARES);
+const commentHits = new Map(); // ip -> [thời điểm], token -> [thời điểm]
 const saves = new Map(); // token -> [thời điểm lưu] để giới hạn số lần lưu
 
 const TYPES = {
@@ -62,6 +65,7 @@ setInterval(() => {
   for (const [k, v] of attempts) if (v.until < now && !v.n) attempts.delete(k);
   for (const [k, v] of tokenFails) { const r = v.filter((t) => t > now - 3600000); if (r.length) tokenFails.set(k, r); else tokenFails.delete(k); }
   for (const [k, v] of saves) { const r = v.filter((t) => t > now - 3600000); if (r.length) saves.set(k, r); else saves.delete(k); }
+  for (const [k, v] of commentHits) { const r = v.filter((t) => t > now - 86400000); if (r.length) commentHits.set(k, r); else commentHits.delete(k); }
   if (attempts.size > 50000) attempts.clear();
 }, 60000).unref();
 const html = (res, status, title, body) => send(res, status, page(title, body), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_CSP });
@@ -245,6 +249,64 @@ async function handle(req, res) {
       </form>`), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_CSP });
   }
 
+  // Góp ý cạnh từng đoạn (chỉ link bật góp ý, có mật khẩu, file .md). Trang không có script: form HTML thuần.
+  if (parts[2] === 'c' && parts.length === 3) {
+    if (!link.comments || !link.password || !store.checkAuthCookie(token, readCookie(req, cookieName(token)))) return send(res, 303, '', { Location: `/s/${token}` });
+    const file = store.resolveArtifact(link.artifact);
+    const src = await fsp.readFile(file, 'utf8').catch(() => null);
+    if (src === null) return gone(res, 'missing');
+    const blocks = mdBlocks(src);
+    if (req.method === 'POST') {
+      if (!sameOrigin(req)) return send(res, 403, 'Sai nguồn gửi', { 'Content-Type': 'text/plain; charset=utf-8' });
+      // Mỗi IP: 10 góp ý / 10 phút; mỗi link: 100 góp ý / ngày.
+      const now = Date.now();
+      const byIp = (commentHits.get(`ip:${ip}`) || []).filter((t) => t > now - 600000);
+      const byTok = (commentHits.get(`t:${token}`) || []).filter((t) => t > now - 86400000);
+      if (byIp.length >= 10 || byTok.length >= 100) return html(res, 429, 'Thử lại sau', `<div class="box"><b>Gửi quá nhiều góp ý</b><p class="mut">Thử lại sau ít phút.</p><a href="/s/${token}/c">← Quay lại</a></div>`);
+      const body = await readBody(req, 16 * 1024);
+      if (body === null) return send(res, 413, 'Quá lớn');
+      const f = new URLSearchParams(body);
+      const b = Number(f.get('block'));
+      try {
+        if (!Number.isInteger(b) || b < 0 || b >= blocks.length) throw Object.assign(new Error('Đoạn không còn trong file'), { status: 400 });
+        await comments.add(link.artifact, { block: b, hash: blockHash(blocks[b]), by: f.get('by'), text: f.get('text'), link: token });
+      } catch (e) { return html(res, e.status || 400, 'Không gửi được', `<div class="box"><b>Không gửi được góp ý</b><p class="err">${esc(e.message)}</p><a href="/s/${token}/c#b${Number.isInteger(b) ? b : 0}">← Quay lại</a></div>`); }
+      byIp.push(now); byTok.push(now); commentHits.set(`ip:${ip}`, byIp); commentHits.set(`t:${token}`, byTok);
+      await store.logAccess({ token, result: 'comment', ip, ua, title: link.title });
+      const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+      res.setHeader('Set-Cookie', `cn_${token.slice(0, 10)}=${encodeURIComponent(String(f.get('by') || '').trim().slice(0, 60))}; Path=/s/${token}; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`);
+      return send(res, 303, '', { Location: `/s/${token}/c?sent=1#b${b}` });
+    }
+    const all = await comments.list(link.artifact);
+    const name = readCookie(req, `cn_${token.slice(0, 10)}`).slice(0, 60);
+    const by = new Map();
+    const stale = [];
+    for (const c of all) {
+      if (c.block < blocks.length && (!c.hash || c.hash === blockHash(blocks[c.block]))) by.set(c.block, [...(by.get(c.block) || []), c]);
+      else stale.push(c);
+    }
+    const one = (c) => `<div class="cmt${c.resolved ? ' done' : ''}"><b>${esc(c.by)}</b> <span class="mut">${esc(new Date(c.at).toLocaleString('vi-VN'))}${c.resolved ? ' · đã xử lý' : ''}</span><div class="ctext">${esc(c.text)}</div></div>`;
+    const sent = url.searchParams.get('sent') ? '<p class="ok">Đã gửi góp ý. Cảm ơn bạn!</p>' : '';
+    const rows = blocks.map((h, i) => {
+      const cs = by.get(i) || [];
+      return `<section class="cb${cs.length ? ' has' : ''}" id="b${i}"><div class="doc">${h}</div><aside class="cside">${cs.map(one).join('')}
+        <details${cs.length ? '' : ' class="add"'}><summary>${cs.length ? 'Trả lời / góp thêm' : '+ Góp ý'}</summary><form method="post" action="/s/${token}/c"><input type="hidden" name="block" value="${i}">
+          <textarea name="text" rows="3" maxlength="${COMMENT_MAX}" required placeholder="Góp ý cho đoạn này"></textarea>
+          <div class="edrow"><input name="by" maxlength="60" required placeholder="Tên của bạn" value="${esc(name)}"><button>Gửi</button></div></form></details></aside></section>`;
+    }).join('');
+    const css = `<style>.cm{max-width:1180px;margin:0 auto;padding:10px 14px 60px}.cb{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;padding:2px 0;border-radius:8px}.cb:target{background:rgba(127,127,127,.08)}
+.doc{font-size:16px;line-height:1.75;overflow-wrap:anywhere}.doc img{max-width:100%}.doc pre{background:rgba(127,127,127,.12);padding:10px 12px;overflow-x:auto;border-radius:8px}.doc code{font:13.5px ui-monospace,Menlo,Consolas,monospace}.doc blockquote{margin:1em 0;padding:4px 14px;border-left:3px solid var(--bd);color:var(--mut)}.doc table{border-collapse:collapse;font-size:14px}.doc th,.doc td{border:1px solid var(--bd);padding:5px 9px}.doc .tw{overflow-x:auto}
+.cside{font-size:13.5px;padding-top:12px}.cmt{border:1px solid var(--bd);border-radius:8px;padding:6px 9px;margin-bottom:6px;background:var(--bg)}.cmt.done{opacity:.6}.ctext{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:2px}
+details.add summary{opacity:0}.cb:hover details.add summary,details.add[open] summary,details.add summary:focus{opacity:1}summary{cursor:pointer;color:var(--mut);font-size:13px}
+.cside textarea{width:100%;box-sizing:border-box;margin:6px 0;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--bd);background:transparent;color:var(--fg)}.cside .edrow input{min-width:0}
+@media(max-width:820px){.cb{grid-template-columns:1fr;gap:4px}.cside{padding-top:0;margin-bottom:10px}details.add summary{opacity:1}}</style>`;
+    const total = all.length;
+    return send(res, 200, page(`Góp ý: ${link.title}`, `${css}<div class="bar"><b>${esc(link.title)}</b><span class="mut">Góp ý${total ? ` · ${total}` : ''}</span><a class="mut" href="/s/${token}" style="margin-left:auto">← Xem</a></div>
+      <div class="cm">${sent}<p class="mut">Bấm “+ Góp ý” cạnh một đoạn để nhận xét. Người chia sẻ thấy mọi góp ý kèm tên bạn.</p>${rows}
+      ${stale.length ? `<h3 style="font-size:15px;margin-top:28px">Góp ý cho đoạn đã được sửa (${stale.length})</h3>${stale.map((c) => `<div style="max-width:780px">${one(c)}</div>`).join('')}` : ''}</div>`),
+      { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
+  }
+
   if (parts.length > 2) return send(res, 404, 'Not found');
 
   if (link.password && !store.checkAuthCookie(token, readCookie(req, cookieName(token)))) {
@@ -262,7 +324,7 @@ async function handle(req, res) {
     : `<iframe src="${src}" sandbox="allow-scripts allow-popups allow-modals allow-downloads" referrerpolicy="no-referrer" title="${esc(link.title)}"></iframe>`;
   // Điện thoại thường chỉ hiện trang đầu PDF trong iframe, nên có nút mở toàn màn hình.
   const open = isPdf ? `<a class="mut" href="${src}" target="_blank" rel="noopener noreferrer" style="margin-left:auto">Mở toàn màn hình</a>`
-    : link.editable ? `<a class="btn" href="/s/${token}/edit" style="margin-left:auto">Sửa</a>` : '';
+    : (link.comments || link.editable) ? `<span style="margin-left:auto;display:flex;gap:6px">${link.comments ? `<a class="btn" href="/s/${token}/c">Góp ý</a>` : ''}${link.editable ? `<a class="btn" href="/s/${token}/edit">Sửa</a>` : ''}</span>` : '';
   return send(res, 200, page(link.title, `<div class="bar"><b>${esc(link.title)}</b><span class="mut">Chia sẻ riêng${exp ? ' · ' + exp : ''}</span>${open}</div>${frame}`), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_CSP });
 }
 

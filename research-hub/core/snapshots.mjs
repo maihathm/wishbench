@@ -110,5 +110,83 @@ export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(o
     return { done, conflicts };
   }
 
-  return { gitDir, init, snap, changes, patch, show, revert, okPath };
+  // ---- Hoàn tác từng đoạn (hunk) ----
+  // Chia diff -U3 của một file thành các đoạn. Mỗi đoạn được thử ngược (git apply -R --check) trên file HIỆN TẠI:
+  // 'present' = đoạn còn nguyên như agent để lại, 'reverted' = đã về như trước, 'changed' = có người sửa chỗ đó sau.
+  const MAX_HUNKS = 80;
+  async function splitHunks(a, b, p) {
+    if (!SHA_RE.test(a) || !SHA_RE.test(b) || !okPath(p)) throw Object.assign(new Error('Tham số không hợp lệ'), { status: 400 });
+    await init();
+    const out = await git(['diff', '--no-renames', '--no-color', '-U3', a, b, '--', p]);
+    if (/^(new file|deleted file)/m.test(out) || /^Binary files/m.test(out)) return null;
+    const lines = (out.endsWith('\n') ? out.slice(0, -1) : out).split('\n');
+    const first = lines.findIndex((l) => l.startsWith('@@'));
+    if (first < 0) return null;
+    const header = lines.slice(0, first).join('\n') + '\n';
+    const hunks = [];
+    for (let i = first; i < lines.length; i++) {
+      if (lines[i].startsWith('@@')) hunks.push([lines[i]]); else hunks.at(-1).push(lines[i]);
+    }
+    return { header, hunks: hunks.map((h) => h.join('\n') + '\n') };
+  }
+  // Chạy git apply trên một bản sao tạm của file hiện tại; trả nội dung mới, hoặc null nếu đoạn không khớp.
+  async function applyOn(cur, p, patchText, { reverse = true, check = false } = {}) {
+    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'hub-hunk-'));
+    try {
+      const f = path.join(tmp, 'w', p);
+      await fsp.mkdir(path.dirname(f), { recursive: true });
+      await fsp.writeFile(f, cur);
+      await fsp.writeFile(path.join(tmp, 'p.diff'), patchText);
+      const ok = await new Promise((res) => execFile('git', ['apply', ...(reverse ? ['-R'] : []), ...(check ? ['--check'] : []), '--whitespace=nowarn', path.join(tmp, 'p.diff')],
+        { cwd: path.join(tmp, 'w'), env, timeout: 15000 }, (e) => res(!e)));
+      if (!ok) return null;
+      return check ? true : await fsp.readFile(f);
+    } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
+  }
+  async function hunks(a, b, p) {
+    const sp = await splitHunks(a, b, p);
+    if (!sp) return null;
+    const abs = path.resolve(root, p);
+    const cur = abs.startsWith(root + path.sep) ? await fsp.readFile(abs).catch(() => null) : null;
+    const list = [];
+    for (const [i, text] of sp.hunks.entries()) {
+      let state = 'changed';
+      if (cur && i < MAX_HUNKS) {
+        if (await applyOn(cur, p, sp.header + text, { check: true })) state = 'present';
+        else if (await applyOn(cur, p, sp.header + text, { reverse: false, check: true })) state = 'reverted';
+      } else if (i >= MAX_HUNKS) state = 'unknown';
+      list.push({ i, text, state });
+    }
+    return list;
+  }
+  // Hoàn tác các đoạn đã chọn trên file hiện tại. Đoạn nào không còn khớp (đã sửa sau) thì báo, không ghi gì.
+  async function revertHunks(a, b, p, idx, { trash }) {
+    const list = await changes(a, b);
+    if (!list.some((f) => f.path === p)) throw Object.assign(new Error('File không thuộc lần chạy này'), { status: 404 });
+    const sp = await splitHunks(a, b, p);
+    if (!sp) throw Object.assign(new Error('File mới, đã xóa hoặc nhị phân: hãy hoàn tác cả file'), { status: 400 });
+    const sel = [...new Set(idx.map(Number))].filter((i) => Number.isInteger(i) && i >= 0 && i < sp.hunks.length).sort((x, y) => x - y);
+    if (!sel.length) throw Object.assign(new Error('Chưa chọn đoạn nào'), { status: 400 });
+    const abs = path.resolve(root, p);
+    if (!abs.startsWith(root + path.sep)) throw Object.assign(new Error('Đường dẫn lạ'), { status: 400 });
+    const st = await fsp.lstat(abs).catch(() => null);
+    if (!st?.isFile()) throw Object.assign(new Error('File không còn'), { status: 409 });
+    const cur = await fsp.readFile(abs);
+    // Đoạn nào còn khớp thì làm; đoạn đã hoàn tác hoặc đã bị sửa sau thì báo lại.
+    const ok = [], conflicts = [];
+    for (const i of sel) {
+      if (await applyOn(cur, p, sp.header + sp.hunks[i], { check: true })) ok.push(i);
+      else conflicts.push({ hunk: i, reason: (await applyOn(cur, p, sp.header + sp.hunks[i], { reverse: false, check: true })) ? 'đã hoàn tác rồi' : 'đoạn đã đổi sau lần chạy' });
+    }
+    const next = ok.length ? await applyOn(cur, p, sp.header + ok.map((i) => sp.hunks[i]).join('')) : null;
+    if (!next) return { done: [], conflicts: ok.length ? sel.map((i) => ({ hunk: i, reason: 'các đoạn chồng lên nhau, hãy hoàn tác từng đoạn' })) : conflicts };
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const dest = path.join(trash, stamp, p);
+    await fsp.mkdir(path.dirname(dest), { recursive: true });
+    await fsp.copyFile(abs, dest);
+    await fsp.writeFile(abs, next);
+    return { done: ok, conflicts };
+  }
+
+  return { gitDir, init, snap, changes, patch, show, revert, okPath, hunks, revertHunks };
 }
