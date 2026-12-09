@@ -197,6 +197,14 @@ Hub はデータを抱え込みません。あなたやエージェントが編�
 > **Wishbench には専用のマシンを。** エージェントは Wishbench を実行しているユーザーとしてコマンドを実行します。この用途だけに使うもの（余っている PC、VM、VPS、または下の Docker コンテナ）にインストールしてください。SSH 鍵、パスワードマネージャー、暗号資産ウォレットがあるノート PC には入れないでください。
 > VPS では Hub を `127.0.0.1` のままにし、Tailscale かパスワードログイン付きの HTTPS リバースプロキシ経由でアクセスします。ポート 8787 を決してインターネットに開けないでください。
 
+**1 行でインストール**（Linux。Docker があれば Docker、なければ Node.js 22 と systemd のユーザーサービスを使います。もう一度実行すると更新されます）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
+```
+
+ワークスペースを `~/wishbench`、コードを `~/wishbench/apps` に置き、`http://127.0.0.1:8787` で Hub を起動して、初回ログイン用のワンタイム設定コードを表示します。オプションは `bash -s --` の後に：`--docker`、`--native`、`--dir DIR`、`--port N`、`--no-start`。sudo は使わず、127.0.0.1 以外にポートを開きません。先に中身を読みたい場合は [`install.sh`](install.sh) をダウンロードして `bash install.sh` を実行してください。手動で行う場合の同じ手順：
+
 **Docker（推奨）。** 最も隔離された構成です。エージェントに見えるのはマウントしたワークスペースとコンテナ自身のホームだけ。イメージには Claude Code と Codex が入っています。`docker compose exec -it research-hub claude` / `codex login --device-auth` でログインするか、**接続**ページから（`claude setup-token` のトークン、Codex の `auth.json`）。詳細、GPU、制限：[docker/README.md](docker/README.md)。
 
 ```bash

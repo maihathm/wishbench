@@ -197,6 +197,14 @@ El Hub nunca se adueña de tus datos: lee y escribe los mismos archivos que edit
 > **Dale a Wishbench su propia máquina.** Los agentes ejecutan comandos con el usuario que ejecuta Wishbench. Instálalo en algo que uses solo para esto: un PC libre, una VM, un VPS o el contenedor Docker de abajo. No lo instales en un portátil con tus claves SSH, tu gestor de contraseñas o carteras de criptomonedas.
 > En un VPS, deja el Hub en `127.0.0.1` y accede por Tailscale o un proxy inverso HTTPS con inicio de sesión por contraseña. Nunca abras el puerto 8787 a internet.
 
+**En una línea** (Linux; usa Docker si está disponible y, si no, Node.js 22 con servicios de usuario de systemd; vuelve a ejecutarlo para actualizar):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
+```
+
+Crea el espacio de trabajo en `~/wishbench`, pone el código en `~/wishbench/apps`, arranca el Hub en `http://127.0.0.1:8787` y muestra el código de configuración de un solo uso para el primer inicio de sesión. Las opciones van tras `bash -s --`: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. Nunca usa sudo ni abre puertos fuera de 127.0.0.1; para leerlo antes, descarga [`install.sh`](install.sh) y ejecuta `bash install.sh`. Los mismos pasos a mano:
+
 **Docker (recomendado).** La opción más aislada: los agentes solo ven el espacio de trabajo montado y el home propio del contenedor. La imagen incluye Claude Code y Codex. Inicia sesión con `docker compose exec -it research-hub claude` / `codex login --device-auth`, o desde la página **Conexiones** (un token de `claude setup-token`, un `auth.json` de Codex). Detalles, GPU y límites: [docker/README.md](docker/README.md).
 
 ```bash

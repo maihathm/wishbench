@@ -197,6 +197,14 @@ Hub 从不独占你的数据：它读写的正是你和智能体也在编辑的�
 > **给 Wishbench 一台专用机器。** 智能体以运行 Wishbench 的用户身份执行命令。请把它装在只做这件事的设备上：闲置电脑、虚拟机、VPS，或下面的 Docker 容器。不要装在存有 SSH 密钥、密码管理器或加密货币钱包的笔记本上。
 > 在 VPS 上，让 Hub 只监听 `127.0.0.1`，通过 Tailscale 或带密码登录的 HTTPS 反向代理访问。绝不要把 8787 端口开放到互联网。
 
+**一行命令**（Linux；有 Docker 时用 Docker，否则用 Node.js 22 和 systemd 用户服务；再次运行即可更新）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
+```
+
+它把工作区放在 `~/wishbench`、代码放在 `~/wishbench/apps`，在 `http://127.0.0.1:8787` 启动 Hub，并打印首次登录用的一次性设置码。选项放在 `bash -s --` 之后：`--docker`、`--native`、`--dir DIR`、`--port N`、`--no-start`。脚本不使用 sudo，也不会在 127.0.0.1 之外开放端口；想先阅读的话，下载 [`install.sh`](install.sh) 再运行 `bash install.sh`。手动完成的等价步骤：
+
 **Docker（推荐）。** 隔离程度最高：智能体只能看到挂载的工作区和容器自己的主目录。镜像内置 Claude Code 和 Codex。用 `docker compose exec -it research-hub claude` / `codex login --device-auth` 登录，或在**连接**页面登录（`claude setup-token` 令牌、Codex 的 `auth.json`）。详情、GPU 与限制：[docker/README.md](docker/README.md)。
 
 ```bash

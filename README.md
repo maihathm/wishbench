@@ -197,6 +197,14 @@ The Hub never owns your data: it reads and writes the files that agents and you 
 > **Give Wishbench its own machine.** Agents run commands as the user that runs Wishbench. Install it on something you use only for this: a spare PC, a VM, a VPS, or the Docker container below. Do not install it on a laptop that holds your SSH keys, password manager or crypto wallets.
 > On a VPS, keep the Hub on `127.0.0.1` and reach it through Tailscale or an HTTPS reverse proxy with password login. Never open port 8787 to the internet.
 
+**One line** (Linux; uses Docker when available, otherwise Node.js 22 with systemd user services; run it again to update):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
+```
+
+It puts the workspace in `~/wishbench` and the code in `~/wishbench/apps`, starts the Hub on `http://127.0.0.1:8787` and prints the one-time setup code for the first login. Options go after `bash -s --`: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. It never uses sudo or opens a port beyond 127.0.0.1; to read it first, download [`install.sh`](install.sh) and run `bash install.sh`. The same steps by hand:
+
 **Docker (recommended).** The most contained setup: agents only see the mounted workspace and the container's own home. The image includes Claude Code and Codex. Sign them in with `docker compose exec -it research-hub claude` / `codex login --device-auth`, or from the **Connections** page (a `claude setup-token` token, a Codex `auth.json`). Details, GPUs and limits: [docker/README.md](docker/README.md).
 
 ```bash

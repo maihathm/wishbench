@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Page numbers ("p. 3/20") are translated.
 
 ### Added
+- **One-line install**: `curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash`. Uses Docker when `docker compose` works, otherwise Node.js 22 with the systemd user services `wishbench` and `wishbench-share`; creates the workspace in `~/wishbench` without overwriting anything, starts the Hub on 127.0.0.1 and prints the one-time setup code. Options `--docker`, `--native`, `--dir`, `--port`, `--no-start`; running it again updates (`git pull --ff-only`) and restarts. No sudo.
 - **Undo a single hunk**: in Agent tasks, a modified text file opens hunk by hunk, each with its own Undo. Other hunks stay; a hunk you edited after the run is refused, never overwritten. The current file goes to `.trash/agent-undo/` first.
 - **Memory history**: every add, edit, approval, removal and undo is recorded outside the workspace with who did it and where it came from (a link back to the chat when the source names one). Open a diff for each change and undo it; undo is refused if the memory changed afterwards.
 - **Cost and quota**: each reply shows its tokens and cost (Claude Code reports an API-equivalent cost, marked ≈; Pro/Max plans are not charged it). API connections take a price per million tokens and an optional monthly cap: at the cap the Hub stops calling that API for the rest of the month, at 80% it warns. Needs attention also warns when Codex is at 80% of its 5-hour or weekly limit, when Claude Code reports it is close to or over its limit, and when an agent recently hit a limit.
@@ -23,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **First market plugin**: `ai-pulse` (AI digest from Hugging Face Trending Papers, Papers With Code, Trendshift, GitHub Trending, Hacker News and tech blogs), from [maihathm/wishbench-plugins](https://github.com/maihathm/wishbench-plugins). Unreviewed, shown as Untrusted like every market plugin.
 
 ### Changed
+- **Docker Compose**: host ports come from `HUB_PORT`, `SHARE_PORT`, `INGEST_PORT` (defaults unchanged); variables can live in `docker/.env`; the ingest service only starts with `--profile ingest`. The Overview page now finds the share service inside the compose network (`SHARE_INTERNAL_URL`) instead of always showing it as down.
 - **"PDCA + contract" plugin skill** rewritten in full: requirement questions, Responsibilities (Behavior/Before/After/Constraints), one write path, preview/apply by stable ID, batch outcomes, undo and `@data/` migrations, boundary and negative tests, CHECK as Yes/No/not verified with evidence, ACT with an Adjustment intent. The "Standard" skill also asks agents not to bend tests and to report what is unverified.
 - **Faster on mobile networks**: i18n dictionaries are gzip-compressed (about 3× smaller) and static files are cached long-term with a version in the URL.
 

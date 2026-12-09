@@ -1,6 +1,8 @@
-# docker compose -f docker/compose.yaml up -d   (from the repo root)
+# docker compose -f docker/compose.yaml up -d   (from the repo root; install.sh does this for you)
 # Set MYNAS_WORKSPACE to your workspace directory (default: ../examples/workspace).
+# Variables can also live in docker/.env (install.sh writes it): MYNAS_WORKSPACE, UID, GID, HUB_PORT, SHARE_PORT.
 # Ports are bound to 127.0.0.1 only; put Tailscale Serve/Funnel in front (see docker/README.md).
+# The ingest service only starts when asked: docker compose -f docker/compose.yaml --profile ingest up -d
 
 x-common: &common
   build:
@@ -29,7 +31,9 @@ services:
       HUB_AUTH: ${HUB_AUTH:-}
       HUB_OWNER: ${HUB_OWNER:-}
       HUB_OWNER_NAME: ${HUB_OWNER_NAME:-}
-      SHARE_BASE_URL: ${SHARE_BASE_URL:-http://127.0.0.1:8788}
+      SHARE_BASE_URL: ${SHARE_BASE_URL:-http://127.0.0.1:${SHARE_PORT:-8788}}
+      # Where the Hub checks that the share service is up (inside the compose network).
+      SHARE_INTERNAL_URL: http://share-service:8788
       # user (default) or dev. Leave empty to let the owner choose in Settings. DEV needs a writable apps/ (see docker/README.md).
       HUB_MODE: ${HUB_MODE:-}
     volumes:
@@ -41,7 +45,7 @@ services:
       - ${HOME}/.config/mynas-docker/claude:/home/node/.claude
       - ${HOME}/.config/mynas-docker/codex:/home/node/.codex
     ports:
-      - "127.0.0.1:8787:8787"
+      - "127.0.0.1:${HUB_PORT:-8787}:8787"
 
   share-service:
     <<: *common
@@ -51,10 +55,11 @@ services:
       <<: *env
       PORT: "8788"
     ports:
-      - "127.0.0.1:8788:8788"
+      - "127.0.0.1:${SHARE_PORT:-8788}:8788"
 
   ingest:
     <<: *common
+    profiles: [ingest]
     working_dir: /opt/mynas/apps/ingest
     command: ["node", "server.js"]
     environment:
@@ -65,4 +70,4 @@ services:
       - ${MYNAS_WORKSPACE:-../examples/workspace}:/workspace
       - ${HOME}/.config/mynas-ingest:/home/node/.config/mynas-ingest
     ports:
-      - "127.0.0.1:8789:8789"
+      - "127.0.0.1:${INGEST_PORT:-8789}:8789"

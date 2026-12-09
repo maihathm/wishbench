@@ -197,6 +197,14 @@ Hub는 데이터를 독점하지 않습니다. 당신과 에이전트가 편집�
 > **Wishbench 전용 장비를 쓰세요.** 에이전트는 Wishbench를 실행하는 사용자 권한으로 명령을 실행합니다. 이 용도로만 쓰는 곳(남는 PC, VM, VPS, 또는 아래 Docker 컨테이너)에 설치하세요. SSH 키, 비밀번호 관리자, 암호화폐 지갑이 있는 노트북에는 설치하지 마세요.
 > VPS에서는 Hub를 `127.0.0.1`에 두고 Tailscale이나 비밀번호 로그인이 있는 HTTPS 리버스 프록시로 접속하세요. 8787 포트를 인터넷에 절대 열지 마세요.
 
+**한 줄 설치**(Linux. Docker가 있으면 Docker로, 없으면 Node.js 22와 systemd 사용자 서비스로 실행합니다. 다시 실행하면 업데이트됩니다):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
+```
+
+작업 공간을 `~/wishbench`, 코드를 `~/wishbench/apps`에 두고 `http://127.0.0.1:8787`에서 Hub를 시작한 뒤 첫 로그인용 일회용 설정 코드를 출력합니다. 옵션은 `bash -s --` 뒤에 붙입니다: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. sudo를 쓰지 않고 127.0.0.1 밖으로 포트를 열지 않습니다. 먼저 읽어 보려면 [`install.sh`](install.sh)를 내려받아 `bash install.sh`로 실행하세요. 직접 하는 경우의 같은 단계:
+
 **Docker(권장).** 가장 격리된 구성입니다. 에이전트는 마운트한 작업 공간과 컨테이너 자체의 홈만 볼 수 있습니다. 이미지에 Claude Code와 Codex가 들어 있습니다. `docker compose exec -it research-hub claude` / `codex login --device-auth`로 로그인하거나 **연결** 페이지에서 로그인하세요(`claude setup-token` 토큰, Codex `auth.json`). 자세한 내용, GPU, 제한: [docker/README.md](docker/README.md).
 
 ```bash

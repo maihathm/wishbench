@@ -8,11 +8,20 @@ Docker is the recommended way to run Wishbench: agents only see the mounted work
 | `share-service` | `127.0.0.1:8788` | Public share links |
 | `ingest` | `127.0.0.1:8789` | Pipeline ingest over HTTPS |
 
+The quickest way is the installer from the repo root README; in Docker mode it does exactly the steps below, writes `docker/.env` (workspace path, your UID/GID, ports, project name `wishbench`) and prints the one-time setup code:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash -s -- --docker
+```
+
+By hand:
+
 ```bash
 # create before the first run so they are owned by you (Docker would create them as root)
 mkdir -p ~/wishbench/apps ~/.config/mynas-hub ~/.config/mynas-ingest ~/.config/mynas-docker/claude ~/.config/mynas-docker/codex
 export MYNAS_WORKSPACE=~/wishbench HUB_OWNER=you@example.com HUB_OWNER_NAME="Your Name"
 docker compose -f docker/compose.yaml up -d --build
+docker compose -f docker/compose.yaml --profile ingest up -d                    # only if a pipeline sends results
 docker compose -f docker/compose.yaml run --rm ingest node server.js add lab   # create an ingest account
 ```
 
@@ -52,4 +61,4 @@ Or do it from the browser: **Connections** accepts a `claude setup-token` token,
   tailscale funnel --bg --https=10000 --set-path=/ingest http://127.0.0.1:8789
   ```
   Never expose 8787 with Funnel or bind it to a non-loopback address.
-- The Overview page probes the share service at `127.0.0.1:8788` from inside the Hub container, so it shows it as down even when it runs.
+- Host ports are `HUB_PORT` (8787), `SHARE_PORT` (8788) and `INGEST_PORT` (8789), set in the environment or `docker/.env`. Inside the compose network the Hub checks the share service at `http://share-service:8788` (`SHARE_INTERNAL_URL`).

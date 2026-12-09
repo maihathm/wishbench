@@ -1159,7 +1159,7 @@ app.get('/api/overview', wrap(async (req, res) => {
   let activity = [];
   try { activity = (await fsp.readFile(LOG, 'utf8')).trim().split('\n').slice(-6).reverse().map((l) => { const [ts, who, ...m] = l.split(' | '); return { ts, who, msg: m.join(' | ') }; }); } catch {}
 
-  const [share, nextcloud] = await Promise.all([probe('http://127.0.0.1:8788/robots.txt'), probe('http://127.0.0.1:8080/status.php')]);
+  const [share, nextcloud] = await Promise.all([probe(`${(process.env.SHARE_INTERNAL_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '')}/robots.txt`), probe('http://127.0.0.1:8080/status.php')]);
   res.json({
     host: os.hostname(),
     ownerName: OWNER_NAME,

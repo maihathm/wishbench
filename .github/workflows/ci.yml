@@ -36,6 +36,12 @@ jobs:
           find research-hub share-service -path '*/node_modules' -prune -o -type f \( -name '*.js' -o -name '*.mjs' \) -print0 \
             | xargs -0 -n1 node --check
 
+      - name: Installer and compose check
+        run: |
+          bash -n install.sh
+          shellcheck -S warning install.sh
+          MYNAS_WORKSPACE=/tmp docker compose -f docker/compose.yaml config --quiet
+
       - name: i18n check
         run: node research-hub/tools/i18n-check.mjs
 

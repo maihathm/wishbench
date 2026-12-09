@@ -197,6 +197,14 @@ Hub không giữ dữ liệu riêng: nó đọc ghi đúng các file mà bạn v
 > **Dành riêng một máy cho Wishbench.** Agent chạy lệnh dưới user chạy Wishbench. Hãy cài trên máy chỉ dùng cho việc này: PC dư, máy ảo, VPS, hoặc container Docker bên dưới. Đừng cài trên laptop có SSH key, trình quản lý mật khẩu hay ví tiền mã hoá của bạn.
 > Trên VPS, giữ Hub ở `127.0.0.1` và truy cập qua Tailscale hoặc reverse proxy HTTPS có đăng nhập mật khẩu. Không bao giờ mở cổng 8787 ra internet.
 
+**Một dòng lệnh** (Linux; có Docker thì chạy bằng Docker, không thì dùng Node.js 22 với dịch vụ systemd của người dùng; chạy lại để cập nhật):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh | bash
+```
+
+Lệnh này tạo thư mục làm việc `~/wishbench`, đặt mã ở `~/wishbench/apps`, chạy Hub ở `http://127.0.0.1:8787` và in mã thiết lập dùng một lần cho lần đăng nhập đầu. Tùy chọn đặt sau `bash -s --`: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. Script không dùng sudo và không mở cổng ra ngoài 127.0.0.1; muốn đọc trước thì tải [`install.sh`](install.sh) rồi chạy `bash install.sh`. Các bước tương đương nếu làm tay:
+
 **Docker (khuyên dùng).** Cách cô lập nhất: agent chỉ thấy thư mục làm việc được mount và thư mục home riêng của container. Image có sẵn Claude Code và Codex. Đăng nhập bằng `docker compose exec -it research-hub claude` / `codex login --device-auth`, hoặc trên trang **Kết nối** (token `claude setup-token`, file `auth.json` của Codex). Chi tiết, GPU và giới hạn: [docker/README.md](docker/README.md).
 
 ```bash
