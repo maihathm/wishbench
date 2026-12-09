@@ -1,4 +1,19 @@
 {
   "version": 1,
-  "plugins": []
+  "plugins": [
+    {
+      "id": "ai-pulse",
+      "name": "Điểm tin & Xu hướng AI",
+      "description": "AI digest by day/week/month from Hugging Face Trending Papers, Papers With Code, Trendshift, GitHub Trending, Hacker News and tech blogs; agent summaries; save items to inbox/. UI in Vietnamese.",
+      "author": "maihathm",
+      "repo": "maihathm/wishbench-plugins",
+      "commit": "6cb95be94d408da90b3f23fe1528dfd43d717c8a",
+      "path": "ai-pulse",
+      "version": "0.3.1",
+      "permissions": [
+        "net",
+        "write:inbox"
+      ]
+    }
+  ]
 }

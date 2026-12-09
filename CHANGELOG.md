@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **First market plugin**: `ai-pulse` (AI digest from Hugging Face Trending Papers, Papers With Code, Trendshift, GitHub Trending, Hacker News and tech blogs), from [maihathm/wishbench-plugins](https://github.com/maihathm/wishbench-plugins). Unreviewed, shown as Untrusted like every market plugin.
+
+### Changed
+- **"PDCA + contract" plugin skill** rewritten in full: requirement questions, Responsibilities (Behavior/Before/After/Constraints), one write path, preview/apply by stable ID, batch outcomes, undo and `@data/` migrations, boundary and negative tests, CHECK as Yes/No/not verified with evidence, ACT with an Adjustment intent. The "Standard" skill also asks agents not to bend tests and to report what is unverified.
+- **Faster on mobile networks**: i18n dictionaries are gzip-compressed (about 3× smaller) and static files are cached long-term with a version in the URL.
+
+### Security
+- **Hub agents never commit, push or reach the public repo**, in any mode. Their environment has no git/GitHub credentials (credential helper reset, tokens removed, empty `gh` config, no prompts, no git over SSH) and every public-repo URL is rewritten to a non-existent host. DEV mode keeps editing and tests but no longer allows `git add/commit/push`; `gh`, `git -c` and `git clone` are denied. Git hooks in `tools/git-hooks/` refuse commits and pushes from Hub agents and pushing this checkout to the public repo.
+
 ## [0.2.0] - 2026-12-09
 
 ### Quality of life
