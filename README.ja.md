@@ -6,7 +6,7 @@
 
 **アイデアと少しのクォータがあれば、エージェントが理想のワークスペースを作ります。**<br>
 **エージェントは持ち込み、データは手元に、変更はすべてレビュー。**<br>
-セルフホストのナレッジワークスペース。あなたとあらゆる AI エージェントが同じプレーンファイル上で作業し、エージェントによる変更はすべてレビューして元に戻せます。
+Wishbench は、Claude Code、Codex、Antigravity とあらゆる LLM API（Anthropic、OpenAI 互換、Ollama）のためのセルフホスト型 Web ワークスペースです。ノート、論文、下書きは自分のマシン上のプレーンな Markdown ファイルのまま。エージェントがそれを読んで編集し、その変更はすべてレビューして元に戻せます。研究ノートと論文ライブラリ、コーディングエージェントの共同作業場、執筆の下書き場所として使えます。Node.js のプロセス 1 つで動き、ビルドもクラウドアカウントも不要です。
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![CI](https://github.com/maihathm/wishbench/actions/workflows/ci.yml/badge.svg)](https://github.com/maihathm/wishbench/actions/workflows/ci.yml)

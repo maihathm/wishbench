@@ -6,7 +6,7 @@
 
 **Trae una idea y algo de cuota. Tus agentes construyen el espacio de trabajo que quieres.**<br>
 **Trae tus agentes. Conserva tus datos. Revisa cada cambio.**<br>
-Un espacio de conocimiento autoalojado donde tú y cualquier agente de IA trabajáis sobre los mismos archivos normales, y cada cambio que hace un agente se puede revisar y deshacer.
+Wishbench es un espacio de trabajo web autoalojado para Claude Code, Codex, Antigravity y cualquier API de LLM (Anthropic, compatible con OpenAI, Ollama). Tus notas, artículos y borradores son archivos Markdown normales en tu propia máquina; los agentes los leen y los editan, y tú puedes revisar y deshacer cada cambio que hagan. Úsalo como cuaderno de investigación y biblioteca de artículos, como espacio común para tus agentes de programación o como mesa de redacción. Funciona como un solo proceso de Node.js, sin paso de compilación y sin cuenta en la nube.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![CI](https://github.com/maihathm/wishbench/actions/workflows/ci.yml/badge.svg)](https://github.com/maihathm/wishbench/actions/workflows/ci.yml)

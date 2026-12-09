@@ -6,7 +6,7 @@
 
 **아이디어와 약간의 할당량만 있으면, 에이전트가 원하는 작업 공간을 만들어 줍니다.**<br>
 **쓰던 에이전트는 그대로, 데이터는 내 손에, 모든 변경은 직접 검토.**<br>
-셀프 호스팅 지식 작업 공간입니다. 당신과 모든 AI 에이전트가 같은 일반 파일 위에서 일하고, 에이전트가 만든 모든 변경은 검토하고 되돌릴 수 있습니다.
+Wishbench는 Claude Code, Codex, Antigravity와 모든 LLM API(Anthropic, OpenAI 호환, Ollama)를 위한 셀프 호스팅 웹 작업 공간입니다. 노트, 논문, 초안은 내 컴퓨터에 있는 일반 Markdown 파일 그대로이고, 에이전트가 이를 읽고 수정하며, 에이전트가 만든 모든 변경은 검토하고 되돌릴 수 있습니다. 연구 노트와 논문 라이브러리, 코딩 에이전트의 공동 작업 공간, 글쓰기 초안 작업대로 쓸 수 있습니다. Node.js 프로세스 하나로 실행되며, 빌드 과정도 클라우드 계정도 필요 없습니다.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![CI](https://github.com/maihathm/wishbench/actions/workflows/ci.yml/badge.svg)](https://github.com/maihathm/wishbench/actions/workflows/ci.yml)

@@ -6,7 +6,7 @@
 
 **带上想法和一点配额，智能体为你搭出想要的工作区。**<br>
 **带上你的智能体，数据留在你手里，每处修改都由你审阅。**<br>
-一个自托管的知识工作区：你和任何 AI 智能体都在同一批普通文件上工作，智能体做的每一处修改都可以审阅和撤销。
+Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Antigravity 和任意 LLM API（Anthropic、OpenAI 兼容接口、Ollama）。你的笔记、论文和草稿都是你自己机器上的普通 Markdown 文件；智能体读取并修改它们，它们做的每一处修改你都可以审阅和撤销。你可以把它当作研究笔记本和论文库、编程智能体的共同工作区，或者写作草稿台。只需一个 Node.js 进程，无需构建，也无需云账号。
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![CI](https://github.com/maihathm/wishbench/actions/workflows/ci.yml/badge.svg)](https://github.com/maihathm/wishbench/actions/workflows/ci.yml)

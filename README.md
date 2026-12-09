@@ -6,7 +6,7 @@
 
 **Bring an idea and some quota. Your agents build the workspace you want.**<br>
 **Bring your agents. Keep your data. Review every change.**<br>
-A self-hosted knowledge workspace where you and any AI agent work on the same plain files, and every change an agent makes can be reviewed and undone.
+Wishbench is a self-hosted web workspace for Claude Code, Codex, Antigravity and any LLM API (Anthropic, OpenAI-compatible, Ollama). Your notes, papers and drafts are plain Markdown files on your own machine; agents read and edit them, and you review and undo every change they make. Use it as a research notebook and paper library, a shared home for your coding agents, or a desk for drafting. It runs as one Node.js process, with no build step and no cloud account.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![CI](https://github.com/maihathm/wishbench/actions/workflows/ci.yml/badge.svg)](https://github.com/maihathm/wishbench/actions/workflows/ci.yml)

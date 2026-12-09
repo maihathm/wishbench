@@ -6,7 +6,7 @@
 
 **Chỉ cần ý tưởng và quota, agent dựng workspace theo ý bạn.**<br>
 **Dùng agent của bạn, giữ dữ liệu của bạn, xem lại mọi thay đổi.**<br>
-Không gian tri thức tự host: bạn và mọi AI agent cùng làm việc trên các file thường, và mọi thay đổi do agent tạo ra đều xem lại và hoàn tác được.
+Wishbench là workspace web tự host cho Claude Code, Codex, Antigravity và mọi LLM API (Anthropic, tương thích OpenAI, Ollama). Ghi chú, paper và bản nháp của bạn là file Markdown thường nằm trên máy của bạn; agent đọc và sửa chúng, còn bạn xem lại và hoàn tác được mọi thay đổi agent tạo ra. Bạn có thể dùng nó làm sổ nghiên cứu và thư viện paper, chỗ làm việc chung cho các coding agent, hoặc nơi viết nháp. Chỉ cần một tiến trình Node.js, không cần build, không cần tài khoản cloud.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![CI](https://github.com/maihathm/wishbench/actions/workflows/ci.yml/badge.svg)](https://github.com/maihathm/wishbench/actions/workflows/ci.yml)
