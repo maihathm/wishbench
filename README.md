@@ -59,7 +59,7 @@ A self-hosted knowledge workspace where you and any AI agent work on the same pl
 |---|---|
 | **A student or researcher** | A paper library (one folder per paper, notes by page, notebook photos, PDFs), a dashboard for a remote experiment pipeline, and agents that read your notes before they answer. |
 | **A developer** | An agent task board with before/after diffs and per-file undo, a `mynas` CLI, a one-tool MCP server, sandboxed plugins, and a codebase with no build step. |
-| **A writer or blogger** | Drafts in `blog/_drafts/` and notes in plain Markdown, with agents that help you draft and edit but never publish anything. |
+| **A writer or blogger** | Drafts in `blog/_drafts/` and notes in plain Markdown, with agents that help you draft and edit but never publish anything. Optional: a daily AI digest (10 papers, repos and news, summarized in Vietnamese and English) that the Hub checks and publishes to your GitHub Pages site. |
 | **A homelabber / self-hoster** | Docker Compose, systemd units, Tailscale Serve/Funnel recipes, a GPU page for local and SSH hosts, and a quota ledger for your agent subscriptions. |
 | **A small team** | Password login with owner and member roles, one shared workspace, token share links with passwords and expiry for people outside. |
 

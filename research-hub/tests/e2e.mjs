@@ -105,6 +105,7 @@ fs.writeFileSync(path.join(FAKE, 'claude'), `#!/usr/bin/env bash
 echo "$@" >> "${path.join(TMP, 'fake-args')}"
 echo "CFG=$CLAUDE_CONFIG_DIR" >> "${path.join(TMP, 'fake-env')}"
 IN=$(cat); printf '%s\n' "$IN" >> "${path.join(TMP, 'fakebin', 'stdin-log')}"
+if grep -q "Viết bản tin AI ngày" <<< "$IN"; then node "${path.join(TMP, 'fakebin', 'fake-news.mjs')}" <<< "$IN"; fi
 if grep -q "SỬA_FILE" <<< "$IN"; then echo "dòng agent thêm" >> notes/y-tuong.md; echo "agent tạo" > notes/agent-moi.md; fi
 if grep -q "HAI_CHO" <<< "$IN"; then sed -i -e 's/^dòng 2$/DÒNG 2 AGENT/' -e 's/^dòng 28$/DÒNG 28 AGENT/' notes/hai-cho.md; fi
 M=claude-fake-default; A=("$@"); for ((i=0;i<\${#A[@]};i++)); do [ "\${A[$i]}" = "--model" ] && M="\${A[$((i+1))]}"; done
@@ -136,6 +137,17 @@ echo '{"type":"thread.started","thread_id":"codex-thread-1"}'
 echo '{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Codex giả trả lời."}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5}}'
 `, { mode: 0o755 });
+// Agent giả viết bản tin: đọc danh sách ứng viên trong lời nhắn, viết news/<ngày>.md đúng khuôn.
+fs.writeFileSync(path.join(FAKE, 'fake-news.mjs'), `import fs from 'node:fs';
+const p = fs.readFileSync(0, 'utf8');
+const day = p.match(/news\\/(\\d{4}-\\d\\d-\\d\\d)\\.md/)[1];
+const data = p.slice(p.indexOf('DỮ LIỆU ỨNG VIÊN'));
+const secs = data.split(/^### /m).slice(1).map((b) => { const [h, ...rest] = b.split('\\n'); const m = h.match(/^(.*) \\(chọn (\\d+)\\)$/); return { h: m[1], n: +m[2], items: rest.filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)) }; });
+const body = secs.map((s) => '## ' + s.h + '\\n\\n' + (s.n ? s.items.slice(0, s.n).map((x) => '### ' + x.title + '\\n[' + x.source + '](' + x.url + ')\\n\\n**Tóm tắt:** Tóm tắt thử.\\n**Nhận xét:** Nhận xét thử.\\n**Summary:** Test summary.\\n**Take:** Test take.\\n').join('\\n') : '_Hôm nay không có mục mới. · Nothing new today._\\n')).join('\\n');
+fs.mkdirSync('news', { recursive: true });
+fs.writeFileSync('news/' + day + '.md', '---\\ntitle: "x"\\ndate: ' + day + '\\ndescription: "Ý chính thử · Test gist"\\n---\\n\\n' + body);
+`);
+
 // Antigravity giả: chỉ cần --version và `agy models` cho ô chọn model.
 fs.writeFileSync(path.join(FAKE, 'agy'), `#!/usr/bin/env bash
 [ "$1" = "--version" ] && { echo "agy 1.0.0"; exit 0; }
@@ -1174,6 +1186,7 @@ try {
     await shot('18b-memory-lich-su');
     await row.locator('[data-mhundo]').click();
     await page.locator('#mlist .mem', { hasText: 'Tập trung RNN' }).waitFor();
+    for (let i = 0; i < 30 && !(await api('/api/memory/history?slug=huong-nghien-cuu')).some((e) => e.action === 'undo'); i++) await new Promise((r) => setTimeout(r, 100));
     assert(fs.readFileSync(f, 'utf8') === v1, 'hoàn tác không trả lại bản cũ');
     assert(/huong-nghien-cuu\.md/.test(fs.readFileSync(path.join(ROOT, 'memory/MEMORY.md'), 'utf8')), 'hoàn tác làm mất khỏi mục lục');
     // Sửa lần nữa, rồi có người sửa file ngoài Hub: hoàn tác lần sửa đó phải bị từ chối.
@@ -1772,6 +1785,55 @@ try {
     // Dọn để các bước sau không thấy cảnh báo 83%.
     fs.renameSync(path.join(CH, 'wishbench-rate-limits.json'), path.join(TMP, 'rate-limits.bak'));
     await keep('/api/usage?fresh=1');
+  });
+
+  await step('Bản tin AI: ai-pulse → agy lỗi thì chuyển Claude → kiểm tra → tự đăng và push site/, không lặp tin cũ', async () => {
+    // Tiện ích ai-pulse giả: lệnh fetch ghi danh sách tin vào dữ liệu riêng của nó.
+    const now = new Date().toISOString();
+    const items = [
+      ...[1, 2].map((i) => ({ category: 'papers', title: `Paper thử ${i}`, url: `https://arxiv.org/abs/2601.0000${i}`, arxivId: `2601.0000${i}`, sourceName: 'HF Papers', summary: 'mô tả', published: now, score: 90 - i, state: 'new' })),
+      { category: 'repos', title: 'Repo thử', url: 'https://github.com/x/repo-thu', sourceName: 'GitHub Trending', published: now, score: 50, state: 'new' },
+      { category: 'repos', title: 'Repo đã đăng', url: 'https://github.com/x/da-dang', sourceName: 'GitHub Trending', published: now, score: 99, state: 'new' },
+    ];
+    const pdir = path.join(ROOT, 'plugins/_proposed/ai-pulse');
+    fs.mkdirSync(pdir, { recursive: true });
+    fs.writeFileSync(path.join(pdir, 'plugin.json'), JSON.stringify({ id: 'ai-pulse', name: 'ai-pulse giả', version: '0.0.1', permissions: [], server: 'server.mjs' }));
+    fs.writeFileSync(path.join(pdir, 'server.mjs'), `export default { commands: { fetch: { description: 'fetch', run: async (args, ctx) => { await ctx.writeJson('@data/items.json', ${JSON.stringify(items)}); return 'ok'; } } } };\n`);
+    assert((await keep('/api/plugins/ai-pulse/approve', { method: 'POST', body: JSON.stringify({ proposed: true }) })).status === 200, 'duyệt ai-pulse giả lỗi');
+    // Tin đã đăng hôm trước: không được lặp lại.
+    fs.mkdirSync(path.join(ROOT, 'news'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'news/2020-01-01.md'), '---\ntitle: cũ\ndate: 2020-01-01\n---\n\n[GitHub](https://github.com/x/da-dang)\n');
+    // site/ có remote (repo bare) để push; README đang sửa dở không được commit theo.
+    const bare = path.join(TMP, 'site.git');
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    const sg = (...a) => execFileSync('git', a, { cwd: path.join(ROOT, 'site'), encoding: 'utf8' });
+    sg('remote', 'add', 'origin', bare); sg('push', '-q', 'origin', 'main');
+    fs.writeFileSync(path.join(ROOT, 'site/README.md'), 'đang sửa dở\n');
+    const bad = await keep('/api/routines', { method: 'POST', body: JSON.stringify({ name: 'x', kind: 'tin', time: '03:00' }) });
+    assert(bad.status === 400, 'nhận loại việc lạ');
+    const r = (await keep('/api/routines', { method: 'POST', body: JSON.stringify({ name: 'Bản tin AI', kind: 'news', time: '03:00', autoPublish: true }) })).json;
+    assert(r.kind === 'news' && r.autoPublish === true, `tạo lịch bản tin lỗi: ${JSON.stringify(r)}`);
+    await keep(`/api/routines/${r.id}/run`, { method: 'POST' });
+    let x;
+    for (let i = 0; i < 100; i++) { x = (await keep('/api/routines')).json.routines.find((y) => y.id === r.id); if (x.last && x.last.state !== 'running') break; await new Promise((ok) => setTimeout(ok, 200)); }
+    assert(x.last.state === 'ok' && /Đã đăng bản tin .*: 3 mục/.test(x.last.text), `bản tin không đăng: ${JSON.stringify(x.last)}`);
+    const alog = fs.readFileSync(path.join(ROOT, 'activity.log'), 'utf8');
+    assert(/\| Antigravity \| Bắt đầu: Bản tin AI/.test(alog) && /\| Claude Code \| Bắt đầu: Bản tin AI/.test(alog), 'không thử Antigravity trước rồi chuyển Claude Code');
+    const day = fs.readdirSync(path.join(ROOT, 'news')).find((n) => n !== '2020-01-01.md').slice(0, 10);
+    const md = fs.readFileSync(path.join(ROOT, 'news', `${day}.md`), 'utf8');
+    assert(/^public: true$/m.test(md) && !md.includes('da-dang') && md.includes('repo-thu'), `bản tin sai: ${md.slice(0, 300)}`);
+    const pushed = execFileSync('git', ['--git-dir', bare, 'show', '--name-only', '--format=', 'main'], { encoding: 'utf8' }).trim().split('\n').sort();
+    assert(pushed.join() === `_news/${day}.md,_pages/news.md`, `push sai file: ${pushed}`);
+    assert(sg('status', '--porcelain').includes('README.md'), 'README đang sửa bị commit theo');
+    const page2 = execFileSync('git', ['--git-dir', bare, 'show', `main:_news/${day}.md`], { encoding: 'utf8' });
+    assert(page2.includes(`permalink: /news/${day}/`) && !/public:/.test(page2), 'trang tin trên site sai');
+    // Chạy lại trong ngày: không viết lại bản đã đăng.
+    await keep(`/api/routines/${r.id}/run`, { method: 'POST' });
+    x = (await keep('/api/routines')).json.routines.find((y) => y.id === r.id);
+    assert(/đã đăng, không viết lại/.test(x.last.text), `chạy lại viết đè: ${JSON.stringify(x.last)}`);
+    await page.goto(`${HUB}/#/tasks/routines`);
+    await page.locator('.rtns > *', { hasText: 'Tự đăng lên trang web khi qua kiểm tra.' }).waitFor();
+    fs.writeFileSync(path.join(ROOT, 'site/README.md'), 'site test\n');
   });
 
   await step('Nút sáng/tối cạnh tên app; đính kèm file trong chat (tên tiếng Việt, tải lại được)', async () => {

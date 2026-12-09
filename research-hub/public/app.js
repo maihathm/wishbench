@@ -849,10 +849,11 @@ function navIcons() {
 }
 
 async function renderOverview() {
+  const live = alive();
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
   const draw = async () => {
     let o, att, use;
-    try { [o, att, use] = await Promise.all([api('/api/overview'), api('/api/attention').catch(() => ({ items: [] })), api('/api/usage').catch(() => null)]); for (const it of att.items || []) { it.title = trServer(it.title); it.sub = trServer(it.sub); } } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    try { [o, att, use] = await Promise.all([api('/api/overview'), api('/api/attention').catch(() => ({ items: [] })), api('/api/usage').catch(() => null)]); if (!live()) return; for (const it of att.items || []) { it.title = trServer(it.title); it.sub = trServer(it.sub); } } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
     const keepAsk = $('#askText')?.value || '';
     const keepAgent = $('#askAgent')?.value;
     const keepModel = $('#askModel')?.value && $('#askModel').value !== '__other' ? $('#askModel').value : '';
@@ -1284,16 +1285,19 @@ async function renderGpu() {
 // ---------------- Lịch tự động ----------------
 // Việc chạy theo giờ: agent làm theo lời nhắn, lệnh tiện ích (vd. ai-pulse fetch day), hay xử lý inbox. Lỗi hiện ở Cần xử lý.
 const DOW = () => [__("CN"), __("T2"), __("T3"), __("T4"), __("T5"), __("T6"), __("T7")];
-const RT_KIND = () => ({ agent: __("Giao việc cho agent"), plugin: __("Lệnh tiện ích"), inbox: __("Xử lý inbox") });
+const RT_KIND = () => ({ agent: __("Giao việc cho agent"), plugin: __("Lệnh tiện ích"), inbox: __("Xử lý inbox"), news: __("Bản tin AI (10 tin, song ngữ)") });
 const RT_ST = () => ({ ok: [__("xong"), 'ok'], failed: [__("lỗi"), 'bad'], running: [__("đang chạy"), 'warn'], skipped: [__("bỏ qua"), ''] });
 async function renderRoutines() {
+  const live = alive();
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
   let d;
   try { [d] = await Promise.all([api('/api/routines'), Object.keys(status.agents || {}).length ? null : refreshStatus()]); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!live()) return;
   const own = auth?.user?.role === 'owner' || auth?.mode === 'none';
   const agents = availableAgents();
   const days = (r) => (!r.days?.length ? __("mỗi ngày") : r.days.length === 5 && [1, 2, 3, 4, 5].every((x) => r.days.includes(x)) ? __("thứ 2–6") : r.days.map((x) => DOW()[x]).join(', '));
-  const what = (r) => r.kind === 'plugin' ? `<code>${esc(r.plugin)} ${esc(r.command)} ${esc((r.args || []).join(' '))}</code>` : r.kind === 'inbox' ? __("Xử lý file trong inbox/ (trống thì bỏ qua)") : esc(r.prompt.length > 140 ? r.prompt.slice(0, 140) + '…' : r.prompt);
+  const pulse = d.plugins.some((p) => p.id === 'ai-pulse');
+  const what = (r) => r.kind === 'news' ? `${__("Lấy tin từ ai-pulse, agent tóm tắt và nhận xét 10 tin (Paper · Mã nguồn mở · Tin AI, tiếng Việt và tiếng Anh) vào news/YYYY-MM-DD.md; không lặp tin đã đăng.")} ${r.autoPublish ? `<b>${__("Tự đăng lên trang web khi qua kiểm tra.")}</b>` : __("Chưa tự đăng.")}` : r.kind === 'plugin' ? `<code>${esc(r.plugin)} ${esc(r.command)} ${esc((r.args || []).join(' '))}</code>` : r.kind === 'inbox' ? __("Xử lý file trong inbox/ (trống thì bỏ qua)") : esc(r.prompt.length > 140 ? r.prompt.slice(0, 140) + '…' : r.prompt);
   const last = (r) => {
     if (!r.last) return `<span class="small faint">${__("chưa chạy lần nào")}</span>`;
     const [t, cls] = RT_ST()[r.last.state] || [r.last.state, ''];
@@ -1315,18 +1319,20 @@ async function renderRoutines() {
         <label class="afield"><span>${__("Tên")}</span><input name="name" required maxlength="80" value="${esc(r.name || '')}" placeholder="${esc(__("vd. Điểm tin AI buổi sáng"))}"></label>
         <label class="afield"><span>${__("Loại việc")}</span><select name="kind">${Object.entries(RT_KIND()).map(([k, t]) => `<option value="${k}" ${r.kind === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="afield"><span>${__("Giờ chạy")}</span><input name="time" type="time" required value="${esc(r.time || '07:00')}"></label>
-        <label class="afield" data-for="agent inbox"><span>Agent</span><select name="agent"><option value="">${__("Tự chọn")}</option>${agents.map(([k, a]) => `<option value="${esc(k)}" ${r.agent === k ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
+        <label class="afield" data-for="agent inbox news"><span>Agent</span><select name="agent"><option value="">${__("Tự chọn")}</option>${agents.map(([k, a]) => `<option value="${esc(k)}" ${r.agent === k ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
         <label class="afield" data-for="plugin"><span>${__("Tiện ích")}</span><select name="plugin">${d.plugins.map((p) => `<option value="${esc(p.id)}" ${r.plugin === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('') || `<option value="">${__("chưa bật tiện ích nào")}</option>`}</select></label>
         <label class="afield" data-for="plugin"><span>${__("Lệnh và tham số")}</span><input name="cmd" value="${esc([r.command, ...(r.args || [])].filter(Boolean).join(' '))}" placeholder="fetch day" autocomplete="off" spellcheck="false"></label>
       </div>
       <div class="row small rdays" role="group" aria-label="${esc(__("Ngày trong tuần"))}">${DOW().map((t, i) => `<label class="row" style="gap:3px"><input type="checkbox" name="d${i}" ${!r.days?.length || r.days.includes(i) ? 'checked' : ''}>${t}</label>`).join('')}</div>
+      <div class="small muted" data-for="news">${__("Agent: lấy agent đã chọn, không có thì ưu tiên Antigravity, rồi Claude Code, Codex. Agent lỗi hoặc viết sai khuôn thì Hub tự chuyển sang agent kế tiếp.")}</div>
+      <label class="row small" data-for="news" style="gap:6px"><input type="checkbox" name="autoPublish" ${r.autoPublish ? 'checked' : ''}> ${__("Tự đăng lên trang web (site/ → GitHub Pages) khi bản tin qua kiểm tra: đúng khuôn, chỉ link từ nguồn, không HTML, không trùng tin cũ")}</label>
       <label class="afield" data-for="agent"><span>${__("Lời nhắn cho agent")}</span><textarea name="prompt" rows="3" maxlength="4000">${esc(r.prompt || '')}</textarea></label>
       <div class="row"><span class="err grow"></span><button type="button" class="ghost" data-rcancel>${__("Hủy")}</button><button class="primary">${r.id ? __("Lưu") : __("Thêm lịch")}</button></div>
     </form>`;
   view.innerHTML = `<div class="pagehead"><a class="small" href="#/tasks">← ${__("Việc agent")}</a>
       <div class="row"><h1 class="grow">${__("Lịch tự động")}</h1>${own ? `<button class="primary" id="rnew">${icon('plus')} ${__("Thêm lịch")}</button>` : ''}</div>
       <p class="muted small">${__("Hub tự chạy việc theo giờ của máy ({0}). Việc agent mở thành một cuộc chat như bình thường; chạy lỗi sẽ hiện ở Cần xử lý trên Tổng quan. Hub tắt đúng lúc tới giờ thì bật lại trong 6 giờ vẫn chạy bù một lần.", [esc(d.tz)])}</p>
-      ${own && !d.routines.length ? `<div class="row small" style="gap:6px;flex-wrap:wrap"><span class="muted">${__("Gợi ý:")}</span>${d.plugins.some((p) => p.id === 'ai-pulse') ? `<button class="small" data-preset="pulse">${__("Điểm tin AI 7:00 mỗi sáng")}</button>` : ''}<button class="small" data-preset="inbox">${__("Xử lý inbox 22:00 mỗi tối")}</button></div>` : ''}
+      ${own && (!d.routines.length || (pulse && !d.routines.some((r) => r.kind === 'news'))) ? `<div class="row small" style="gap:6px;flex-wrap:wrap"><span class="muted">${__("Gợi ý:")}</span>${pulse && !d.routines.some((r) => r.kind === 'news') ? `<button class="small" data-preset="news">${__("Bản tin AI lên web 7:30")}</button>` : ''}${!d.routines.length ? `${pulse ? `<button class="small" data-preset="pulse">${__("Điểm tin AI 7:00 mỗi sáng")}</button>` : ''}<button class="small" data-preset="inbox">${__("Xử lý inbox 22:00 mỗi tối")}</button>` : ''}</div>` : ''}
     </div>
     <div id="rbox"></div>
     <div class="rtns">${d.routines.map(card).join('') || `<div class="empty">${__("Chưa có lịch nào.")}</div>`}</div>`;
@@ -1339,7 +1345,7 @@ async function renderRoutines() {
     f.onsubmit = async (e) => {
       e.preventDefault();
       const [command, ...args] = f.cmd.value.trim().split(/\s+/).filter(Boolean);
-      const body = { name: f.name.value, kind: f.kind.value, time: f.time.value, agent: f.agent.value, prompt: f.prompt.value, plugin: f.plugin.value, command: command || '', args, days: DOW().map((_, i) => i).filter((i) => f[`d${i}`].checked) };
+      const body = { autoPublish: f.autoPublish.checked, name: f.name.value, kind: f.kind.value, time: f.time.value, agent: f.agent.value, prompt: f.prompt.value, plugin: f.plugin.value, command: command || '', args, days: DOW().map((_, i) => i).filter((i) => f[`d${i}`].checked) };
       if (!body.days.length) { f.querySelector('.err').textContent = __("Chọn ít nhất một ngày"); return; }
       try { await api(r.id ? `/api/routines/${r.id}` : '/api/routines', { method: r.id ? 'PUT' : 'POST', json: body }); toast(__("Đã lưu lịch")); renderRoutines(); }
       catch (err) { f.querySelector('.err').textContent = err.message; }
@@ -1350,6 +1356,7 @@ async function renderRoutines() {
   $('#rnew') && ($('#rnew').onclick = () => open());
   view.onclick = async (e) => {
     const p = e.target.closest('[data-preset]');
+    if (p?.dataset.preset === 'news') return open({ name: __("Bản tin AI"), kind: 'news', time: '07:30', autoPublish: true });
     if (p) return open(p.dataset.preset === 'pulse' ? { name: __("Điểm tin AI buổi sáng"), kind: 'plugin', plugin: 'ai-pulse', command: 'fetch', args: ['day'], time: '07:00' } : { name: __("Xử lý inbox buổi tối"), kind: 'inbox', time: '22:00' });
     const el = e.target.closest('[data-rid]'); if (!el) return;
     const r = d.routines.find((x) => x.id === el.dataset.rid);
@@ -1449,7 +1456,9 @@ async function renderTaskDetail(id) {
 
 // ---------------- Thư viện ----------------
 async function renderLibrary() {
+  const live = alive();
   if (!Object.keys(status.agents || {}).length) await refreshStatus();
+  if (!live()) return;
   const libAgents = availableAgents();
   let st = { f: 'all', sort: 'added', q: '' };
   try { st = { ...st, ...JSON.parse(localStorage.getItem('lib') || '{}') }; } catch {}
@@ -1608,9 +1617,11 @@ async function renderLibrary() {
 
 // ---------------- Trang một paper ----------------
 async function renderPaper(slug) {
+  const live = alive();
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
   let p;
   try { p = await api(`/api/papers/${encodeURIComponent(slug)}`); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)} ${__("· <a href=\"#/library\">Về thư viện</a>")}</div>`; return; }
+  if (!live()) return;
   const base = `/files/papers/${encodeURIComponent(slug)}/`;
 
   view.innerHTML = `
@@ -2331,8 +2342,10 @@ function chatGroup(c) {
   return diff < 1 ? 'today' : diff < 2 ? 'yesterday' : diff < 7 ? 'week' : diff < 30 ? 'month' : 'older';
 }
 async function renderChat(id) {
+  const live = alive();
   // Danh sách agent có thể vừa đổi (thêm kết nối API, tài khoản phụ): lấy lại trước khi dựng ô chọn agent.
   await refreshStatus();
+  if (!live()) return;
   let st = { kind: 'all', q: '' };
   try { st = { ...st, ...JSON.parse(localStorage.getItem('chatlist') || '{}'), q: '' }; } catch {}
   st.fold = {};
@@ -2778,6 +2791,7 @@ async function renderShares() {
 
 // ---------------- Xuất bản lên web công khai ----------------
 async function renderPublish() {
+  const live = alive();
   view.innerHTML = outTabs('publish') + `
     <div class="card" style="margin-bottom:12px">
       <b>${__("Xuất bản lên web công khai")}</b>
@@ -2815,6 +2829,7 @@ ${__("git remote add origin https://github.com/&lt;tên-github&gt;/&lt;tên-gith
     try { await api('/api/publish/push', { method: 'POST' }); $('#pres').textContent = __("Đã đẩy lên GitHub. GitHub Actions sẽ build trong vài phút."); load(); } catch (e) { $('#pres').textContent = ''; perr(e.message); }
   };
   await load();
+  if (!live()) return;
 }
 
 // ---------------- Nghiên cứu (kết quả pipeline đẩy sang research/<id>/) ----------------
@@ -3061,9 +3076,11 @@ const costLine = (c) => COST.filter(([k]) => c?.[k]).map(([k, t]) => `${fmtNum(c
 const fsize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 async function renderResearch(id) {
+  const live = alive();
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
   let sources;
   try { sources = await api('/api/research'); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!live()) return;
   if (!sources.length) {
     view.innerHTML = `<div class="card"><h2 style="margin-top:0">${__("Chưa có pipeline nào gửi kết quả")}</h2>
       <p class="muted">${__("Server chạy pipeline đẩy <code>status.json</code>, <code>docs/*.md</code> và <code>papers.json</code> vào <code>research/&lt;tên&gt;/</code> trên PC lab. Cách cài nằm trong <code>apps/research-hub/RESEARCH-SYNC.md</code>.")}</p></div>`;
@@ -3356,11 +3373,13 @@ const viewUrl = (p) => `/fsview/${String(p).split('/').map(encodeURIComponent).j
 
 let fxSelect = null; // mục cần chọn sau khi tải lại thư mục (đổi tên, tải lên)
 async function renderFiles(rel) {
+  const live = alive();
   let ui = { view: 'grid', q: '' };
   try { ui = { ...ui, ...JSON.parse(localStorage.getItem('fx') || '{}') }; } catch {}
   const saveUi = () => { try { localStorage.setItem('fx', JSON.stringify({ view: ui.view })); } catch {} };
   let d;
   try { d = await api(`/api/fs?path=${encodeURIComponent(rel || '')}`); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!live()) return;
   for (const e of d.entries || []) if (e.label) e.label = trServer(e.label);
   if (d.roots) d.roots = d.roots.map(([k, l]) => [k, trServer(l)]);
   const dir = d.type === 'dir' ? d.path : d.dir;
@@ -3703,9 +3722,11 @@ async function renderFiles(rel) {
 
 // ---------------- Memory chung cho mọi agent ----------------
 async function renderMemory() {
+  const live = alive();
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
   let m;
   try { m = await api('/api/memory'); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!live()) return;
   const T = m.types;
   const form = (x = {}, id = 'mf') => `<form class="card mform" id="${id}">
       <div class="row"><input name="name" class="grow" placeholder="${esc(__("Tên ngắn, ví dụ: Hướng nghiên cứu chính"))}" value="${esc(x.name || '')}" required>
@@ -3855,8 +3876,10 @@ function mountCode(box, files, current) {
   if (files.length) show(0);
 }
 async function renderPlugins() {
+  const live = alive();
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
   if (!Object.keys(status.agents || {}).length) await refreshStatus();
+  if (!live()) return;
   let d;
   try { d = await api('/api/plugins'); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const agents = availableAgents();
@@ -4003,7 +4026,9 @@ async function renderPlugins() {
   };
 }
 async function renderPluginPage(id) {
+  const live = alive();
   if (!pluginCache || !pluginCache.installed.some((x) => x.id === id && x.status === 'ok')) await loadPluginNav();
+  if (!live()) return;
   const p = pluginCache?.installed.find((x) => x.id === id);
   if (!p || p.status !== 'ok' || !p.ui) { view.innerHTML = `<div class="empty">${__("Plugin \"{0}\" chưa bật. <a href=\"#/plugins\">Xem Tiện ích</a>", [esc(id)])}</div>`; return; }
   view.innerHTML = `<div class="row" style="margin-bottom:10px">${__("<b class=\"grow\">{0}</b><a href=\"#/plugins\" class=\"small muted\">Quản lý tiện ích</a>", [esc(p.name)])}</div>
@@ -4140,7 +4165,11 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#pal') ? $('#pal').remove() : openPalette(); }
 });
 
+// Mỗi lần đổi trang tăng số này; việc vẽ chậm (chờ API) kiểm tra còn đúng trang không trước khi ghi đè nội dung.
+let routeSeq = 0;
+const alive = () => { const s = routeSeq; return () => s === routeSeq; };
 async function route() {
+  routeSeq++;
   cleanup.forEach((f) => f()); cleanup = [];
   const parts = (location.hash.replace(/^#\/?/, '').split('?')[0] || '').split('/');
   const nav = parts[0] === 'plugins' && parts[1] ? `plugin-${decodeURIComponent(parts[1])}` : ['chat', 'tasks', 'gpu', 'library', 'research', 'files', 'memory', 'plugins', 'connections', 'settings'].includes(parts[0]) ? parts[0] : ['shares', 'publish', 'activity'].includes(parts[0]) ? 'shares' : parts[0] === 'p' ? 'library' : 'home';
@@ -4569,10 +4598,12 @@ function mountCredImport() {
 
 const copyRow = (cmd) => `<div class="cmdrow"><code class="grow">${esc(cmd)}</code><button type="button" class="ghost small" data-copy="${esc(cmd)}" title="${esc(__("Chép lệnh"))}" aria-label="${esc(__("Chép lệnh"))}">${icon('copy')}</button></div>`;
 async function renderConnections() {
+  const live = alive();
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
   let d, use = null;
   try { [d, use] = await Promise.all([api('/api/connections'), api('/api/usage').catch(() => null)]); }
   catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!live()) return;
   const own = d.canEdit;
   const signed = (c) => !c.installed ? '' : c.signedIn === true ? __("<span class=\"pill ok\">Đã đăng nhập</span>") : c.signedIn === false ? __("<span class=\"pill warn\">Chưa đăng nhập</span>") : __("<span class=\"pill\">Đăng nhập: không rõ</span>");
   const quota = (id) => { const a = use?.agents?.find((x) => x.id === id); const h = a && usageHint(a); return h ? `<p class="small ${h.warn ? 'errtext' : 'muted'}" style="margin:6px 0 0">Quota: ${esc(h.text)}</p>` : ''; };

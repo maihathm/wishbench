@@ -29,6 +29,7 @@ import { userStore, sessionStore, failLimiter, newSetupCode, sameCode, parseCook
 import { secretStore, publicProvider, providerAvailable, KINDS as PROVIDER_KINDS, PROVIDER_RE } from './core/secrets.mjs';
 import { spendLedger, costOf } from './core/spend.mjs';
 import { routineStore, due as routineDue, nextSlot } from './core/routines.mjs';
+import { localDay, readPulseItems, seenKeys, pickCandidates, quotas, newsPrompt, emptyNews, checkNews, markPublic, splitFront } from './core/news.mjs';
 import { saveToken } from './core/claude-accounts.mjs';
 import { detectCredential, suggestName, saveCredential, removeAccount as removeAgentAccount, listAll as listAgentAccounts, takenNames, ACCOUNT_RE, TYPES as ACCOUNT_TYPES } from './core/agent-accounts.mjs';
 import { checkModel, checkEffort, agentKind, modelArgs, modelSuggestions } from './core/models.mjs';
@@ -570,8 +571,8 @@ async function finishJob(chat, job, { stopped = false, error = null, failed = fa
   const runErrors = (await readEvents(chat.id)).filter((e) => e.t === 'error' && e.ts >= job.started).map((e) => e.text || '');
   if (error) runErrors.push(error);
   const pause = stopped ? 'stopped' : failed || runErrors.length ? (runErrors.some((t) => LIMIT_RE.test(t)) ? 'quota' : 'error') : null;
-  running.delete(chat.id);
-  await saveChat(fresh);
+  // Lưu chat (review, session…) trước khi báo hết chạy, để ai thấy running=false cũng đọc được trạng thái mới.
+  try { await saveChat(fresh); } finally { running.delete(chat.id); }
   if (stopped) await pushEvent(chat.id, { t: 'error', text: 'Đã dừng agent' });
   else if (error) await pushEvent(chat.id, { t: 'error', text: error });
   if (pause) {
@@ -1523,7 +1524,7 @@ app.post('/api/research/:id/messages', wrap(async (req, res) => {
 // Vùng ghi được: notes/, blog/ (trừ _site), cv/, inbox/, shares/, views/, skills/ và file bên trong papers/<slug>/.
 // research/, memory/ và gốc của từng thư mục chỉ đọc. Bản cũ được chép vào .trash/edits/ trước khi ghi đè.
 const EDIT_ROOTS = ['notes', 'blog/_drafts', 'cv'];
-const WRITE_ROOTS = ['notes', 'blog', 'cv', 'inbox', 'shares', 'views', 'skills'];
+const WRITE_ROOTS = ['notes', 'blog', 'news', 'cv', 'inbox', 'shares', 'views', 'skills'];
 const EDIT_EXT = new Set(['.md', '.markdown', '.txt', '.yaml', '.yml', '.json', '.bib', '.csv', '.tex', '.html', '.htm']);
 const TRASH_EDITS = path.join(ROOT, '.trash', 'edits');
 const TRASH_FILES = path.join(ROOT, '.trash', 'files');
@@ -1583,7 +1584,7 @@ app.get('/api/files', wrap(async (req, res) => {
 }));
 // ---------- Trình duyệt tệp (chỉ đọc) ----------
 // Các thư mục được duyệt; private/, .share/, chats/, apps/, site/ và file ẩn không bao giờ hiện.
-const BROWSE_ROOTS = [['notes', 'Ghi chú'], ['papers', 'Paper'], ['blog', 'Blog'], ['cv', 'CV'], ['shares', 'Chia sẻ'], ['views', 'Trang tổng hợp'], ['research', 'Nghiên cứu'], ['inbox', 'Hộp thư'], ['memory', 'Memory'], ['plugins', 'Tiện ích'], ['skills', 'Skill']];
+const BROWSE_ROOTS = [['notes', 'Ghi chú'], ['papers', 'Paper'], ['blog', 'Blog'], ['news', 'Bản tin'], ['cv', 'CV'], ['shares', 'Chia sẻ'], ['views', 'Trang tổng hợp'], ['research', 'Nghiên cứu'], ['inbox', 'Hộp thư'], ['memory', 'Memory'], ['plugins', 'Tiện ích'], ['skills', 'Skill']];
 async function browsable(rel) {
   rel = String(rel || '').replace(/^\/+|\/+$/g, '');
   if (!rel) return { abs: ROOT, rel: '' };
@@ -2180,15 +2181,97 @@ app.post('/api/inbox/process', wrap(async (req, res) => {
 // ---------- lịch chạy tự động (routine) ----------
 const routines = routineStore();
 // Việc agent của routine chạy xong chưa, lỗi không: đọc từ chính cuộc chat (lỗi sau tin nhắn cuối = thất bại).
+const settling = new Set();
 async function settleRoutine(r) {
   const l = r.last;
   if (l?.state !== 'running' || !l.chat) return r;
-  if (running.has(l.chat)) return r;
-  const evs = await readEvents(l.chat).catch(() => null);
-  if (!evs) return (await routines.record(r.id, { ...l, state: 'failed', error: 'Không còn cuộc chat của lần chạy này', replace: true })) || r;
-  const err = evs.slice(evs.findLastIndex((e) => e.t === 'user') + 1).findLast((e) => e.t === 'error');
-  const text = evs.findLast((e) => e.t === 'text')?.text || '';
-  return (await routines.record(r.id, { ...l, state: err ? 'failed' : 'ok', error: err ? String(err.text) : '', text: String(text).slice(0, 300), replace: true })) || r;
+  if (running.has(l.chat) || settling.has(r.id)) return r;
+  settling.add(r.id);
+  try {
+    const evs = await readEvents(l.chat).catch(() => null);
+    if (!evs) return (await routines.record(r.id, { ...l, state: 'failed', error: 'Không còn cuộc chat của lần chạy này', replace: true })) || r;
+    const err = evs.slice(evs.findLastIndex((e) => e.t === 'user') + 1).findLast((e) => e.t === 'error');
+    if (r.kind === 'news' && l.news) return await settleNews(r, l, err ? String(err.text) : '');
+    const text = evs.findLast((e) => e.t === 'text')?.text || '';
+    return (await routines.record(r.id, { ...l, state: err ? 'failed' : 'ok', error: err ? String(err.text) : '', text: String(text).slice(0, 300), replace: true })) || r;
+  } finally { settling.delete(r.id); }
+}
+
+// ---- Bản tin AI hằng ngày (routine kind 'news') ----
+const newsPath = (day) => path.join(ROOT, 'news', `${day}.md`);
+// Bản cũ chưa đăng của cùng ngày: cất vào .trash/news/ (không xóa) trước khi viết lại.
+async function stashNews(day) {
+  const p = newsPath(day);
+  if (!fs.existsSync(p)) return;
+  const dir = path.join(ROOT, '.trash', 'news');
+  await fsp.mkdir(dir, { recursive: true });
+  await fsp.rename(p, path.join(dir, `${day}-${Date.now()}.md`));
+}
+// Thứ tự agent: agent chọn trong lịch (nếu có), rồi Antigravity, Claude Code, Codex; chỉ agent đang sẵn sàng.
+function newsAgents(pref) {
+  refreshAccounts();
+  return [...new Set([pref, 'agy', 'claude', 'codex'].filter(Boolean))].filter((a) => Object.hasOwn(AGENTS, a) && AGENTS[a].available);
+}
+async function startNewsAgent(r, rec, news, why = '') {
+  const [agent, ...rest] = news.agents;
+  if (!agent) return rec({ state: 'failed', error: `${why || 'Không có agent nào sẵn sàng'}`.slice(0, 400), news: { ...news, agents: [] }, replace: true });
+  await stashNews(news.day);
+  const cands = news.cands;
+  let chat;
+  try { chat = await startTask(`${r.name} ${news.day}`, newsPrompt({ day: news.day, cands }), '', agent, r.by); } catch (e) {
+    return startNewsAgent(r, rec, { ...news, agents: rest }, `${AGENTS[agent]?.label || agent} không chạy được: ${e.message}`);
+  }
+  const label = AGENTS[agent]?.label || agent;
+  return rec({ state: 'running', chat: chat.id, text: why ? `${why} → chuyển sang ${label}` : `${label} đang viết ${news.want} mục`, news: { ...news, agents: rest, agent }, replace: true });
+}
+async function publishNews(r, rec, day, count) {
+  const p = newsPath(day);
+  if (!r.autoPublish) return rec({ state: 'ok', text: `Bản tin ${count} mục đã sẵn sàng ở news/${day}.md (chưa đăng: bật "Tự đăng" trong lịch)`, replace: true });
+  if (!fs.existsSync(path.join(ROOT, 'site', '.git'))) return rec({ state: 'failed', error: `Bản tin ở news/${day}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng`, replace: true });
+  await writeAtomic(p, markPublic(await fsp.readFile(p, 'utf8')));
+  const out = await applyPublish(ROOT, { only: ['_news/', '_pages/news.md'] });
+  try { if (out.commit || out.git?.ahead) pushSite(ROOT); } catch (e) { return rec({ state: 'failed', error: `Đã đưa bản tin vào site/ (${out.commit || 'không đổi'}) nhưng push lỗi: ${e.message}`, replace: true }); }
+  await appendLog('hub', `Đăng bản tin ${day} (${count} mục) lên site${out.commit ? ` (${out.commit})` : ''}`).catch(() => {});
+  return rec({ state: 'ok', text: `Đã đăng bản tin ${day}: ${count} mục${out.commit ? ` (commit ${out.commit})` : ''}`, replace: true });
+}
+async function settleNews(r, l, agentErr) {
+  const rec = (x) => routines.record(r.id, { at: l.at, manual: l.manual, chat: l.chat, news: l.news, ...x });
+  const news = l.news;
+  const label = AGENTS[news.agent]?.label || news.agent || 'agent';
+  let why = agentErr ? `${label} lỗi: ${agentErr.slice(0, 160)}` : '';
+  if (!why) {
+    const text = await fsp.readFile(newsPath(news.day), 'utf8').catch(() => null);
+    if (text == null) why = `${label} không viết news/${news.day}.md`;
+    else {
+      const c = checkNews(text, { day: news.day, allowed: new Set(news.keys), seen: await seenKeys(ROOT, news.day), want: news.want });
+      if (c.fm?.public !== undefined) why = `${label} tự đặt public trong bản tin`;
+      else if (!c.ok) why = `Bản tin của ${label} không qua kiểm tra: ${c.errors.slice(0, 3).join('; ')}`;
+      else {
+        try { return await publishNews(r, rec, news.day, c.count); } catch (e) { return rec({ state: 'failed', error: `Đăng bản tin lỗi: ${e.message}` }); }
+      }
+    }
+  }
+  return startNewsAgent(r, rec, news, why);
+}
+async function runNews(r, rec, manual) {
+  const day = localDay();
+  const cur = await fsp.readFile(newsPath(day), 'utf8').catch(() => null);
+  if (cur != null && splitFront(cur).fm?.public === true) return rec({ state: 'ok', text: `Bản tin ${day} đã đăng, không viết lại` });
+  if (!(await plug.list()).some((p) => p.id === 'ai-pulse' && p.status === 'ok')) return rec({ state: 'failed', error: 'Cần cài và bật tiện ích ai-pulse (nguồn tin)' });
+  const out = await plug.rpc('ai-pulse', { type: 'command', name: 'fetch', args: ['day'] }).catch((e) => ({ ok: false, error: e.message }));
+  const fetchNote = out.ok && !(out.status >= 400) ? '' : ` (quét nguồn lỗi: ${String(out.error || out.status).slice(0, 100)}; dùng tin đã có)`;
+  const cands = pickCandidates(await readPulseItems(ROOT), await seenKeys(ROOT, day));
+  const want = Object.values(quotas(cands)).reduce((a, b) => a + b, 0);
+  if (!want) {
+    await stashNews(day);
+    await fsp.mkdir(path.join(ROOT, 'news'), { recursive: true });
+    await writeAtomic(newsPath(day), emptyNews(day));
+    return publishNews(r, rec, day, 0);
+  }
+  const agents = newsAgents(r.agent);
+  const keys = Object.values(cands).flat().map((x) => x.key);
+  await fsp.mkdir(path.join(ROOT, 'news'), { recursive: true });
+  return startNewsAgent(r, rec, { day, cands, keys, want, agents, manual }, '').then((x) => (fetchNote && x?.last ? routines.record(r.id, { ...x.last, text: `${x.last.text}${fetchNote}`, replace: true }) : x));
 }
 async function runRoutine(r, { manual = false } = {}) {
   const at = new Date().toISOString();
@@ -2200,6 +2283,7 @@ async function runRoutine(r, { manual = false } = {}) {
       if (!out.ok || out.status >= 400) return rec({ state: 'failed', error: out.error || `Tiện ích trả lỗi ${out.status || ''}`.trim() });
       return rec({ state: 'ok', text: String(out.text ?? JSON.stringify(out.json ?? '')).slice(0, 400) });
     }
+    if (r.kind === 'news') return await runNews(r, rec, manual);
     if (r.kind === 'inbox') {
       const items = await inboxItems();
       if (!items.length) return rec({ state: 'ok', text: 'Inbox trống, không có gì để xử lý' });

@@ -46,7 +46,7 @@ function validate(input, cur = {}) {
   r.name = clean(input.name ?? cur.name, 80);
   if (!r.name) throw bad('Cần tên lịch');
   r.kind = String(input.kind ?? cur.kind ?? '');
-  if (!['agent', 'plugin', 'inbox'].includes(r.kind)) throw bad('Loại việc không hợp lệ (agent | plugin | inbox)');
+  if (!['agent', 'plugin', 'inbox', 'news'].includes(r.kind)) throw bad('Loại việc không hợp lệ (agent | plugin | inbox | news)');
   r.time = String(input.time ?? cur.time ?? '');
   if (!TIME_RE.test(r.time)) throw bad('Giờ chạy phải dạng HH:MM');
   const days = input.days ?? cur.days ?? [];
@@ -63,6 +63,8 @@ function validate(input, cur = {}) {
   r.args = (Array.isArray(args) ? args : String(args).split(/\s+/)).map((x) => clean(x, 100)).filter(Boolean).slice(0, 10);
   if (r.kind === 'plugin' && (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(r.plugin) || !/^[\w-]{1,40}$/.test(r.command))) throw bad('Cần mã tiện ích và tên lệnh');
   r.enabled = input.enabled === undefined ? (cur.enabled ?? true) : !!input.enabled;
+  // Bản tin: Hub tự đăng lên site khi qua kiểm tra. Chỉ chủ Hub đặt được (lưu ngoài workspace, agent không sửa được).
+  r.autoPublish = r.kind === 'news' && (input.autoPublish === undefined ? !!cur.autoPublish : !!input.autoPublish);
   return r;
 }
 
@@ -97,9 +99,12 @@ export function routineStore(file = routinesFile()) {
       return db.update((d) => {
         const r = d.routines.find((x) => x.id === id); if (!r) return null;
         const e = { at: res.at || new Date().toISOString(), state: res.state, text: clean(res.text, 400), error: clean(res.error, 400), chat: res.chat || null, manual: !!res.manual };
+        // Bản tin: ngày, khóa ứng viên, số mục cần có, agent dự phòng (để kiểm tra khi agent chạy xong).
+        if (res.news && typeof res.news === 'object') e.news = res.news;
         if (res.replace && r.last?.at === e.at) r.history = r.history.filter((h) => h.at !== e.at);
         r.last = e;
-        r.history = [e, ...(r.history || []).filter((h) => h.at !== e.at)].slice(0, 20);
+        const { news: _n, ...h0 } = e; // danh sách ứng viên chỉ cần ở lần gần nhất
+        r.history = [h0, ...(r.history || []).filter((h) => h.at !== e.at)].slice(0, 20);
         return r;
       });
     },

@@ -59,7 +59,7 @@ Không gian tri thức tự host: bạn và mọi AI agent cùng làm việc tr�
 |---|---|
 | **Sinh viên, nhà nghiên cứu** | Thư viện paper (mỗi paper một thư mục, ghi chú theo trang, ảnh chụp vở, PDF), bảng theo dõi pipeline thí nghiệm ở máy khác, và agent đọc ghi chú của bạn trước khi trả lời. |
 | **Lập trình viên** | Bảng việc agent có diff trước/sau và hoàn tác từng file, CLI `mynas`, MCP server một tool, plugin chạy sandbox, mã không cần build. |
-| **Người viết, blogger** | Nháp trong `blog/_drafts/` và ghi chú Markdown thuần, agent giúp viết và sửa nhưng không bao giờ tự đăng gì. |
+| **Người viết, blogger** | Nháp trong `blog/_drafts/` và ghi chú Markdown thuần, agent giúp viết và sửa nhưng không bao giờ tự đăng gì. Tùy chọn: bản tin AI hằng ngày (10 paper, repo và tin, tóm tắt song ngữ Việt–Anh) được Hub kiểm tra rồi đăng lên trang GitHub Pages của bạn. |
 | **Người chơi homelab, tự host** | Docker Compose, unit systemd, công thức Tailscale Serve/Funnel, trang GPU cho máy cục bộ và máy SSH, sổ quota cho các gói agent. |
 | **Nhóm nhỏ** | Đăng nhập bằng mật khẩu với vai trò chủ (owner) và thành viên (member), một không gian chung, link chia sẻ có token, mật khẩu, hạn dùng cho người ngoài. |
 

@@ -59,7 +59,7 @@ Un espacio de conocimiento autoalojado donde tú y cualquier agente de IA trabaj
 |---|---|
 | **Estudiante o investigador** | Una biblioteca de artículos (una carpeta por artículo, notas por página, fotos del cuaderno, PDF), un panel para un pipeline de experimentos remoto y agentes que leen tus notas antes de responder. |
 | **Desarrollador** | Un tablero de tareas de agentes con diffs antes/después y deshacer por archivo, la CLI `mynas`, un servidor MCP de una sola herramienta, plugins en sandbox y un código sin paso de compilación. |
-| **Escritor o blogger** | Borradores en `blog/_drafts/` y notas en Markdown simple, con agentes que ayudan a redactar y editar pero nunca publican nada. |
+| **Escritor o blogger** | Borradores en `blog/_drafts/` y notas en Markdown simple, con agentes que ayudan a redactar y editar pero nunca publican nada. Opcional: un resumen diario de IA (10 papers, repos y noticias, resumidos en vietnamita e inglés) que el Hub revisa y publica en tu sitio de GitHub Pages. |
 | **Homelab / autoalojamiento** | Docker Compose, unidades systemd, recetas de Tailscale Serve/Funnel, una página de GPU para hosts locales y SSH, y un registro de cuota para tus suscripciones de agentes. |
 | **Equipo pequeño** | Inicio de sesión con contraseña y roles de propietario (owner) y miembro (member), un espacio compartido y enlaces con token, contraseña y caducidad para personas externas. |
 

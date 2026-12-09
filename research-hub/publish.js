@@ -3,12 +3,14 @@
 //   blog/*.md            front matter có `public: true` (và title, date)  -> site/_posts/
 //   papers/*/meta.yaml   có `public: true`                                -> site/_data/reading.yml + trang /reading/
 //   cv/cv.yml, cv/cv.pdf (CV vốn công khai)                               -> site/_data/cv.yml, site/assets/pdf/cv.pdf
+//   news/<ngày>.md       `public: true` (Hub đặt sau khi kiểm tra) và qua checkNews -> site/_news/ + trang /news/
 // Ghi chú, ảnh vở, PDF paper, nháp và mọi thứ khác KHÔNG bao giờ được chép.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import YAML from 'yaml';
+import { siteNewsFiles } from './core/news.mjs';
 
 // Danh sách file đã xuất bản, lưu ngoài site/ để không lên repo công khai.
 const MANIFEST = '.publish-manifest.json';
@@ -84,6 +86,8 @@ nav_order: 4
 `));
   }
 
+  for (const [rel, buf] of await siteNewsFiles(root, warnings)) files.set(rel, buf);
+
   const cvYml = await readIf(path.join(root, 'cv', 'cv.yml'));
   if (cvYml) files.set('_data/cv.yml', cvYml);
   const cvPdf = await readIf(path.join(root, 'cv', 'cv.pdf'));
@@ -107,24 +111,33 @@ export async function planPublish(root) {
   return { add, update, remove, same, warnings, git: gitInfo(site), files };
 }
 
-export async function applyPublish(root) {
+// only: chỉ xuất bản các đường dẫn bắt đầu bằng một trong các tiền tố (vd. bản tin tự đăng), không đụng phần khác của site/.
+export async function applyPublish(root, { only = null } = {}) {
   const site = path.join(root, 'site');
   const plan = await planPublish(root);
+  if (only) {
+    const inScope = (rel) => only.some((p) => rel.startsWith(p));
+    for (const k of ['add', 'update', 'remove', 'same']) plan[k] = plan[k].filter(inScope);
+    let prev = [];
+    try { prev = JSON.parse(await fsp.readFile(path.join(root, MANIFEST), 'utf8')); } catch {}
+    plan.manifest = [...new Set([...prev.filter((r) => !inScope(r)), ...[...plan.files.keys()].filter(inScope)])].sort();
+  }
   for (const rel of [...plan.add, ...plan.update]) {
     const dest = path.join(site, rel);
     await fsp.mkdir(path.dirname(dest), { recursive: true });
     await fsp.writeFile(dest, plan.files.get(rel));
   }
   for (const rel of plan.remove) await fsp.unlink(path.join(site, rel)).catch(() => {});
-  await fsp.writeFile(path.join(root, MANIFEST), JSON.stringify([...plan.files.keys()].sort(), null, 2));
+  await fsp.writeFile(path.join(root, MANIFEST), JSON.stringify(plan.manifest || [...plan.files.keys()].sort(), null, 2));
   const changed = plan.add.length + plan.update.length + plan.remove.length;
   let commit = null;
   if (changed) {
-    git(site, ['add', '-A']);
-    git(site, ['-c', `user.name=${SITE_AUTHOR.name}`, '-c', `user.email=${SITE_AUTHOR.email}`, 'commit', '-q', '-m', `Update content: +${plan.add.length} ~${plan.update.length} -${plan.remove.length}`]);
+    const paths = only ? [...plan.add, ...plan.update, ...plan.remove] : null;
+    git(site, paths ? ['add', '-A', '--', ...paths] : ['add', '-A']);
+    git(site, ['-c', `user.name=${SITE_AUTHOR.name}`, '-c', `user.email=${SITE_AUTHOR.email}`, 'commit', '-q', '-m', only ? `News: +${plan.add.length} ~${plan.update.length} -${plan.remove.length}` : `Update content: +${plan.add.length} ~${plan.update.length} -${plan.remove.length}`, ...(paths ? ['--', ...paths] : [])]);
     commit = git(site, ['rev-parse', '--short', 'HEAD']).trim();
   }
-  const { files, ...rest } = plan;
+  const { files, manifest, ...rest } = plan;
   return { ...rest, commit, git: gitInfo(site) };
 }
 

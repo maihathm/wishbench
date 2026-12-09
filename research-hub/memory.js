@@ -115,6 +115,12 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
     return path.join(proposed ? PROP : DIR, `${slug}.md`);
   }
 
+  async function copyToTrash(p, sub) {
+    const dest = path.join(TRASH, sub, `${path.basename(p, '.md')}.${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
+    await fsp.mkdir(path.dirname(dest), { recursive: true });
+    await fsp.copyFile(p, dest);
+  }
+
   async function toTrash(p, sub) {
     const dest = path.join(TRASH, sub, `${path.basename(p, '.md')}.${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
     await fsp.mkdir(path.dirname(dest), { recursive: true });
@@ -195,8 +201,14 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
     const cur = await readText(e.slug);
     if ((cur ?? null) !== (e.after ?? null)) throw err(409, 'Ghi nhớ đã đổi sau lần này; hãy hoàn tác thay đổi mới hơn trước');
     const p = file(e.slug);
-    if (cur != null) await toTrash(p, 'undo');
-    if (e.before != null) await fsp.writeFile(p, e.before);
+    // Bản hiện tại vào .trash; có bản cũ thì thay bằng tmp + rename để file không lúc nào biến mất.
+    if (cur != null && e.before == null) await toTrash(p, 'undo');
+    else if (e.before != null) {
+      if (cur != null) await copyToTrash(p, 'undo');
+      const tmp = `${p}.${process.pid}.tmp`;
+      await fsp.writeFile(tmp, e.before);
+      await fsp.rename(tmp, p);
+    }
     await register(e.slug);
     await writeIndex();
     await journal({ action: 'undo', ref: e.id, slug: e.slug, by, before: cur, after: e.before });
