@@ -1204,5 +1204,44 @@
 "Chưa có tin nhắn nào.": "No messages yet.",
 "Hàng đợi tạm dừng: {0}": "Queue paused: {0}",
 "Hàng đợi đã đủ {0} tin": "The queue is full ({0} messages)",
-"Tin này không còn trong hàng đợi": "This message is no longer in the queue"
+"Tin này không còn trong hàng đợi": "This message is no longer in the queue",
+"Xem thêm {0} việc": {
+"one": "Show {0} more task",
+"other": "Show {0} more tasks"
+},
+"Tìm trong nhật ký": "Search the log",
+"Thu gọn tất cả": "Collapse all",
+"Xem thêm {0} dòng": {
+"one": "Show {0} more line",
+"other": "Show {0} more lines"
+},
+"lần cuối {0}": "last {0}",
+"300 dòng mới nhất khớp": "Latest 300 matching lines",
+"{0} dòng khớp": {
+"one": "{0} matching line",
+"other": "{0} matching lines"
+},
+"<div class=\"empty\">Không có dòng nào khớp.</div>": "<div class=\"empty\">No matching lines.</div>",
+"<div class=\"muted small\">Không có link nào đang mở.</div>": "<div class=\"muted small\">No active links.</div>",
+"Link đã thu hồi hoặc hết hạn ({0})": "Revoked or expired links ({0})",
+"{0} đang mở": "{0} active",
+"Chọn file để xem phiên bản…": "Choose a file to see its versions…",
+" · có link cho sửa": " · has an editable link",
+"Xem tất cả {0} bản": "Show all {0} versions",
+"Xem các ngày cũ hơn ({0} ngày)": {
+"one": "Show older days ({0} day)",
+"other": "Show older days ({0} days)"
+},
+"+{0} thẻ": {
+"one": "+{0} tag",
+"other": "+{0} tags"
+},
+"Bớt thẻ": "Fewer tags",
+"Xem thêm {0} paper": {
+"one": "Show {0} more paper",
+"other": "Show {0} more papers"
+},
+"tr. {0}/{1}": "p. {0}/{1}",
+"tr. {0}": "p. {0}",
+", hiện 10": ", showing 10"
 }

@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Quality of life
+- **Activity log by day**: one collapsible group per day with a count and the last time; only the newest day loads at first, other days load when you open them (100 lines at a time). The 14 most recent days are listed, older ones on request. Search across the whole log, "Collapse all", and time-only rows inside a day.
+- **Share page stays short**: revoked and expired links fold into one group; each active link has its own collapsed "Recent visits" list; the global visits card is collapsed and shows 10 rows at a time; link URLs fit on one line. **Versions** only load after you pick a file (files with an editable link come first), showing the 8 newest versions with "Show all".
+- **Long lists elsewhere**: Library shows 60 papers at a time and the 10 most used tags (+N to see all); the Agent tasks board shows 20 cards per column with "Show more"; the chat list folds "Last 30 days" and "Older" (remembered per browser, always open while searching or when the open chat is inside); the research timeline shows the 5 newest days, then 10 more per click.
+- **Phone layout**: log and visit rows use two lines instead of three; share link buttons move below the link; the Versions header no longer breaks the word.
+- Page numbers ("p. 3/20") are translated.
+
 ### Added
 - **First market plugin**: `ai-pulse` (AI digest from Hugging Face Trending Papers, Papers With Code, Trendshift, GitHub Trending, Hacker News and tech blogs), from [maihathm/wishbench-plugins](https://github.com/maihathm/wishbench-plugins). Unreviewed, shown as Untrusted like every market plugin.
 

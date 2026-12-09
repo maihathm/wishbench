@@ -880,7 +880,7 @@ async function renderOverview() {
             const t = p.progress?.total; const pg = p.progress?.page || 0;
             return `<a class="readrow" href="#/p/${encodeURIComponent(p.slug)}">
               <span class="grow ellipsis">${p.star ? '<span class="starmini">★</span> ' : ''}${esc(p.title)}</span>
-              <span class="small muted">${t ? `tr. ${pg}/${t}` : pg ? `tr. ${pg}` : ''}</span>
+              <span class="small muted">${t ? __("tr. {0}/{1}", [pg, t]) : pg ? __("tr. {0}", [pg]) : ''}</span>
               ${bar(t ? pct(pg, t) : 0, 101)}
             </a>`; }).join('') : __("<p class=\"muted small\">Chưa có paper đang đọc. <a href=\"#/library\">Mở thư viện</a></p>")}
         </div>
@@ -1115,12 +1115,14 @@ function layoutBoard(b, collapsed) {
 
 async function renderTasks() {
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
+  const TASKS_PAGE = 20;
   let ui = { compact: false, collapsed: {} };
   try {
     const saved = JSON.parse(localStorage.getItem('tasks.ui') || '{}');
     ui = { compact: !!saved.compact, collapsed: saved.collapsed && typeof saved.collapsed === 'object' ? saved.collapsed : {} };
   } catch {}
-  const saveUi = () => { try { localStorage.setItem('tasks.ui', JSON.stringify(ui)); } catch {} };
+  ui.more = {}; // số thẻ đang hiện mỗi cột (không lưu)
+  const saveUi = () => { try { localStorage.setItem('tasks.ui', JSON.stringify({ compact: ui.compact, collapsed: ui.collapsed })); } catch {} };
   let lastBoard = null;
   const paint = (focusSel) => {
     if (!lastBoard) return;
@@ -1150,16 +1152,18 @@ async function renderTasks() {
           <span class="pill ${k === 'review' && items.length ? 'warn' : k === 'error' && items.length ? 'bad' : ''}">${items.length}</span>
         </button>
         <div class="small muted bsub">${sub}</div>
-        <div class="blist">${items.map((c) => `<a class="bcard" href="#/tasks/${c.id}" data-id="${c.id}">
+        <div class="blist">${items.slice(0, ui.more[k] || TASKS_PAGE).map((c) => `<a class="bcard" href="#/tasks/${c.id}" data-id="${c.id}">
           <div class="btitle"><span class="dot ${k === 'running' ? 'run' : k === 'error' ? 'bad' : k === 'review' ? 'warn' : 'ok'}"></span><b class="clamp2" title="${esc(c.title)}">${esc(c.title)}</b></div>
           <div class="small muted bmeta">${esc(c.agentLabel)}${c.model ? ` · <span class="mono bmodel" title="${MODEL_T.model}">${esc(c.model)}</span>` : ''} · ${ago(c.updated)}${c.files ? ` · ${c.files} file` : ''}</div>
           ${k === 'error' && c.error ? `<div class="small errtext clamp2 bdesc">${esc(c.error)}</div>` : c.answer ? `<div class="small clamp2 bdesc">${esc(c.answer.replace(/[*#`>]/g, ''))}</div>` : ''}
-        </a>`).join('') || __("<p class=\"small muted\">Trống</p>")}</div>
+        </a>`).join('') || __("<p class=\"small muted\">Trống</p>")}${items.length > (ui.more[k] || TASKS_PAGE) ? `<button type="button" class="small ghost actmore" data-bmore="${k}">${__("Xem thêm {0} việc", [Math.min(TASKS_PAGE, items.length - (ui.more[k] || TASKS_PAGE))])}</button>` : ''}</div>
       </section>`;
       }).join('')}</div>`;
     if (focusSel) view.querySelector(focusSel)?.focus();
   };
   view.onclick = (e) => {
+    const bm = e.target.closest('[data-bmore]');
+    if (bm) { const k = bm.dataset.bmore; ui.more[k] = (ui.more[k] || TASKS_PAGE) + TASKS_PAGE; paint(); return; }
     const dens = e.target.closest('[data-tdens]');
     if (dens) { ui.compact = dens.dataset.tdens === 'compact'; saveUi(); paint(`[data-tdens="${dens.dataset.tdens}"]`); return; }
     if (e.target.closest('#tColAll')) {
@@ -1338,12 +1342,20 @@ async function renderLibrary() {
 
   let papers = [];
   const save = () => { try { localStorage.setItem('lib', JSON.stringify(st)); } catch {} };
+  const LIB_PAGE = 60;
+  let libShown = LIB_PAGE, allTags = false;
   const FILTERS = [['all', __("Tất cả")], ['star', __("Đánh dấu")], ['reading', __("Đang đọc")], ['todo', __("Chưa đọc")], ['done', __("Đã đọc")]];
 
   function draw() {
-    const tags = [...new Set(papers.flatMap((p) => p.tags))].sort();
+    // Nhiều thẻ thì chỉ hiện 10 thẻ dùng nhiều nhất (và thẻ đang chọn); bấm "+N" để xem hết.
+    const tagN = {};
+    for (const p of papers) for (const t of p.tags) tagN[t] = (tagN[t] || 0) + 1;
+    const tags = Object.keys(tagN).sort((a, b) => tagN[b] - tagN[a] || a.localeCompare(b));
+    const TAGS_MAX = 10;
+    const showTags = allTags || tags.length <= TAGS_MAX + 2 ? tags : tags.filter((t, i) => i < TAGS_MAX || st.f === 'tag:' + t);
     $('#chips').innerHTML = FILTERS.map(([k, l]) => `<button class="chip ${st.f === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')
-      + tags.map((t) => `<button class="chip ${st.f === 'tag:' + t ? 'on' : ''}" data-f="tag:${esc(t)}">#${esc(t)}</button>`).join('');
+      + showTags.map((t) => `<button class="chip ${st.f === 'tag:' + t ? 'on' : ''}" data-f="tag:${esc(t)}" title="${tagN[t]} paper">#${esc(t)}</button>`).join('')
+      + (tags.length > showTags.length ? `<button class="chip ghost" data-alltags="1">${__("+{0} thẻ", [tags.length - showTags.length])}</button>` : allTags && tags.length > TAGS_MAX + 2 ? `<button class="chip ghost" data-alltags="0">${__("Bớt thẻ")}</button>` : '');
     const q = st.q.toLowerCase();
     let L = papers.filter((p) => {
       if (st.f === 'star' && !p.star) return false;
@@ -1358,18 +1370,20 @@ async function renderLibrary() {
       title: (a, b) => a.title.localeCompare(b.title),
     }[st.sort];
     L.sort(by);
+    const total = L.length;
+    L = L.slice(0, libShown);
     $('#list').innerHTML = L.length ? L.map((p) => `
       <div class="prow" data-slug="${esc(p.slug)}">
         <button class="star ${p.star ? 'on' : ''}" data-star="${esc(p.slug)}" aria-label="${esc(__("Đánh dấu"))}">${p.star ? '★' : '☆'}</button>
         <div style="min-width:0">
           <div class="ptitle">${esc(p.title)}</div>
           <div class="pmeta">${esc(p.authors.slice(0, 3).join(', '))}${p.authors.length > 3 ? ' et al.' : ''}${p.venue || p.year ? ' · ' : ''}${esc(p.venue)} ${esc(p.year ?? '')}
-            ${p.progress?.page ? ` · tr. ${p.progress.page}${p.progress.total ? '/' + p.progress.total : ''}` : ''}
+            ${p.progress?.page ? ` · ${p.progress.total ? __("tr. {0}/{1}", [p.progress.page, p.progress.total]) : __("tr. {0}", [p.progress.page])}` : ''}
             ${p.tags.length ? '<br>' + p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('') : ''}</div>
         </div>
         <span class="st ${p.status}">${STATUS[p.status]}</span>
         <span class="small muted ncount" title="${esc(__("Ghi chú · ảnh vở"))}">✎ ${p.noteCount}${p.photoCount ? ` · ▣ ${p.photoCount}` : ''}</span>
-      </div>`).join('')
+      </div>`).join('') + (total > L.length ? `<button type="button" class="small ghost actmore" id="libMore">${__("Xem thêm {0} paper", [Math.min(LIB_PAGE, total - L.length)])} · ${L.length}/${total}</button>` : '')
       : `<div class="empty">${papers.length ? __("Không có paper khớp bộ lọc.") : __("Thư viện đang trống. Bấm “+ Thêm paper” để bắt đầu.")}</div>`;
   }
 
@@ -1377,11 +1391,16 @@ async function renderLibrary() {
     try { papers = await api('/api/papers'); draw(); } catch (e) { $('#list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
 
-  $('#q').oninput = (e) => { st.q = e.target.value; save(); draw(); };
-  $('#sort').onchange = (e) => { st.sort = e.target.value; save(); draw(); };
-  $('#chips').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { st.f = b.dataset.f; save(); draw(); } };
+  $('#q').oninput = (e) => { st.q = e.target.value; libShown = LIB_PAGE; save(); draw(); };
+  $('#sort').onchange = (e) => { st.sort = e.target.value; libShown = LIB_PAGE; save(); draw(); };
+  $('#chips').onclick = (e) => {
+    const at = e.target.closest('[data-alltags]');
+    if (at) { allTags = at.dataset.alltags === '1'; draw(); return; }
+    const b = e.target.closest('[data-f]'); if (b) { st.f = b.dataset.f; libShown = LIB_PAGE; save(); draw(); }
+  };
   $('#addBtn').onclick = () => { $('#addForm').hidden = !$('#addForm').hidden; };
   $('#list').onclick = async (e) => {
+    if (e.target.closest('#libMore')) { libShown += LIB_PAGE; draw(); return; }
     const s = e.target.closest('[data-star]');
     if (s) {
       e.stopPropagation();
@@ -2033,18 +2052,21 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
 
 // ---------------- Trang Chat ----------------
 const CHAT_KIND = [['all', __("Tất cả")], ['paper', 'Paper'], ['lab', 'Pipeline'], ['free', __("Chung")], ['archived', __("Lưu trữ")]];
+const CHAT_GROUPS = [['pinned', __("Đã ghim")], ['today', __("Hôm nay")], ['yesterday', __("Hôm qua")], ['week', __("7 ngày qua")], ['month', __("30 ngày qua")], ['older', __("Cũ hơn")]];
 function chatGroup(c) {
-  if (c.pinned) return __("Đã ghim");
+  if (c.pinned) return 'pinned';
   const d = new Date(c.updated), now = new Date();
   const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = (day(now) - day(d)) / 86400000;
-  return diff < 1 ? __("Hôm nay") : diff < 2 ? __("Hôm qua") : diff < 7 ? __("7 ngày qua") : diff < 30 ? __("30 ngày qua") : __("Cũ hơn");
+  return diff < 1 ? 'today' : diff < 2 ? 'yesterday' : diff < 7 ? 'week' : diff < 30 ? 'month' : 'older';
 }
 async function renderChat(id) {
   // Danh sách agent có thể vừa đổi (thêm kết nối API, tài khoản phụ): lấy lại trước khi dựng ô chọn agent.
   await refreshStatus();
   let st = { kind: 'all', q: '' };
   try { st = { ...st, ...JSON.parse(localStorage.getItem('chatlist') || '{}'), q: '' }; } catch {}
+  st.fold = {};
+  try { const f = JSON.parse(localStorage.getItem('chatlist.fold') || '{}'); if (f && typeof f === 'object') st.fold = f; } catch {}
   view.innerHTML = `
     <div class="chatwrap">
       <div class="card chatside">
@@ -2065,8 +2087,9 @@ async function renderChat(id) {
       && (!q || `${c.title} ${ctxName(c)}`.toLowerCase().includes(q)));
     const groups = {};
     for (const c of rows) (groups[chatGroup(c)] ||= []).push(c);
-    const order = [__("Đã ghim"), __("Hôm nay"), __("Hôm qua"), __("7 ngày qua"), __("30 ngày qua"), __("Cũ hơn")];
-    $('#chatlist').innerHTML = rows.length ? order.filter((g) => groups[g]).map((g) => `<div class="cgroup">${g}</div>${groups[g].map((c) => `
+    // Nhóm cũ (30 ngày qua, Cũ hơn) thu gọn mặc định; đang tìm hoặc cuộc đang mở nằm trong nhóm thì luôn mở.
+    const closed = (g) => !q && !groups[g].some((c) => c.id === cur) && (g in st.fold ? st.fold[g] : g === 'month' || g === 'older');
+    $('#chatlist').innerHTML = rows.length ? CHAT_GROUPS.filter(([g]) => groups[g]).map(([g, label]) => `<button type="button" class="cgroup" data-cgroup="${g}" aria-expanded="${!closed(g)}"><span class="bchev" aria-hidden="true">${closed(g) ? '▸' : '▾'}</span>${label}<span class="cgcount">${groups[g].length}</span></button>${closed(g) ? '' : groups[g].map((c) => `
       <div class="citem ${c.id === cur ? 'on' : ''}" data-id="${c.id}">
         <a href="#/chat/${c.id}" title="${esc(c.title)}"><span class="ctitle"><span class="dot ${c.running ? 'run' : ''}"></span>${c.pinned ? '📌 ' : ''}${esc(c.title)}</span>
           <span class="small muted ellipsis">${esc(status.agents[c.agent]?.label || c.agent)}${c.kind === 'task' ? __(" · việc tự động") : ''}${ctxName(c) ? ' · ' + esc(ctxName(c)) : ''} · ${ago(c.updated)}</span></a>
@@ -2089,6 +2112,13 @@ async function renderChat(id) {
   }));
   // Menu từng cuộc: ghim, đổi tên, lưu trữ, xóa (xóa = chuyển vào .trash/chats/).
   $('#chatlist').onclick = async (e) => {
+    const gh = e.target.closest('[data-cgroup]');
+    if (gh) {
+      const g = gh.dataset.cgroup;
+      st.fold[g] = gh.getAttribute('aria-expanded') === 'true';
+      try { localStorage.setItem('chatlist.fold', JSON.stringify(st.fold)); } catch {}
+      draw(); view.querySelector(`[data-cgroup="${g}"]`)?.focus(); return;
+    }
     const m = e.target.closest('[data-menu]');
     const act = e.target.closest('[data-act]');
     if (m) {
@@ -2153,16 +2183,82 @@ async function renderChat(id) {
 
 // ---------------- Hoạt động ----------------
 async function renderActivity() {
-  view.innerHTML = outTabs('activity') + `<div class="row" style="margin-bottom:10px"><b class="grow">${__("Nhật ký hoạt động")}</b><button id="refresh">${__("Làm mới")}</button></div><div class="list" id="acts"></div>`;
+  // Gộp theo ngày: chỉ tải dòng của ngày đang mở (mặc định ngày mới nhất); ngày khác bấm vào mới tải.
+  view.innerHTML = outTabs('activity') + `<div class="row actbar"><b class="grow">${__("Nhật ký hoạt động")}</b>
+    <input id="actQ" type="search" placeholder="${esc(__("Tìm trong nhật ký"))}" aria-label="${esc(__("Tìm trong nhật ký"))}">
+    <button type="button" class="small" id="actFold">${__("Thu gọn tất cả")}</button><button id="refresh">${__("Làm mới")}</button></div><div id="acts"></div>`;
+  const tz = new Date().getTimezoneOffset();
+  const dstr = (ms) => new Date(ms - tz * 60000).toISOString().slice(0, 10);
+  const today = dstr(Date.now()), yday = dstr(Date.now() - 86400000);
+  const hm = (ts) => { const d = new Date(ts); return Number.isNaN(+d) ? String(ts) : d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }); };
+  const dayLabel = (d) => d === today ? __("Hôm nay") : d === yday ? __("Hôm qua") : new Date(`${d}T12:00`).toLocaleDateString(LOCALE, { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const row = (x, full) => `<div class="act"><span class="muted">${esc(full ? fmtTime(x.ts) : hm(x.ts))}</span><span>${esc(x.who)}</span><span>${esc(x.msg)}</span></div>`;
+  const PAGE = 100, DAYS_MAX = 14;
+  let days = [], sig = '', open = null, allDays = false;
+  const cache = new Map(), shown = new Map();
+  const body = (d) => {
+    const list = cache.get(d);
+    if (!list) return `<div class="small muted actload">${__("Đang tải…")}</div>`;
+    const n = shown.get(d) || PAGE;
+    return list.slice(0, n).map((x) => row(x)).join('') + (list.length > n ? `<button type="button" class="small ghost actmore" data-more="${d}">${__("Xem thêm {0} dòng", [Math.min(PAGE, list.length - n)])}</button>` : '');
+  };
+  const paintDay = (d) => { const el = view.querySelector(`.actday[data-day="${d}"] .actlist`); if (el) el.innerHTML = body(d); };
+  const inflight = new Set();
+  const fetchDay = async (d) => {
+    if (inflight.has(d)) return;
+    inflight.add(d);
+    try { cache.set(d, await api(`/api/activity?day=${d}&tz=${tz}`)); } catch (e) { cache.delete(d); const el = view.querySelector(`.actday[data-day="${d}"] .actlist`); if (el) el.innerHTML = `<div class="small err">${esc(e.message)}</div>`; return; }
+    finally { inflight.delete(d); }
+    paintDay(d);
+  };
+  const paintDays = () => {
+    const vis = allDays ? days : days.filter((x, i) => i < DAYS_MAX || open.has(x.day));
+    $('#acts').innerHTML = days.length ? vis.map((x) => `<details class="actday" data-day="${x.day}" ${open.has(x.day) ? 'open' : ''}>
+      <summary><span class="grow"><b>${esc(dayLabel(x.day))}</b> <span class="small muted">${x.day === today || x.day === yday ? esc(x.day.split('-').reverse().join('/')) : ''}</span></span>
+        <span class="pill">${x.count}</span><span class="small muted">${__("lần cuối {0}", [esc(hm(x.last))])}</span></summary>
+      <div class="list actlist">${open.has(x.day) ? body(x.day) : ''}</div></details>`).join('')
+      + (days.length > vis.length ? `<button type="button" class="small ghost actmore" id="actOlder">${__("Xem các ngày cũ hơn ({0} ngày)", [days.length - vis.length])}</button>` : '')
+      : __("<div class=\"empty\">Chưa có hoạt động.</div>");
+  };
   async function load() {
+    if ($('#actQ').value.trim()) return search();
+    let list;
+    try { list = await api(`/api/activity?days=1&tz=${tz}`); } catch (e) { $('#acts').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    if (open === null) open = new Set(list[0] ? [list[0].day] : []);
+    const old = new Map(days.map((x) => [x.day, x.count]));
+    const nsig = list.map((x) => `${x.day}:${x.count}`).join(',');
+    days = list;
+    // Ngày nào có thêm dòng thì bỏ bản đã tải để lần mở sau tải lại.
+    for (const x of list) if (old.get(x.day) !== x.count) cache.delete(x.day);
+    if (nsig !== sig || !$('#acts .actday')) { sig = nsig; paintDays(); }
+    for (const d of open) if (!cache.has(d) && days.some((x) => x.day === d)) fetchDay(d);
+  }
+  let qDeb;
+  async function search() {
+    const q = $('#actQ').value.trim();
+    if (!q) { sig = ''; return load(); }
     try {
-      const a = await api('/api/activity');
-      $('#acts').innerHTML = a.length ? a.map((x) => `<div class="act"><span class="muted">${esc(fmtTime(x.ts))}</span><span>${esc(x.who)}</span><span>${esc(x.msg)}</span></div>`).join('') : __("<div class=\"empty\">Chưa có hoạt động.</div>");
+      const r = await api(`/api/activity?q=${encodeURIComponent(q)}&tz=${tz}`);
+      if ($('#actQ').value.trim() !== q) return;
+      $('#acts').innerHTML = `<div class="small muted" style="margin-bottom:6px">${r.length >= 300 ? __("300 dòng mới nhất khớp") : __("{0} dòng khớp", [r.length])}</div><div class="list">${r.map((x) => row(x, true)).join('') || __("<div class=\"empty\">Không có dòng nào khớp.</div>")}</div>`;
     } catch (e) { $('#acts').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
-  $('#refresh').onclick = load;
+  $('#actQ').oninput = () => { clearTimeout(qDeb); qDeb = setTimeout(search, 250); };
+  $('#acts').addEventListener('toggle', (e) => {
+    const det = e.target.closest?.('.actday'); if (!det) return;
+    const d = det.dataset.day;
+    if (det.open) { open.add(d); if (cache.has(d)) paintDay(d); else { det.querySelector('.actlist').innerHTML = body(d); fetchDay(d); } }
+    else open.delete(d);
+  }, true);
+  $('#acts').onclick = (e) => {
+    if (e.target.closest('#actOlder')) { allDays = true; paintDays(); return; }
+    const m = e.target.closest('[data-more]'); if (!m) return;
+    shown.set(m.dataset.more, (shown.get(m.dataset.more) || PAGE) + PAGE); paintDay(m.dataset.more);
+  };
+  $('#actFold').onclick = () => { open = new Set(); view.querySelectorAll('.actday[open]').forEach((d) => { d.open = false; }); };
+  $('#refresh').onclick = () => { sig = ''; cache.clear(); load(); };
   await load();
-  const t = every(load, 15000);
+  const t = every(() => { if (!document.hidden) load(); }, 15000);
   cleanup.push(() => clearInterval(t));
 }
 
@@ -2228,46 +2324,70 @@ async function renderShares() {
       <div class="err" id="serr"></div>
       <div id="newLink"></div>
     </div>
-    <div class="card" style="margin-bottom:12px"><b>${__("Link đã tạo")}</b><div id="links" style="margin-top:8px"></div></div>
+    <div class="card" style="margin-bottom:12px"><div class="row"><b class="grow">${__("Link đã tạo")}</b><span class="small muted" id="linkCount"></span></div><div id="links" style="margin-top:8px"></div></div>
     <div class="card" style="margin-bottom:12px" id="verCard">
-      <div class="row"><b class="grow">${__("Phiên bản")}</b><select id="verArt" aria-label="Artifact"></select></div>
+      <div class="row verhead"><b class="grow">${__("Phiên bản")}</b><select id="verArt" aria-label="Artifact"></select></div>
       <p class="small muted" style="margin:4px 0 8px">${__("Khi người xem sửa qua link cho phép sửa, mỗi lần lưu thành một bản. Chọn hai bản để xem khác biệt, hoặc khôi phục một bản cũ (bản hiện tại vẫn được giữ).")}</p>
       <div id="verList"></div><div id="verDiff"></div>
     </div>
-    <div class="card"><b>${__("Lượt truy cập gần đây")}</b><div id="acc" style="margin-top:8px"></div></div>`;
+    <details class="card fold" id="accCard"><summary><b class="grow">${__("Lượt truy cập gần đây")}</b><span class="small muted" id="accSum"></span></summary><div id="acc" style="margin-top:8px"></div></details>`;
 
   let data = { artifacts: [], links: [] };
   const serr = (m) => { $('#serr').textContent = m; };
   const updPreview = () => { const a = $('#art').value; $('#pv').href = a ? `/preview/shares/${a.split('/').map(encodeURIComponent).join('/')}` : '#'; };
   async function load() {
     try {
-      data = await api('/api/shares');
+      [data, accData] = await Promise.all([api('/api/shares'), api('/api/shares/access').catch(() => [])]);
       const cur = $('#art').value;
       $('#art').innerHTML = data.artifacts.length
         ? data.artifacts.map((a) => `<option value="${esc(a.path)}">${esc(a.path)} · ${a.kind === 'folder' ? __("thư mục") : a.kind.toUpperCase()}${a.kind === 'folder' ? '' : ` · ${fsize(a.size)}`}</option>`).join('')
         : __("<option value=\"\">Chưa có artifact. Tải lên hoặc nhờ agent tạo vào shares/</option>");
       if (cur) $('#art').value = cur;
       updPreview();
-      $('#links').innerHTML = data.links.length ? data.links.map((l) => `
-        <div class="row" style="padding:8px 0;border-bottom:1px solid var(--border)">
+      const oldOpen = !!$('#oldLinks')?.open;
+      const openAcc = new Set([...view.querySelectorAll('.lacc:not([hidden])')].map((x) => x.dataset.lacc));
+      const accOf = (l) => accData.filter((x) => l.token && x.token === l.token.slice(0, 6));
+      const laccRows = (l) => accOf(l).slice(0, 10).map((x) => `<div class="act"><span class="muted">${esc(fmtTime(x.ts))}</span><span>${esc(x.result)}</span><span class="muted small ellipsis">${esc(x.ip)} · ${esc(x.ua)}</span></div>`).join('');
+      const linkRow = (l) => `
+        <div class="row linkrow" style="padding:8px 0;border-bottom:1px solid var(--border)">
           <div class="grow" style="min-width:0">
             <div style="font-weight:500">${esc(l.title)} <span class="st ${l.state === 'active' ? 'done' : 'todo'}">${LINK_STATE[l.state] || l.state}</span>${l.hasPassword ? __(" <span class=\"small muted\">· có mật khẩu</span>") : ''}${l.editable ? __(" <span class=\"pill run\">cho sửa</span>") : ''}</div>
             <div class="small muted">${esc(l.artifact)} ${__("· {0} lượt xem{1} ·", [l.views, l.maxViews ? '/' + l.maxViews : ''])} ${l.expires ? __("hết hạn ") + fmtTime(l.expires) : __("không hết hạn")}${l.lastView ? __(" · xem lần cuối ") + ago(l.lastView) : ''}</div>
-            ${l.state === 'active' ? `<div class="small" style="overflow-wrap:anywhere"><code>${esc(l.url)}</code></div>` : ''}
+            ${l.state === 'active' ? `<div class="small ellipsis linkurl" title="${esc(l.url)}"><code>${esc(l.url)}</code></div>` : ''}
+            ${accOf(l).length ? `<button type="button" class="small ghost laccbtn" data-lacct="${esc(l.token.slice(0, 6))}" aria-expanded="${openAcc.has(l.token.slice(0, 6))}"><span class="lchev">${openAcc.has(l.token.slice(0, 6)) ? '▾' : '▸'}</span> ${__("Lượt truy cập gần đây")} (${accOf(l).length}${accOf(l).length > 10 ? __(", hiện 10") : ''})</button>
+              <div class="list lacc" data-lacc="${esc(l.token.slice(0, 6))}" ${openAcc.has(l.token.slice(0, 6)) ? '' : 'hidden'}>${laccRows(l)}</div>` : ''}
           </div>
           ${l.state === 'active' ? `<button class="small" data-copy="${esc(l.url)}">${__("Chép link")}</button><button class="small" data-revoke="${esc(l.token)}">${__("Thu hồi")}</button>` : ''}
-        </div>`).join('') : __("<div class=\"muted small\">Chưa có link nào.</div>");
+        </div>`;
+      const live = data.links.filter((l) => l.state === 'active'), gone = data.links.filter((l) => l.state !== 'active');
+      $('#links').innerHTML = data.links.length
+        ? (live.map(linkRow).join('') || __("<div class=\"muted small\">Không có link nào đang mở.</div>"))
+          + (gone.length ? `<details class="fold" id="oldLinks" ${oldOpen ? 'open' : ''}><summary>${__("Link đã thu hồi hoặc hết hạn ({0})", [gone.length])}</summary><div class="foldbody">${gone.map(linkRow).join('')}</div></details>` : '')
+        : __("<div class=\"muted small\">Chưa có link nào.</div>");
+      $('#linkCount').textContent = live.length ? __("{0} đang mở", [live.length]) : '';
+      // Phiên bản: chỉ hiện khi đã chọn file. File có link cho sửa xếp lên đầu.
       const vsel = $('#verArt'), vcur = vsel.value;
-      const eds = data.artifacts.filter((a) => a.kind === 'md' || a.kind === 'html');
-      vsel.innerHTML = eds.map((a) => `<option value="${esc(a.path)}">${esc(a.path)}</option>`).join('') || __("<option value=\"\">Chưa có file .md/.html</option>");
-      const firstEd = data.links.find((l) => l.editable && eds.some((a) => a.path === l.artifact))?.artifact;
-      vsel.value = vcur || firstEd || vsel.value;
-      if (!vcur) loadVersions();
-      const acc = await api('/api/shares/access');
-      $('#acc').innerHTML = acc.length ? acc.slice(0, 40).map((x) => `<div class="act"><span class="muted">${esc(fmtTime(x.ts))}</span><span>${esc(x.result)}</span><span>${esc(x.title)} <span class="muted small">· ${esc(x.ip)} · ${esc(x.ua)}</span></span></div>`).join('') : __("<div class=\"muted small\">Chưa có ai mở link.</div>");
+      const editedArts = new Set(data.links.filter((l) => l.editable).map((l) => l.artifact));
+      const eds = data.artifacts.filter((a) => a.kind === 'md' || a.kind === 'html').sort((a, b) => editedArts.has(b.path) - editedArts.has(a.path));
+      vsel.innerHTML = eds.length
+        ? `<option value="">${__("Chọn file để xem phiên bản…")}</option>` + eds.map((a) => `<option value="${esc(a.path)}">${esc(a.path)}${editedArts.has(a.path) ? __(" · có link cho sửa") : ''}</option>`).join('')
+        : __("<option value=\"\">Chưa có file .md/.html</option>");
+      if (vcur && eds.some((a) => a.path === vcur)) vsel.value = vcur;
+      paintAcc();
     } catch (e) { serr(e.message); }
   }
   $('#art').onchange = updPreview;
+  // Lượt truy cập: thu gọn mặc định, mở ra thì hiện 10 dòng mới nhất, bấm thêm để xem tiếp.
+  let accData = [], accShown = 10;
+  function paintAcc() {
+    const last = accData[0];
+    $('#accSum').textContent = accData.length ? `${accData.length >= 100 ? '100+' : accData.length} · ${__("lần cuối {0}", [ago(last.ts)])}` : __("chưa có");
+    $('#acc').innerHTML = accData.length
+      ? accData.slice(0, accShown).map((x) => `<div class="act"><span class="muted">${esc(fmtTime(x.ts))}</span><span>${esc(x.result)}</span><span>${esc(x.title)} <span class="muted small">· ${esc(x.ip)} · ${esc(x.ua)}</span></span></div>`).join('')
+        + (accData.length > accShown ? `<button type="button" class="small ghost actmore" id="accMore">${__("Xem thêm {0} dòng", [Math.min(20, accData.length - accShown)])}</button>` : '')
+      : __("<div class=\"muted small\">Chưa có ai mở link.</div>");
+  }
+  $('#acc').onclick = (e) => { if (e.target.closest('#accMore')) { accShown += 20; paintAcc(); } };
   async function loadVersions() {
     const art = $('#verArt').value;
     $('#verDiff').innerHTML = '';
@@ -2276,9 +2396,11 @@ async function renderShares() {
     try { vs = await api(`/api/shares/versions?artifact=${encodeURIComponent(art)}`); } catch (e) { $('#verList').innerHTML = `<p class="small err">${esc(e.message)}</p>`; return; }
     if (!vs.length) { $('#verList').innerHTML = __("<p class=\"small muted\">Chưa có phiên bản nào. Bật \"Cho người xem sửa\" khi tạo link cho file này.</p>"); return; }
     const opts = (sel) => vs.slice().reverse().map((v) => `<option value="${v.v}" ${v.v === sel ? 'selected' : ''}>${__("Bản {0} · {1} ·", [v.v, esc(fmtTime(v.at))])} ${esc(v.by)}</option>`).join('');
-    $('#verList').innerHTML = `<div class="vers">${vs.slice().reverse().map((v, i) => `<div class="ver">
+    const VMAX = 8;
+    $('#verList').innerHTML = `<div class="vers ${vs.length > VMAX ? 'clipped' : ''}">${vs.slice().reverse().map((v, i) => `<div class="ver" ${i >= VMAX ? 'data-vextra hidden' : ''}>
         <span class="vnum">${v.v}</span><div class="grow" style="min-width:0"><b>${esc(v.by)}</b>${i === 0 ? __(" <span class=\"pill pos\">hiện tại</span>") : ''}<div class="small muted ellipsis">${esc(fmtTime(v.at))} ${__("· {0} dòng ·", [v.lines])} ${fbytes(v.size)}${v.note ? ` · ${esc(v.note)}` : ''}</div></div>
         ${v.v > 1 ? `<button class="small" data-vdiff="${v.v}">${__("Thay đổi")}</button>` : ''}${i > 0 ? `<button class="small" data-vrestore="${v.v}">${__("Khôi phục")}</button>` : ''}</div>`).join('')}</div>
+      ${vs.length > VMAX ? `<button type="button" class="small ghost actmore" id="vAll">${__("Xem tất cả {0} bản", [vs.length])}</button>` : ''}
       <div class="row" style="margin-top:10px"><span class="small muted">${__("So sánh")}</span><select id="vA">${opts(vs.at(-2)?.v ?? vs[0].v)}</select><span class="small muted">${__("với")}</span><select id="vB">${opts(vs.at(-1).v)}</select><button class="small" id="vcmp">${__("Xem khác biệt")}</button></div>`;
     const showDiff = async (a, b) => {
       $('#verDiff').innerHTML = __("<p class=\"small muted\">Đang so sánh…</p>");
@@ -2290,6 +2412,7 @@ async function renderShares() {
     };
     $('#vcmp').onclick = () => showDiff(+$('#vA').value, +$('#vB').value);
     $('#verList').onclick = async (e) => {
+      if (e.target.closest('#vAll')) { $('#verList').querySelectorAll('[data-vextra]').forEach((x) => { x.hidden = false; }); e.target.closest('#vAll').remove(); return; }
       const d = e.target.closest('[data-vdiff]'), r = e.target.closest('[data-vrestore]');
       if (d) showDiff(+d.dataset.vdiff - 1, +d.dataset.vdiff);
       if (r && confirm(`${__("Khôi phục {0} về bản {1}? Bản hiện tại vẫn nằm trong lịch sử.", [art, r.dataset.vrestore])}`)) {
@@ -2343,6 +2466,12 @@ async function renderShares() {
     } catch (e) { serr(e.message); }
   };
   view.onclick = async (e) => {
+    const lt = e.target.closest('[data-lacct]');
+    if (lt) {
+      const box = view.querySelector(`.lacc[data-lacc="${lt.dataset.lacct}"]`);
+      if (box) { box.hidden = !box.hidden; lt.setAttribute('aria-expanded', String(!box.hidden)); lt.querySelector('.lchev').textContent = box.hidden ? '▸' : '▾'; }
+      return;
+    }
     const c = e.target.closest('[data-copy]');
     if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast(__("Đã chép link")); } catch { toast(c.dataset.copy); } }
     const r = e.target.closest('[data-revoke]');
@@ -2761,9 +2890,19 @@ async function renderResearch(id) {
       } else if (ui.tab === 'timeline') {
         const byDay = {};
         for (const t of [...d.timeline].sort((a, b) => b.at.localeCompare(a.at))) (byDay[t.at.slice(0, 10)] ||= []).push(t);
-        el.innerHTML = Object.entries(byDay).map(([day, evs]) => `<div class="tl-day"><div class="tl-date">${esc(new Date(day).toLocaleDateString(LOCALE, { day: '2-digit', month: '2-digit', weekday: 'short' }))}</div>
+        // Chỉ mở 5 ngày gần nhất; ngày cũ hơn mở thêm 10 ngày mỗi lần bấm.
+        const tlDays = Object.keys(byDay).length;
+        el.innerHTML = Object.entries(byDay).map(([day, evs], i) => `<div class="tl-day" ${i >= 5 ? 'data-tlold hidden' : ''}><div class="tl-date">${esc(new Date(day).toLocaleDateString(LOCALE, { day: '2-digit', month: '2-digit', weekday: 'short' }))}</div>
           <div class="tl-items">${evs.map((t) => `<div class="ev ${t.kind}"><div class="row"><span class="small muted">${esc(t.at.slice(11, 16))}</span><b>${esc(t.title)}</b></div>${t.text ? `<p class="small muted">${esc(t.text)}</p>` : ''}</div>`).join('')}</div></div>`).join('')
+          + (tlDays > 5 ? `<button type="button" class="small ghost actmore" id="tlMore">${__("Xem các ngày cũ hơn ({0} ngày)", [tlDays - 5])}</button>` : '')
           || __("<div class=\"empty\">Chưa có sự kiện.</div>");
+        const more = el.querySelector('#tlMore');
+        if (more) more.onclick = () => {
+          const hid = [...el.querySelectorAll('[data-tlold][hidden]')];
+          hid.slice(0, 10).forEach((x) => { x.hidden = false; });
+          const left = hid.length - 10;
+          if (left > 0) more.textContent = __("Xem các ngày cũ hơn ({0} ngày)", [left]); else more.remove();
+        };
       } else if (ui.tab === 'docs') {
         const pdfRow = r.pdfs.length ? `<div class="pdfs">${r.pdfs.map((x) => `<a class="tile pdf" href="/api/research/${encodeURIComponent(id)}/pdf/${encodeURIComponent(x.name)}" target="_blank" rel="noopener">📄 <span class="grow ellipsis">${esc(x.name)}</span><span class="small muted">${fsize(x.size)} · ${ago(x.mtime)}</span></a>`).join('')}</div>` : '';
         if (!r.docs.length) { el.innerHTML = pdfRow; return; }
@@ -4139,6 +4278,12 @@ async function renderConnections() {
     </div>`;
 
   view.onclick = async (e) => {
+    const lt = e.target.closest('[data-lacct]');
+    if (lt) {
+      const box = view.querySelector(`.lacc[data-lacc="${lt.dataset.lacct}"]`);
+      if (box) { box.hidden = !box.hidden; lt.setAttribute('aria-expanded', String(!box.hidden)); lt.querySelector('.lchev').textContent = box.hidden ? '▸' : '▾'; }
+      return;
+    }
     const c = e.target.closest('[data-copy]');
     if (c) { navigator.clipboard.writeText(c.dataset.copy).then(() => toast(__("Đã chép lệnh")), () => toast(c.dataset.copy)); return; }
     const b = e.target.closest('button'); if (!b) return;

@@ -1204,5 +1204,47 @@
 "Chưa có tin nhắn nào.": "Aún no hay mensajes.",
 "Hàng đợi tạm dừng: {0}": "Cola en pausa: {0}",
 "Hàng đợi đã đủ {0} tin": "La cola está llena ({0} mensajes)",
-"Tin này không còn trong hàng đợi": "Este mensaje ya no está en la cola"
+"Tin này không còn trong hàng đợi": "Este mensaje ya no está en la cola",
+"Xem thêm {0} việc": {
+"one": "Mostrar {0} tarea más",
+"other": "Mostrar {0} tareas más"
+},
+"Tìm trong nhật ký": "Buscar en el registro",
+"Thu gọn tất cả": "Contraer todo",
+"Xem thêm {0} dòng": {
+"one": "Mostrar {0} línea más",
+"other": "Mostrar {0} líneas más"
+},
+"lần cuối {0}": "última {0}",
+"300 dòng mới nhất khớp": "Las 300 líneas más recientes que coinciden",
+"{0} dòng khớp": {
+"one": "{0} línea coincide",
+"other": "{0} líneas coinciden"
+},
+"<div class=\"empty\">Không có dòng nào khớp.</div>": "<div class=\"empty\">Ninguna línea coincide.</div>",
+"<div class=\"muted small\">Không có link nào đang mở.</div>": "<div class=\"muted small\">No hay enlaces activos.</div>",
+"Link đã thu hồi hoặc hết hạn ({0})": "Enlaces revocados o caducados ({0})",
+"{0} đang mở": {
+"one": "{0} activo",
+"other": "{0} activos"
+},
+"Chọn file để xem phiên bản…": "Elige un archivo para ver sus versiones…",
+" · có link cho sửa": " · tiene un enlace editable",
+"Xem tất cả {0} bản": "Mostrar las {0} versiones",
+"Xem các ngày cũ hơn ({0} ngày)": {
+"one": "Mostrar días anteriores ({0} día)",
+"other": "Mostrar días anteriores ({0} días)"
+},
+"+{0} thẻ": {
+"one": "+{0} etiqueta",
+"other": "+{0} etiquetas"
+},
+"Bớt thẻ": "Menos etiquetas",
+"Xem thêm {0} paper": {
+"one": "Mostrar {0} artículo más",
+"other": "Mostrar {0} artículos más"
+},
+"tr. {0}/{1}": "pág. {0}/{1}",
+"tr. {0}": "pág. {0}",
+", hiện 10": ", se muestran 10"
 }

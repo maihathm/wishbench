@@ -599,6 +599,7 @@ try {
     const r = await fetch(shareUrl);
     assert(r.status === 410, `link thu hồi phải trả 410, thấy ${r.status}`);
     await page.reload();
+    if (!(await page.locator('#accCard').evaluate((d) => d.open))) await page.locator('#accCard > summary').click();
     await page.locator('#acc', { hasText: 'password-wrong' }).waitFor();
     await page.locator('#acc', { hasText: 'revoked' }).waitFor();
   });

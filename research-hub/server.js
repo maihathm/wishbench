@@ -2084,13 +2084,30 @@ app.get('/preview/shares/*rest', wrap(async (req, res) => {
   res.sendFile(target);
 }));
 
+// Nhật ký: ?days → danh sách ngày {day, count, last}; ?day=YYYY-MM-DD → các dòng của ngày đó; ?q= → tìm (300 dòng mới nhất).
+// tz = getTimezoneOffset() của trình duyệt (phút), để chia ngày theo giờ của người xem.
 app.get('/api/activity', wrap(async (req, res) => {
   let lines = [];
-  try { lines = (await fsp.readFile(LOG, 'utf8')).trim().split('\n'); } catch {}
-  res.json(lines.slice(-60).reverse().map((l) => {
-    const [ts, who, ...msg] = l.split(' | ');
-    return { ts, who, msg: msg.join(' | ') };
-  }));
+  try { lines = (await fsp.readFile(LOG, 'utf8')).split('\n').filter((l) => l.trim()); } catch {}
+  const parse = (l) => { const [ts, who, ...msg] = l.split(' | '); return { ts, who, msg: msg.join(' | ') }; };
+  const tz = Math.max(-840, Math.min(840, Number(req.query.tz) || 0));
+  const dayOf = (ts) => { const t = Date.parse(ts); return Number.isFinite(t) ? new Date(t - tz * 60000).toISOString().slice(0, 10) : String(ts || '').slice(0, 10); };
+  const fold = (x) => String(x || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  if (req.query.days !== undefined) {
+    const m = new Map();
+    for (const l of lines) {
+      const e = parse(l), d = dayOf(e.ts), x = m.get(d);
+      if (x) { x.count++; if (String(e.ts) > String(x.last)) x.last = e.ts; } else m.set(d, { day: d, count: 1, last: e.ts });
+    }
+    return res.json([...m.values()].sort((a, b) => b.day.localeCompare(a.day)));
+  }
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : '';
+  const q = fold(String(req.query.q || '').trim().slice(0, 200));
+  if (day || q) {
+    const out = lines.map(parse).filter((e) => (!day || dayOf(e.ts) === day) && (!q || fold(`${e.who} ${e.msg}`).includes(q)));
+    return res.json(out.reverse().slice(0, day ? 5000 : 300));
+  }
+  res.json(lines.slice(-60).reverse().map(parse));
 }));
 
 app.get('/api/chats', wrap(async (req, res) => {
