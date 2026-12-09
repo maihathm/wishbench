@@ -1335,5 +1335,11 @@
 "Không có agent nào sẵn sàng": "没有可用的智能体",
 "Đăng bản tin lỗi: {0}": "发布简报出错：{0}",
 "Đã đưa bản tin vào site/ ({0}) nhưng push lỗi: {1}": "简报已放入 site/（{0}），但 push 出错：{1}",
-"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "news/{0}.md 的简报已就绪，但没有可发布的 site/（git）"
+"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "news/{0}.md 的简报已就绪，但没有可发布的 site/（git）",
+"Đang kiểm tra việc cần xử lý…": "正在检查待处理事项…",
+"Thực tế chỉ còn {0}%: bị giới hạn bởi quota {1}.": "实际只剩 {0}%：受 {1} 配额限制。",
+"còn: 5 giờ {0}% · tuần {1}%": "剩余：5 小时 {0}% · 每周 {1}%",
+"còn {0}%": "剩余 {0}%",
+"{0}: còn {1}% quota {2}": "{0}：{2} 配额剩余 {1}%",
+"{0}: sắp hết quota (còn {1}%)": "{0}：配额即将用完（剩余 {1}%）"
 }

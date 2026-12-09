@@ -395,7 +395,7 @@ function parseAgentLine(agent, obj, job) {
     // Claude Code báo trạng thái giới hạn gói (5 giờ / tuần): giữ lại để cảnh báo trước khi hết.
     if (obj.type === 'rate_limit_event' && obj.rate_limit_info && typeof obj.rate_limit_info === 'object') {
       const q = quotaInfo(obj.rate_limit_info);
-      if (q && JSON.stringify(q) !== JSON.stringify(job.quota || null)) { job.quota = q; usageCache = null; out.push({ t: 'quota', ...q }); }
+      if (q && JSON.stringify(q) !== JSON.stringify(job.quota || null)) { job.quota = q; usageDirty(); out.push({ t: 'quota', ...q }); }
     }
   } else if (baseAgent(agent) === 'codex') {
     if (obj.type === 'thread.started' && obj.thread_id) job.session = obj.thread_id;
@@ -1885,7 +1885,9 @@ app.get('/plugins/:id/ui{/*rest}', wrap(async (req, res) => {
 }));
 
 // ---------- sổ dùng quota theo agent/tài khoản (log cục bộ của từng CLI + số lần chạy qua Hub) ----------
-let usageCache = null;
+let usageCache = null, usageJob = null;
+// Lượt chạy vừa báo quota mới: lần đọc sau phải tính lại ngay (cảnh báo không được dùng bản cũ).
+const usageDirty = () => { if (usageCache) usageCache.at = usageCache.made = 0; };
 async function hubRuns() {
   const out = {};
   const since = Date.now() - 7 * 86400e3;
@@ -1914,12 +1916,27 @@ app.post('/api/usage/claude-statusline', ownerOnly, wrap(async (req, res) => {
   await appendLog('Bạn', `${req.body?.action === 'uninstall' ? 'Tắt' : 'Bật'} status line ghi quota cho ${AGENTS[id].label}`);
   res.json({ ok: true, ...r, file: undefined });
 }));
+// Đọc log của các agent mất từ vài trăm ms đến vài giây. Bản dưới 1 phút trả luôn; bản dưới 30 phút
+// cũng trả luôn rồi tính lại ở nền; chỉ khi chưa có hoặc quá cũ (hoặc fresh) mới bắt người gọi chờ.
 async function usageData(fresh = false) {
-  if (usageCache && Date.now() - usageCache.at < 60000 && !fresh) return usageCache.data;
+  const c = usageCache;
+  if (c && !fresh) {
+    if (Date.now() - c.at < 60000) return c.data;
+    if (Date.now() - c.made < 30 * 60000) { refreshUsage().catch((e) => console.error('usage:', e.message)); return c.data; }
+  }
+  return refreshUsage();
+}
+function refreshUsage() {
+  return (usageJob ||= computeUsage().finally(() => { usageJob = null; }));
+}
+async function computeUsage() {
   refreshAccounts();
-  const runs = await hubRuns();
-  const list = [];
-  for (const [id, a] of Object.entries(AGENTS)) {
+  const [runs, list] = await Promise.all([hubRuns(), Promise.all(Object.entries(AGENTS).map(([id, a]) => agentUsage(id, a)))]);
+  for (const x of list) x.hub = runs[x.id] || { day: 0, week: 0, lastLimit: null, quota: null };
+  usageCache = { at: Date.now(), made: Date.now(), data: { at: new Date().toISOString(), agents: list } };
+  return usageCache.data;
+}
+async function agentUsage(id, a) {
     const base = baseAgent(id);
     let u = { available: false };
     try {
@@ -1933,10 +1950,7 @@ async function usageData(fresh = false) {
       } else if (base === 'agy' && a.available) u = await agyUsage();
       else if (base === 'codex') u = await codexUsage(codexHome(id)); // codex@<tên>: đọc đúng CODEX_HOME của tài khoản đó
     } catch (e) { u = { available: false, error: e.message }; }
-    list.push({ id, label: a.label, kind: base, installed: !!a.available, usage: u, hub: runs[id] || { day: 0, week: 0, lastLimit: null, quota: null } });
-  }
-  usageCache = { at: Date.now(), data: { at: new Date().toISOString(), agents: list } };
-  return usageCache.data;
+    return { id, label: a.label, kind: base, installed: !!a.available, usage: u };
 }
 // Cảnh báo quota/chi tiêu cho hộp Cần xử lý: gói Claude/Codex sắp hết hoặc vừa hết, kết nối API gần chạm hạn mức tháng.
 const WIN = (m) => (m >= 9000 ? 'tuần' : m >= 1000 ? 'ngày' : `${Math.round(m / 60)} giờ`);
@@ -1947,16 +1961,16 @@ async function quotaAlerts() {
     if (!a.installed) continue;
     for (const w of a.usage?.windows || []) {
       if (w.stale || !(w.usedPercent >= 80)) continue;
-      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: đã dùng ${Math.round(w.usedPercent)}% quota ${w.label}`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
+      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}% quota ${w.label}`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
     }
     const L = a.usage?.limits;
     for (const w of [L?.primary, L?.secondary]) {
       if (!w || w.stale || !(w.usedPercent >= 80)) continue;
-      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: đã dùng ${Math.round(w.usedPercent)}% quota ${WIN(w.windowMinutes || 0)}`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
+      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}% quota ${WIN(w.windowMinutes || 0)}`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
     }
     const q = a.hub?.quota;
     if (q && (!q.resetsAt || Date.parse(q.resetsAt) > now) && now - Date.parse(q.at) < 7 * 86400e3) {
-      const t = q.status === 'rejected' ? `${a.label}: đã hết quota${q.kind ? ` (${q.kind})` : ''}` : `${a.label}: sắp hết quota${q.util != null ? ` (${q.util}%)` : ''}`;
+      const t = q.status === 'rejected' ? `${a.label}: đã hết quota${q.kind ? ` (${q.kind})` : ''}` : `${a.label}: sắp hết quota${q.util != null ? ` (còn ${Math.max(0, 100 - q.util)}%)` : ''}`;
       out.push({ kind: 'quota', level: 'warn', title: t, sub: q.resetsAt ? `Làm mới lúc ${hhmm(q.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
     } else if (a.hub?.lastLimit && now - Date.parse(a.hub.lastLimit) < 5 * 3600e3) {
       out.push({ kind: 'quota', level: 'warn', title: `${a.label}: báo hết quota lúc ${hhmm(a.hub.lastLimit)}`, sub: 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
@@ -2789,6 +2803,8 @@ app.listen(PORT, HOST, async () => {
   pauseQueuesOnBoot().catch((e) => console.error('queue boot:', e.message));
   // Lịch tự động: kiểm tra mỗi 30 giây (test đặt nhanh hơn bằng HUB_ROUTINE_TICK_MS).
   setInterval(routineTick, Math.max(200, Number(process.env.HUB_ROUTINE_TICK_MS) || 30000)).unref();
+  // Tính sẵn quota lúc khởi động để lần mở Tổng quan đầu tiên không phải chờ đọc log.
+  setTimeout(() => usageData().catch((e) => console.error('usage:', e.message)), 1500).unref();
   if (AUTH_MODE === 'none' && !LOOPBACK_HOST.test(HOST)) {
     console.warn(`\n!!! CẢNH BÁO: HUB_AUTH=none mà đang lắng nghe trên ${HOST} (không phải localhost).\n!!! Ai vào được địa chỉ này đều dùng được Hub và agent với toàn quyền. Chỉ dùng khi phát triển.\n`);
   }

@@ -1335,5 +1335,11 @@
 "Không có agent nào sẵn sàng": "준비된 에이전트가 없습니다",
 "Đăng bản tin lỗi: {0}": "브리핑 게시 오류: {0}",
 "Đã đưa bản tin vào site/ ({0}) nhưng push lỗi: {1}": "브리핑을 site/에 넣었지만({0}) push 오류: {1}",
-"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "news/{0}.md 브리핑은 준비됐지만 올릴 site/(git)가 없습니다"
+"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "news/{0}.md 브리핑은 준비됐지만 올릴 site/(git)가 없습니다",
+"Đang kiểm tra việc cần xử lý…": "처리할 항목 확인 중…",
+"Thực tế chỉ còn {0}%: bị giới hạn bởi quota {1}.": "실제로는 {0}%만 남음: {1} 한도에 걸립니다.",
+"còn: 5 giờ {0}% · tuần {1}%": "남음: 5시간 {0}% · 주간 {1}%",
+"còn {0}%": "{0}% 남음",
+"{0}: còn {1}% quota {2}": "{0}: {2} 한도 {1}% 남음",
+"{0}: sắp hết quota (còn {1}%)": "{0}: 한도 거의 소진 ({1}% 남음)"
 }

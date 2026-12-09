@@ -10,7 +10,7 @@ import YAML from 'yaml';
 import { search, fold } from '../core/search.mjs';
 import { pluginManager, statusText, PERM_LABEL, ID_RE } from '../core/plugins.mjs';
 import { research } from '../research.js';
-import { claudeUsage, codexUsage } from '../core/usage.mjs';
+import { claudeUsage, codexUsage, agyUsage } from '../core/usage.mjs';
 import { gpuStatus, duration as gpuDuration } from '../core/gpu.mjs';
 import os from 'node:os';
 
@@ -53,7 +53,7 @@ Chi tiết: mynas help <lệnh>   (ví dụ: mynas help plugin, mynas help layer
   memory: 'mynas memory                      in memory/MEMORY.md (đã duyệt)\nmynas memory propose <slug> --type user|feedback|project|reference --desc "một dòng" [--source "chat …"]  < thân\nChỉ ghi vào memory/_proposed/; người dùng duyệt trên Hub.',
   log: 'mynas log "<việc đã làm>" [--agent claude|codex|agy]   thêm một dòng vào activity.log',
   gpu: 'mynas gpu [--json]   GPU trên máy này và các máy SSH trong ~/.config/mynas-hub/gpu-hosts.json (env GPU_HOSTS):\nmức dùng, VRAM, nhiệt độ, GPU rảnh (tải < 10% và VRAM < 10%), job đang chạy (user, pid, thời gian). Chỉ đọc.\nFile máy: [{"name":"server-a","ssh":"user@host","port":22}] (cần khóa SSH, không hỏi mật khẩu).',
-  usage: 'mynas usage   Quota còn lại của Claude (token khung 5 giờ, theo tài khoản) và Codex (% 5 giờ, % tuần). Xem trước khi giao việc lớn hoặc bàn giao.',
+  usage: 'mynas usage   Quota còn lại của Claude (token khung 5 giờ, theo tài khoản), Codex (% còn của 5 giờ và tuần) và Antigravity. Xem trước khi giao việc lớn hoặc bàn giao.',
   plugin: `mynas plugin list                  plugin đã cài, trạng thái, lệnh
 mynas plugin new <id> [--name "…"]  tạo khung plugin trong plugins/_proposed/<id>/
 mynas plugin check <id>            kiểm tra manifest, nạp mã trong sandbox, chạy test()
@@ -296,6 +296,8 @@ switch (cmd) {
     const dirs = [['claude', process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')]];
     try { for (const e of fs.readdirSync(accDir, { withFileTypes: true })) if (e.isDirectory()) dirs.push([`claude@${e.name}`, path.join(accDir, e.name)]); } catch {}
     const data = {}, L = [];
+    // Phần CÒN LẠI của từng khung (giống Codex, Antigravity tự hiển thị); khung đã qua giờ reset là còn 100%.
+    const left = (x) => (x ? (x.stale ? '100% (đã reset)' : `${Math.max(0, 100 - Math.round(x.usedPercent))}%${x.resetsAt ? ` (reset ${t(x.resetsAt)})` : ''}`) : '?');
     for (const [id, dir] of dirs) {
       const u = await claudeUsage(dir); data[id] = u;
       if (!u.available) continue;
@@ -303,10 +305,10 @@ switch (cmd) {
     }
     const c = await codexUsage(); data.codex = c;
     if (c.available) {
-      const w = (x) => (x ? (x.stale ? 'đã reset' : `${Math.round(x.usedPercent)}%${x.resetsAt ? ` (reset ${t(x.resetsAt)})` : ''}`) : '?');
-      L.push(`codex: ${c.limits ? `5 giờ ${w(c.limits.primary)} · tuần ${w(c.limits.secondary)}` : 'chưa có số liệu giới hạn'} · 24 giờ ${k(c.day)} token`);
+      L.push(`codex: ${c.limits ? `còn 5 giờ ${left(c.limits.primary)} · tuần ${left(c.limits.secondary)}` : 'chưa có số liệu giới hạn'} · 24 giờ ${k(c.day)} token`);
     }
-    L.push('agy: không có số liệu cục bộ.');
+    const a = await agyUsage(); data.agy = a;
+    L.push(a.available ? `agy: ${a.windows.length ? `còn ${a.windows.slice(0, 6).map((x) => `${x.label} ${left(x)}`).join(' · ')}` : 'chưa có số liệu'}` : `agy: ${a.missing ? 'chưa cài' : a.error}`);
     print(L.join('\n'), data);
     break;
   }

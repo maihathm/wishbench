@@ -1405,12 +1405,12 @@ try {
     if (cx?.installed) {
       assert(cx.usage.limits.secondary.usedPercent === 97, 'không đọc được % tuần của Codex');
       await page.goto(`${HUB}/#/`);
-      await page.locator('#usage .urow[data-agent="codex"] .meter', { hasText: '97%' }).waitFor();
+      await page.locator('#usage .urow[data-agent="codex"] .meter', { hasText: 'còn 3%' }).waitFor();
     }
     await page.goto(`${HUB}/#/`);
     await page.locator('#usage .urow[data-agent="claude"]', { hasText: 'Khung 5 giờ' }).waitFor();
     const out = execFileSync(process.execPath, [path.join(APP, 'bin/mynas.mjs'), 'usage'], { env: { ...env, HUB_ROOT: ROOT }, encoding: 'utf8' });
-    assert(/claude: khung 5 giờ 3K token/.test(out) && /tuần 97%/.test(out), `mynas usage sai: ${out}`);
+    assert(/claude: khung 5 giờ 3K token/.test(out) && /tuần 3%/.test(out), `mynas usage sai: ${out}`);
   });
 
   await step('Trang GPU: máy cục bộ + SSH, GPU rảnh, job, máy lỗi, bỏ qua tên host độc, CLI mynas gpu', async () => {
@@ -1751,7 +1751,7 @@ try {
     assert(conn.providers.find((p) => p.id === 'fakeoa').month.usd > 0.1, 'Kết nối không hiện chi tiêu tháng');
     const att = (await keep('/api/attention')).json.items;
     assert(att.some((x) => x.kind === 'spend' && /fakeoa đã chạm hạn mức/.test(x.title)), 'thiếu cảnh báo hạn mức');
-    assert(att.some((x) => x.kind === 'quota' && /sắp hết quota \(86%\)/.test(x.title)), `thiếu cảnh báo quota: ${JSON.stringify(att.map((x) => x.title))}`);
+    assert(att.some((x) => x.kind === 'quota' && /sắp hết quota \(còn 14%\)/.test(x.title)), `thiếu cảnh báo quota: ${JSON.stringify(att.map((x) => x.title))}`);
     await page.goto(`${HUB}/#/connections`);
     await page.locator('[data-pspend="fakeoa"]', { hasText: '/ $0.100' }).waitFor();
     // Gỡ hạn mức để các bước sau không bị chặn.
@@ -1775,9 +1775,11 @@ try {
     const ag = u.agents.find((a) => a.id === 'agy').usage;
     assert(ag.windows?.[0]?.label === 'Gemini 3 Pro' && ag.windows[0].usedPercent === 45 && ag.windows[1].usedPercent === 10, `agy usage sai: ${JSON.stringify(ag)}`);
     const att = (await keep('/api/attention')).json.items;
-    assert(att.some((x) => x.kind === 'quota' && /Claude Code: đã dùng 83% quota tuần/.test(x.title)), `thiếu cảnh báo 83%: ${JSON.stringify(att.map((x) => x.title))}`);
+    assert(att.some((x) => x.kind === 'quota' && /Claude Code: còn 17% quota tuần/.test(x.title)), `thiếu cảnh báo 83%: ${JSON.stringify(att.map((x) => x.title))}`);
     await page.goto(`${HUB}/#/`);
-    await page.locator('#usage .urow[data-agent="claude"]', { hasText: '83%' }).waitFor();
+    await page.locator('#usage .urow[data-agent="claude"]', { hasText: 'còn 17%' }).waitFor();
+    await page.locator('#usage .urow[data-agent="agy"]', { hasText: 'còn 55%' }).waitFor(); // used 45% → còn 55%; remaining_fraction 0.9 → còn 90%
+    await page.locator('#usage .urow[data-agent="agy"]', { hasText: 'còn 90%' }).waitFor();
     await page.locator('#usage .urow[data-agent="agy"]', { hasText: 'Gemini 3 Pro' }).waitFor();
     await shot('44-quota-claude-agy', false);
     const off = await keep('/api/usage/claude-statusline', { method: 'POST', body: JSON.stringify({ agent: 'claude', action: 'uninstall' }) });

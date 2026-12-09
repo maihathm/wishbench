@@ -1473,5 +1473,11 @@
 "Không có agent nào sẵn sàng": "No agent is ready",
 "Đăng bản tin lỗi: {0}": "Publishing the digest failed: {0}",
 "Đã đưa bản tin vào site/ ({0}) nhưng push lỗi: {1}": "The digest is in site/ ({0}) but the push failed: {1}",
-"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "The digest in news/{0}.md is ready, but there is no site/ (git) to publish to"
+"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "The digest in news/{0}.md is ready, but there is no site/ (git) to publish to",
+"Đang kiểm tra việc cần xử lý…": "Checking what needs you…",
+"Thực tế chỉ còn {0}%: bị giới hạn bởi quota {1}.": "Effectively only {0}% left: limited by the {1} quota.",
+"còn: 5 giờ {0}% · tuần {1}%": "left: 5h {0}% · week {1}%",
+"còn {0}%": "{0}% left",
+"{0}: còn {1}% quota {2}": "{0}: {1}% of the {2} quota left",
+"{0}: sắp hết quota (còn {1}%)": "{0}: quota nearly used up ({1}% left)"
 }

@@ -32,6 +32,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **First market plugin**: `ai-pulse` (AI digest from Hugging Face Trending Papers, Papers With Code, Trendshift, GitHub Trending, Hacker News and tech blogs), from [maihathm/wishbench-plugins](https://github.com/maihathm/wishbench-plugins). Unreviewed, shown as Untrusted like every market plugin.
 
 ### Changed
+- Agent quota is shown as what is left ("62% left"), the way Codex and Antigravity show it, instead of what was used. A window past its reset counts as 100% left, and when one window is nearly used up the card says that it is the real limit (a weekly quota at 2% caps you even if the 5-hour window is full). Alerts read "N% left" too.
+- Pages show up sooner. Overview draws as soon as its own data arrives and fills "Needs you" and agent quota when they come (showing the last values meanwhile); the Hub keeps quota numbers warm and refreshes them in the background instead of making a page wait for log parsing, and reads each agent's logs in parallel. The chat page loads the conversation, the chat list and agent status in parallel and fetches the conversation once instead of twice. Activity loads today's lines together with the list of days, and memory history is loaded with the page.
 - Switching pages quickly no longer shows the previous page: a slow page (Overview waiting for quota data, for example) checks that it is still the current page before drawing.
 - Undoing a memory change replaces the file atomically (the current version is copied to `.trash/` first), so the memory never briefly disappears.
 - A finished agent run is saved before it stops counting as running, so a client that sees "not running" also sees the review state (fixes a flaky e2e step).

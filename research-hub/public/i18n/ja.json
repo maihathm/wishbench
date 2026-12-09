@@ -1335,5 +1335,11 @@
 "Không có agent nào sẵn sàng": "使えるエージェントがありません",
 "Đăng bản tin lỗi: {0}": "ダイジェストの公開に失敗: {0}",
 "Đã đưa bản tin vào site/ ({0}) nhưng push lỗi: {1}": "ダイジェストは site/ に入りました（{0}）が push に失敗: {1}",
-"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "news/{0}.md のダイジェストはできましたが、公開先の site/（git）がありません"
+"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "news/{0}.md のダイジェストはできましたが、公開先の site/（git）がありません",
+"Đang kiểm tra việc cần xử lý…": "対応が必要な項目を確認中…",
+"Thực tế chỉ còn {0}%: bị giới hạn bởi quota {1}.": "実質残り {0}%：{1} の上限が先に来ます。",
+"còn: 5 giờ {0}% · tuần {1}%": "残り：5時間 {0}% · 週 {1}%",
+"còn {0}%": "残り {0}%",
+"{0}: còn {1}% quota {2}": "{0}：{2} の残り {1}%",
+"{0}: sắp hết quota (còn {1}%)": "{0}：上限間近（残り {1}%）"
 }

@@ -1476,5 +1476,11 @@
 "Không có agent nào sẵn sàng": "No hay ningún agente listo",
 "Đăng bản tin lỗi: {0}": "Error al publicar el resumen: {0}",
 "Đã đưa bản tin vào site/ ({0}) nhưng push lỗi: {1}": "El resumen está en site/ ({0}), pero el push falló: {1}",
-"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "El resumen de news/{0}.md está listo, pero no hay site/ (git) donde publicarlo"
+"Bản tin ở news/{0}.md đã sẵn sàng nhưng chưa có site/ (git) để đăng": "El resumen de news/{0}.md está listo, pero no hay site/ (git) donde publicarlo",
+"Đang kiểm tra việc cần xử lý…": "Comprobando qué requiere tu atención…",
+"Thực tế chỉ còn {0}%: bị giới hạn bởi quota {1}.": "En la práctica solo queda {0}%: lo limita la cuota {1}.",
+"còn: 5 giờ {0}% · tuần {1}%": "queda: 5 h {0}% · semana {1}%",
+"còn {0}%": "queda {0}%",
+"{0}: còn {1}% quota {2}": "{0}: queda {1}% de la cuota {2}",
+"{0}: sắp hết quota (còn {1}%)": "{0}: cuota casi agotada (queda {1}%)"
 }

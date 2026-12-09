@@ -57,7 +57,7 @@
 
 | あなたが… | 得られるもの… |
 |---|---|
-| **学生・研究者** | 論文ライブラリ（論文ごとのフォルダー、ページ単位のノート、ノートの写真、PDF）、リモート実験パイプラインのダッシュボード、回答前にあなたのノートを読むエージェント。 |
+| **学生・研究者** | 論文ライブラリ（論文ごとのフォルダー、ページ単位のノート、手書きノートの写真、PDF）、リモート実験パイプラインのダッシュボード、回答前にあなたのノートを読むエージェント。 |
 | **開発者** | 前後 diff とファイル単位の取り消しができるエージェントのタスクボード、`mynas` CLI、ツール 1 つの MCP サーバー、サンドボックス化されたプラグイン、ビルド不要のコードベース。 |
 | **ライター・ブロガー** | `blog/_drafts/` の下書きとプレーンな Markdown のノート。エージェントは下書きや推敲を手伝いますが、何も公開しません。オプションで、毎日の AI ダイジェスト（論文・リポジトリ・ニュース 10 件をベトナム語と英語で要約）を Hub がチェックして GitHub Pages サイトに公開します。 |
 | **ホームラボ・セルフホスト派** | Docker Compose、systemd ユニット、Tailscale Serve/Funnel のレシピ、ローカルと SSH ホストの GPU ページ、エージェント契約のクォータ台帳。 |
@@ -118,7 +118,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 <td valign="top">
 
 **GPU ページとクォータ台帳**<br>
-ローカル GPU と SSH ホスト：空き GPU、VRAM、実行中のジョブ（読み取り専用、固定コマンド）。Claude Code の 5 時間ウィンドウごとのトークン量と Codex の制限率を、ローカルログから読み取ります。
+ローカル GPU と SSH ホスト：空き GPU、VRAM、実行中のジョブ（読み取り専用、固定コマンド）。エージェントのクォータは残量で表示します：Claude Code の 5 時間ウィンドウごとのトークン量（ステータスラインがあれば残り %）、Codex の 5 時間・週ごとの残り %、Antigravity は `agy usage` から。
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/gpu-dark.webp"><img src="docs/screenshots/ja/gpu-light.webp" alt="GPU ページ"></picture>
 </td>
@@ -141,7 +141,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 <td valign="top">
 
 **ログインとロール**<br>
-パスワードログイン（最初のオーナーはワンタイム設定コードが必要）、オーナー/メンバーのロール、ログイン試行の制限。Tailscale の ID も利用できます。
+パスワードログイン（最初のオーナーはワンタイムのセットアップコードが必要）、オーナー/メンバーのロール、ログイン試行の制限。Tailscale の ID も利用できます。
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/login-dark.webp"><img src="docs/screenshots/ja/login-light.webp" alt="Login"></picture>
 </td>
@@ -151,7 +151,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 <details>
 <summary><b>その他の機能</b></summary>
 
-- **接続ページ（Kết nối）**：どのエージェント CLI がインストール済みか、バージョン、ログイン状態を表示。Claude の追加アカウント（`claude setup-token` または `.credentials.json`）と Codex アカウント（`auth.json`、それぞれ専用の `CODEX_HOME`）を一括インポートとセットアップガイド付きで追加でき、API プロバイダー（Anthropic、任意の OpenAI 互換エンドポイント）も追加できます。キーはサーバーに残ります。
+- **接続ページ**：どのエージェント CLI がインストール済みか、バージョン、ログイン状態を表示。Claude の追加アカウント（`claude setup-token` または `.credentials.json`）と Codex アカウント（`auth.json`、それぞれ専用の `CODEX_HOME`）を一括インポートとセットアップガイド付きで追加でき、API プロバイダー（Anthropic、任意の OpenAI 互換エンドポイント）も追加できます。キーはサーバーに残ります。
 - **モデル選択**：チャット、タスク、引き継ぎごとにモデル（CLI が対応していれば effort も）を選択。各回答とタスクカードに表示されます。
 - **外観**：ユーザーごとのテーマ、アクセントカラー、密度、背景（プリセットのグラデーションまたは自分の画像。文字が読みやすいよう暗さとぼかしを調整）。
 - **組み込み API エージェント**：API モデル向けに、Hub が 5 つのツール（`list_dir`、`read_file`、`search`、`write_file`、`append_log`）を持つ独自のエージェントループを実行します。書き込みは `notes/`、`blog/`、`cv/`、`inbox/`、`shares/`、`views/`、`papers/<slug>/`（論文ノートは追記のみ）に限られます。シェルなし、ネットワークなし。CLI エージェントと同じスナップショット、取り消し、レビューがあります。
@@ -211,7 +211,7 @@ irm https://raw.githubusercontent.com/maihathm/wishbench/main/install.ps1 | iex
 
 `-Docker` で Docker を使います。既定では Hub と共有サービスを非表示の Node プロセスで動かし、サインイン時に自動起動します（スタートアップフォルダーの `Wishbench.cmd`。`-NoAutostart` で省略）。その他のオプション: `-Dir`、`-Port`、`-NoStart`（[`install.ps1`](install.ps1) をダウンロードして `./install.ps1 -Docker` のように実行）。
 
-ワークスペースを `~/wishbench`、コードを `~/wishbench/apps` に置き、`http://127.0.0.1:8787` で Hub を起動して、初回ログイン用のワンタイム設定コードを表示します。オプションは `bash -s --` の後に：`--docker`、`--native`、`--dir DIR`、`--port N`、`--no-start`。sudo は使わず、127.0.0.1 以外にポートを開きません。先に中身を読みたい場合は [`install.sh`](install.sh) をダウンロードして `bash install.sh` を実行してください。手動で行う場合の同じ手順：
+ワークスペースを `~/wishbench`、コードを `~/wishbench/apps` に置き、`http://127.0.0.1:8787` で Hub を起動して、初回ログイン用のワンタイムのセットアップコードを表示します。オプションは `bash -s --` の後に：`--docker`、`--native`、`--dir DIR`、`--port N`、`--no-start`。sudo は使わず、127.0.0.1 以外にポートを開きません。先に中身を読みたい場合は [`install.sh`](install.sh) をダウンロードして `bash install.sh` を実行してください。手動で行う場合の同じ手順：
 
 **Docker（推奨）。** 最も隔離された構成です。エージェントに見えるのはマウントしたワークスペースとコンテナ自身のホームだけ。イメージには Claude Code と Codex が入っています。`docker compose exec -it research-hub claude` / `codex login --device-auth` でログインするか、**接続**ページから（`claude setup-token` のトークン、Codex の `auth.json`）。詳細、GPU、制限：[docker/README.md](docker/README.md)。
 
@@ -286,7 +286,7 @@ Hub 自体を公開 Funnel や公開ポートに置かないでください。�
 
 ## エージェントを接続する
 
-Hub で **Kết nối**（接続）を開きます。誰でも閲覧でき、変更できるのはオーナーだけです。
+Hub で **接続** ページを開きます。誰でも閲覧でき、変更できるのはオーナーだけです。
 
 | 種類 | 方法 | 認証情報の保存先 |
 |---|---|---|
@@ -342,7 +342,7 @@ Hub で **Kết nối**（接続）を開きます。誰でも閲覧でき、変
 
 **守られるもの：** Hub は `127.0.0.1` で待ち受け、ログイン（パスワードまたは Tailscale の ID）を要求します。`Host` チェックで DNS リバインディングを防ぎ、すべての書き込みに `x-hub: 1` ヘッダーが必要（CSRF 対策）。UI には厳格な CSP（`script-src 'self'`）、プレビューにはサンドボックス CSP を適用。`private/` と `.share/` は配信もエージェントへの提供もしません。承認記録、スナップショット、ユーザー、セッション、API キーはワークスペース外の `~/.config/mynas-hub/` にあります。プラグインは Node の権限モデルとサンドボックス iframe で動作し、共有リンクはオーナーの操作です。
 
-**モード。** **USER**（既定）はこの README の説明どおりで、エージェントは `apps/` のコードに触れず、`git` や `node` も実行できません。**DEV** は Wishbench 自体を開発する人向けです。オーナーが**設定 → モード**で（確認のうえ）有効にすると、Claude Code は `apps/` の編集と `node`/`npm test` の実行ができ、Antigravity は `apps/` に書き込めます。エージェントはコミットもプッシュもせず、公開リポジトリにもアクセスできません。Hub がエージェントの環境から git/GitHub の認証情報を取り除き、`git commit`/`push` と `gh` をブロックし、`tools/git-hooks/` の git hook も Hub のエージェントからのコミットとプッシュを拒否します。変更を確認してから自分でコミットしてください。`private/`、`.share/`、`site/` は引き続きブロックされます。有効な間はアプリ名の横に **DEV** バッジが出ます。`HUB_MODE=user|dev` でモードを固定できます（共有サーバー向け）。`node`/`npm` の実行は任意コードの実行と同じなので、DEV は自分で管理するマシンでだけ使ってください。
+**モード。** **USER**（既定）はこの README の説明どおりで、エージェントは `apps/` のコードに触れず、`git` や `node` も実行できません。**DEV** は Wishbench 自体を開発する人向けです。オーナーが**設定 → Hub モード**で（確認のうえ）有効にすると、Claude Code は `apps/` の編集と `node`/`npm test` の実行ができ、Antigravity は `apps/` に書き込めます。エージェントはコミットもプッシュもせず、公開リポジトリにもアクセスできません。Hub がエージェントの環境から git/GitHub の認証情報を取り除き、`git commit`/`push` と `gh` をブロックし、`tools/git-hooks/` の git hook も Hub のエージェントからのコミットとプッシュを拒否します。変更を確認してから自分でコミットしてください。`private/`、`.share/`、`site/` は引き続きブロックされます。有効な間はアプリ名の横に **DEV** バッジが出ます。`HUB_MODE=user|dev` でモードを固定できます（共有サーバー向け）。`node`/`npm` の実行は任意コードの実行と同じなので、DEV は自分で管理するマシンでだけ使ってください。
 
 **守られないもの：** CLI エージェントは OS ユーザーとして動くため、ツールリストやルールはリスクを減らしますが、乗っ取られたりプロンプトインジェクションを受けたエージェントを封じ込めはしません。Node 22 はプラグインのネットワークアクセスを遮断できません。コードは独立したセキュリティ監査を受けていません。
 
@@ -423,7 +423,7 @@ Hub と組み込み API エージェントなら可能です。OpenAI 互換プ�
 <details>
 <summary><b>Windows や macOS で動きますか？</b></summary>
 
-開発は Linux で行っています。CI は Ubuntu・Windows・macOS でスモークテスト（サーバー起動、ファイル、ファイル添付つきチャット、npm の `.cmd` シム経由のエージェント CLI、パスの検査）とインストーラーを実行します。Windows では `install.ps1`（Node.js または Docker Desktop）で入れてください。WSL2 でも動きます。Windows での違い: GPU ページは SSH 経由のマシンのみ監視し、systemd はありません（インストーラーはスタートアップフォルダーを使います）。報告や修正を歓迎します。
+開発は Linux で行っています。CI は Ubuntu・Windows・macOS でスモークテスト（サーバー起動、ファイル、ファイル添付つきチャット、npm の `.cmd` シム経由のエージェント CLI、パスの検査）とインストーラーを実行します。Windows では `install.ps1`（Node.js または Docker Desktop）で入れてください。WSL2 でも動きます。Windows での違い: GPU ページは SSH 経由のマシンのみ監視し、systemd はありません（インストーラーはスタートアップフォルダーを使います）。報告や修正を歓迎します。[テストへの協力方法](docs/help-test.md)（英語）を参照してください。
 </details>
 
 <details>

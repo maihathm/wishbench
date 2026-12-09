@@ -6,7 +6,7 @@
 
 **Trae una idea y algo de cuota. Tus agentes construyen el espacio de trabajo que quieres.**<br>
 **Trae tus agentes. Conserva tus datos. Revisa cada cambio.**<br>
-Un espacio de conocimiento autoalojado donde tú y cualquier agente de IA trabajáis sobre los mismos archivos de texto plano, y cada cambio que hace un agente se puede revisar y deshacer.
+Un espacio de conocimiento autoalojado donde tú y cualquier agente de IA trabajáis sobre los mismos archivos normales, y cada cambio que hace un agente se puede revisar y deshacer.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![CI](https://github.com/maihathm/wishbench/actions/workflows/ci.yml/badge.svg)](https://github.com/maihathm/wishbench/actions/workflows/ci.yml)
@@ -48,7 +48,7 @@ Un espacio de conocimiento autoalojado donde tú y cualquier agente de IA trabaj
 ## ¿Por qué Wishbench?
 
 - **Los archivos son la base de datos.** Notas, artículos, memoria y resultados son Markdown, YAML, JSON y PDF en una carpeta. `git`, `rsync`, `grep` y tu editor siguen funcionando. Sin servidor de base de datos.
-- **Usa cualquier agente.** Las CLI de Claude Code, Codex y Antigravity, o cualquier modelo por API (Anthropic, OpenAI, OpenRouter, Ollama, LM Studio, vLLM…), trabajan sobre los mismos archivos con las mismas reglas (`CLAUDE.md` / `AGENTS.md`). Cambiar de agente no pierde nada.
+- **Usa cualquier agente.** Las CLI de Claude Code, Codex y Antigravity, o cualquier modelo por API (Anthropic, OpenAI, OpenRouter, Ollama, LM Studio, vLLM…), trabajan sobre los mismos archivos con las mismas reglas (`CLAUDE.md` / `AGENTS.md`). Al cambiar de agente no se pierde nada.
 - **Revisa y luego conserva.** Cada ejecución de un agente tiene una instantánea de antes y después. Ves un diff por archivo y deshaces un archivo o la ejecución completa.
 - **Los agentes proponen, tú apruebas.** Lo que perdura (memoria, plugins) va a carpetas `_proposed/`; lo apruebas en la interfaz web. Los registros de aprobación viven fuera del espacio de trabajo, donde los agentes no pueden escribir.
 - **Funciona en tu máquina.** Un proceso de Node.js, sin paso de compilación, sin cuenta en la nube. Accede por Tailscale o por tu propio proxy inverso.
@@ -59,7 +59,7 @@ Un espacio de conocimiento autoalojado donde tú y cualquier agente de IA trabaj
 |---|---|
 | **Estudiante o investigador** | Una biblioteca de artículos (una carpeta por artículo, notas por página, fotos del cuaderno, PDF), un panel para un pipeline de experimentos remoto y agentes que leen tus notas antes de responder. |
 | **Desarrollador** | Un tablero de tareas de agentes con diffs antes/después y deshacer por archivo, la CLI `mynas`, un servidor MCP de una sola herramienta, plugins en sandbox y un código sin paso de compilación. |
-| **Escritor o blogger** | Borradores en `blog/_drafts/` y notas en Markdown simple, con agentes que ayudan a redactar y editar pero nunca publican nada. Opcional: un resumen diario de IA (10 papers, repos y noticias, resumidos en vietnamita e inglés) que el Hub revisa y publica en tu sitio de GitHub Pages. |
+| **Escritor o blogger** | Borradores en `blog/_drafts/` y notas en Markdown simple, con agentes que ayudan a redactar y editar pero nunca publican nada. Opcional: un resumen diario de IA (10 artículos, repositorios y noticias, resumidos en vietnamita e inglés) que el Hub revisa y publica en tu sitio de GitHub Pages. |
 | **Homelab / autoalojamiento** | Docker Compose, unidades systemd, recetas de Tailscale Serve/Funnel, una página de GPU para hosts locales y SSH, y un registro de cuota para tus suscripciones de agentes. |
 | **Equipo pequeño** | Inicio de sesión con contraseña y roles de propietario (owner) y miembro (member), un espacio compartido y enlaces con token, contraseña y caducidad para personas externas. |
 
@@ -118,7 +118,7 @@ Explora, sube, renombra y edita Markdown con vista previa. Se conservan versione
 <td valign="top">
 
 **Página de GPU y registro de cuota**<br>
-GPU locales y hosts SSH: GPU libres, VRAM, trabajos en curso (solo lectura, comandos fijos). Uso de tokens por ventana de 5 horas de Claude Code y % de límite de Codex, leídos de sus registros locales.
+GPU locales y hosts SSH: GPU libres, VRAM, trabajos en curso (solo lectura, comandos fijos). La cuota de los agentes se muestra como lo que queda: tokens de Claude Code por ventana de 5 horas (y % restante mediante su línea de estado), % restante de Codex en las ventanas de 5 horas y semanal, y Antigravity a partir de `agy usage`.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/gpu-dark.webp"><img src="docs/screenshots/es/gpu-light.webp" alt="Página de GPU"></picture>
 </td>
@@ -151,14 +151,14 @@ Login con contraseña, código de configuración de un solo uso para el primer p
 <details>
 <summary><b>Más funciones</b></summary>
 
-- **Página de Conexiones (Kết nối)**: muestra qué CLI de agentes están instaladas, su versión y si tienen sesión iniciada; añade cuentas extra de Claude (`claude setup-token` o `.credentials.json`) y de Codex (`auth.json`, cada una con su propio `CODEX_HOME`), con importación en bloque y una guía paso a paso; añade proveedores de API (Anthropic, cualquier endpoint compatible con OpenAI). Las claves se quedan en el servidor.
+- **Página de Conexiones**: muestra qué CLI de agentes están instaladas, su versión y si tienen sesión iniciada; añade cuentas extra de Claude (`claude setup-token` o `.credentials.json`) y de Codex (`auth.json`, cada una con su propio `CODEX_HOME`), con importación en bloque y una guía paso a paso; añade proveedores de API (Anthropic, cualquier endpoint compatible con OpenAI). Las claves se quedan en el servidor.
 - **Selector de modelo**: elige el modelo (y el esfuerzo, si la CLI lo admite) por chat, por tarea y por traspaso; se muestra en cada respuesta y en las tarjetas de tareas.
 - **Apariencia**: tema, color de acento, densidad y fondo por usuario (degradados predefinidos o tu propia imagen, con oscurecido y desenfoque para que el texto siga legible).
-- **Agente de API integrado**: para modelos por API, el Hub ejecuta su propio bucle de agente con cinco herramientas (`list_dir`, `read_file`, `search`, `write_file`, `append_log`). Solo escribe en `notes/`, `blog/`, `cv/`, `inbox/`, `shares/`, `views/` y `papers/<slug>/` (las notas de artículos solo se amplían al final). Sin shell, sin red. Mismas instantáneas, deshacer y revisión que los agentes CLI.
+- **Agente de API integrado**: para modelos por API, el Hub ejecuta su propio bucle de agente con cinco herramientas (`list_dir`, `read_file`, `search`, `write_file`, `append_log`). Solo escribe en `notes/`, `blog/`, `cv/`, `inbox/`, `shares/`, `views/` y `papers/<slug>/` (en las notas de artículos solo se puede añadir al final). Sin shell, sin red. Mismas instantáneas, deshacer y revisión que los agentes CLI.
 - **Inicio de sesión**: contraseña con roles propietario/miembro y un código de configuración de un solo uso, o identidad de Tailscale. Ver [Seguridad](#security-model).
 - **Servicio de compartir**: la única parte expuesta a internet. Enlaces con token a artefactos de `shares/` o a archivos del espacio de trabajo, con contraseña, caducidad, límite de visitas, revocación y enlaces editables con historial de versiones y diff.
 - **Servicio de ingesta**: un endpoint HTTPS (autenticación Basic, contraseñas con hash scrypt) que permite a un servidor de pipeline escribir un conjunto fijo de archivos en `research/<nombre>/` y recoger tus comentarios.
-- **CLI `mynas` y MCP de una herramienta**: búsqueda sin acentos, artículos, notas, contexto del pipeline, ideas descartadas, propuestas de memoria, plugins, uso, GPU. El servidor MCP expone una sola herramienta que llama a la CLI, para agentes sin shell. La herramienta de línea de comandos se llama `mynas` (su nombre histórico); `wishbench` es un alias del mismo comando.
+- **CLI `mynas` y MCP de una herramienta**: búsqueda que ignora las tildes, artículos, notas, contexto del pipeline, ideas descartadas, propuestas de memoria, plugins, uso, GPU. El servidor MCP expone una sola herramienta que llama a la CLI, para agentes sin shell. La herramienta de línea de comandos se llama `mynas` (su nombre histórico); `wishbench` es un alias del mismo comando.
 - **Paleta de comandos** (Ctrl+K), registro de actividad, bandeja de "pendientes", diseño para móvil.
 
 <p>
@@ -209,7 +209,7 @@ curl -fsSL https://raw.githubusercontent.com/maihathm/wishbench/main/install.sh 
 irm https://raw.githubusercontent.com/maihathm/wishbench/main/install.ps1 | iex
 ```
 
-Con `-Docker` usa Docker; si no, ejecuta el Hub y el servicio de enlaces como procesos Node ocultos que arrancan al iniciar sesión (un `Wishbench.cmd` en la carpeta Inicio; `-NoAutostart` lo omite). Otras opciones: `-Dir`, `-Port`, `-NoStart` (descarga [`install.ps1`](install.ps1) y ejecuta `./install.ps1 -Docker`).
+Con `-Docker` usa Docker; si no, ejecuta el Hub y el servicio de compartir como procesos Node ocultos que arrancan al iniciar sesión (un `Wishbench.cmd` en la carpeta Inicio; `-NoAutostart` lo omite). Otras opciones: `-Dir`, `-Port`, `-NoStart` (descarga [`install.ps1`](install.ps1) y ejecuta `./install.ps1 -Docker`).
 
 Crea el espacio de trabajo en `~/wishbench`, pone el código en `~/wishbench/apps`, arranca el Hub en `http://127.0.0.1:8787` y muestra el código de configuración de un solo uso para el primer inicio de sesión. Las opciones van tras `bash -s --`: `--docker`, `--native`, `--dir DIR`, `--port N`, `--no-start`. Nunca usa sudo ni abre puertos fuera de 127.0.0.1; para leerlo antes, descarga [`install.sh`](install.sh) y ejecuta `bash install.sh`. Los mismos pasos a mano:
 
@@ -286,7 +286,7 @@ Las contraseñas se guardan con hash scrypt; de los tokens de sesión solo se gu
 
 ## Conecta tus agentes
 
-Abre **Kết nối** (Conexiones) en el Hub. Todos pueden verla; solo los propietarios pueden cambiarla.
+Abre la página **Conexiones** en el Hub. Todos pueden verla; solo los propietarios pueden cambiarla.
 
 | Tipo | Cómo | Dónde quedan las credenciales |
 |---|---|---|
@@ -342,7 +342,7 @@ Toda la configuración se hace con variables de entorno.
 
 **Protegido:** el Hub escucha en `127.0.0.1` y exige iniciar sesión (contraseña o identidad de Tailscale); una comprobación de `Host` bloquea el DNS rebinding; toda escritura necesita la cabecera `x-hub: 1` (CSRF); se aplica una CSP estricta (`script-src 'self'`) a la interfaz y una CSP de sandbox a las vistas previas; `private/` y `.share/` nunca se sirven ni se entregan a los agentes; aprobaciones, instantáneas, usuarios, sesiones y claves de API viven en `~/.config/mynas-hub/`, fuera del espacio de trabajo; los plugins corren bajo el modelo de permisos de Node y un iframe en sandbox; crear enlaces para compartir es una acción del propietario.
 
-**Modos.** **USER** (por defecto) es lo que describe este README: los agentes no pueden tocar el código de `apps/` ni ejecutar `git` o `node`. **DEV** es para quien desarrolla Wishbench: el propietario lo activa en **Ajustes → Modo** (con confirmación), y entonces Claude Code puede editar `apps/` y ejecutar `node`/`npm test`; Antigravity puede escribir en `apps/`. Los agentes nunca hacen commit ni push y no pueden acceder al repositorio público: el Hub quita las credenciales de git/GitHub de su entorno, bloquea `git commit`/`push` y `gh`, y los git hooks de `tools/git-hooks/` rechazan commits y pushes de agentes del Hub. Revisas los cambios y haces commit tú. `private/`, `.share/` y `site/` siguen bloqueados. Mientras está activo, aparece una insignia **DEV** junto al nombre de la app. `HUB_MODE=user|dev` fija el modo (útil en servidores compartidos). Ejecutar `node`/`npm` es ejecutar código arbitrario, así que usa DEV solo en una máquina que controles.
+**Modos.** **USER** (por defecto) es lo que describe este README: los agentes no pueden tocar el código de `apps/` ni ejecutar `git` o `node`. **DEV** es para quien desarrolla Wishbench: el propietario lo activa en **Ajustes → Modo del Hub** (con confirmación), y entonces Claude Code puede editar `apps/` y ejecutar `node`/`npm test`; Antigravity puede escribir en `apps/`. Los agentes nunca hacen commit ni push y no pueden acceder al repositorio público: el Hub quita las credenciales de git/GitHub de su entorno, bloquea `git commit`/`push` y `gh`, y los git hooks de `tools/git-hooks/` rechazan commits y pushes de agentes del Hub. Revisas los cambios y haces commit tú. `private/`, `.share/` y `site/` siguen bloqueados. Mientras está activo, aparece una insignia **DEV** junto al nombre de la app. `HUB_MODE=user|dev` fija el modo (útil en servidores compartidos). Ejecutar `node`/`npm` es ejecutar código arbitrario, así que usa DEV solo en una máquina que controles.
 
 **No protegido:** los agentes CLI se ejecutan con tu usuario del sistema, así que las listas de herramientas y las reglas reducen el riesgo, pero no contienen a un agente comprometido o víctima de inyección de prompts. Node 22 no puede bloquear el acceso a red de los plugins. El código no ha pasado una auditoría de seguridad independiente.
 
@@ -362,7 +362,7 @@ Un mapa aproximado de dónde encaja Wishbench. Basado en documentación pública
 | Multiusuario | ⚠️ propietario + miembros | ⚠️ Sync de pago | ✅ | ✅ | ✅ | ⚠️ bibliotecas de grupo |
 | Biblioteca de artículos / lectura de PDF | ⚠️ básica | ⚠️ plugins | ❌ | ❌ | ⚠️ chat con documentos | ✅ excelente |
 | RAG sobre documentos | ❌ los agentes buscan en archivos | ⚠️ plugins | ✅ | ✅ | ✅ | ❌ |
-| Madurez | temprana, pequeño | madura | madura | madura | madura | muy madura |
+| Madurez | inicial, proyecto pequeño | madura | madura | madura | madura | muy madura |
 
 Elige Zotero para gestionar citas; Open WebUI / LibreChat / AnythingLLM para un chat multiusuario pulido sobre modelos y documentos; Obsidian para el mejor editor de notas. Elige Wishbench si quieres que agentes de código y modelos por API trabajen directamente sobre tus propios archivos, con revisión y deshacer.
 
@@ -423,7 +423,7 @@ No. El Hub es una pequeña aplicación de Node.js. La página de GPU es opcional
 <details>
 <summary><b>¿Funciona en Windows o macOS?</b></summary>
 
-Se desarrolla en Linux. La CI ejecuta una prueba de humo (arranque del servidor, archivos, chat con archivo adjunto, CLI de agente mediante un shim `.cmd` de npm, comprobación de rutas) y los instaladores en Ubuntu, Windows y macOS. En Windows, instala con `install.ps1` (Node.js o Docker Desktop); WSL2 también funciona. Diferencias en Windows: la página de GPU solo vigila máquinas por SSH y no hay systemd (el instalador usa la carpeta Inicio). Se agradecen informes y correcciones.
+Se desarrolla en Linux. La CI ejecuta una prueba de humo (arranque del servidor, archivos, chat con archivo adjunto, CLI de agente mediante un shim `.cmd` de npm, comprobación de rutas) y los instaladores en Ubuntu, Windows y macOS. En Windows, instala con `install.ps1` (Node.js o Docker Desktop); WSL2 también funciona. Diferencias en Windows: la página de GPU solo vigila máquinas por SSH y no hay systemd (el instalador usa la carpeta Inicio). Se agradecen informes y correcciones: mira [cómo ayudar a probar](docs/help-test.md) (en inglés).
 </details>
 
 <details>

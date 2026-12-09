@@ -43,7 +43,7 @@ Không gian tri thức tự host: bạn và mọi AI agent cùng làm việc tr�
 
 **Workspace chung cho agent.** Claude Code, Codex, Antigravity và model API làm việc trong cùng một workspace, theo cùng luật. Một cuộc chat có thể bàn giao cho agent hoặc tài khoản khác, ví dụ khi tài khoản đang dùng hết quota. Mỗi lượt chạy đều được chụp lại; bạn xem diff rồi hoàn tác một file hoặc cả lượt.
 
-**Máy tính toán từ xa.** Trang GPU liệt kê GPU trên máy này và trên các máy SSH: mức dùng, VRAM trống, job đang chạy (user, PID, thời gian chạy), chỉ đọc. Pipeline huấn luyện đẩy kết quả về workspace qua HTTPS (ingest) hoặc rsync, và lấy câu trả lời của bạn cho các câu hỏi của nó theo cùng đường đó.
+**Tài nguyên tính toán từ xa.** Trang GPU liệt kê GPU trên máy này và trên các máy SSH: mức dùng, VRAM trống, job đang chạy (user, PID, thời gian chạy), chỉ đọc. Pipeline huấn luyện đẩy kết quả về workspace qua HTTPS (ingest) hoặc rsync, và lấy câu trả lời của bạn cho các câu hỏi của nó theo cùng đường đó.
 
 ## Vì sao chọn Wishbench?
 
@@ -102,7 +102,7 @@ Pipeline ở máy khác (ví dụ máy GPU) đẩy `status.json`, `papers.json` 
 <td valign="top">
 
 **Tệp, trình soạn thảo và lịch sử**<br>
-Duyệt, tải lên, đổi tên, sửa Markdown có xem trước. Giữ bản cũ, phát hiện ghi đè, không xoá gì cả: file bỏ đi nằm trong `.trash/`.
+Duyệt, tải lên, đổi tên, sửa Markdown có xem trước. Giữ bản cũ, phát hiện khi hai nơi cùng ghi một file, không xoá gì cả: file bỏ đi nằm trong `.trash/`.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/files-dark.webp"><img src="docs/screenshots/vi/files-light.webp" alt="Sửa file"></picture>
 </td>
@@ -118,7 +118,7 @@ Duyệt, tải lên, đổi tên, sửa Markdown có xem trước. Giữ bản c
 <td valign="top">
 
 **Trang GPU và sổ quota**<br>
-GPU cục bộ và máy SSH: GPU rảnh, VRAM, job đang chạy (chỉ đọc, lệnh cố định). Token theo khung 5 giờ của Claude Code và % giới hạn của Codex, đọc từ log cục bộ.
+GPU cục bộ và máy SSH: GPU rảnh, VRAM, job đang chạy (chỉ đọc, lệnh cố định). Quota agent hiển thị theo phần còn lại: token theo khung 5 giờ của Claude Code (và % còn lại qua status line), % còn lại của khung 5 giờ và tuần của Codex, Antigravity qua `agy usage`.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/gpu-dark.webp"><img src="docs/screenshots/vi/gpu-light.webp" alt="Trang GPU"></picture>
 </td>
@@ -189,7 +189,7 @@ flowchart LR
   M["CLI mynas / MCP"] <--> W
 ```
 
-Hub không giữ dữ liệu riêng: nó đọc ghi đúng các file mà bạn và agent cũng sửa. Luật của thư mục làm việc nằm ở [`examples/workspace/CLAUDE.md`](examples/workspace/CLAUDE.md); chép về rồi sửa cho hợp. Chi tiết kiến trúc: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Hub không chiếm giữ dữ liệu của bạn: nó chỉ đọc và ghi đúng các file mà bạn và agent cũng sửa. Luật của thư mục làm việc nằm ở [`examples/workspace/CLAUDE.md`](examples/workspace/CLAUDE.md); chép về rồi sửa cho hợp. Chi tiết kiến trúc: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Chạy nhanh
 
@@ -358,11 +358,11 @@ Bản đồ sơ bộ vị trí của Wishbench. Dựa trên tài liệu công kh
 | Giao diện web tự host | ✅ | ❌ ứng dụng desktop | ✅ | ✅ | ✅ | ❌ ứng dụng desktop |
 | Điều khiển agent CLI (Claude Code, Codex) | ✅ | ⚠️ plugin cộng đồng | ❌ | ❌ | ❌ | ❌ |
 | Model API và cục bộ (Ollama…) | ✅ | ⚠️ plugin cộng đồng | ✅ | ✅ | ✅ | ⚠️ plugin |
-| Diff + hoàn tác từng file do AI sửa | ✅ | ⚠️ ảnh chụp file recovery | ❌ | ❌ | ❌ | ❌ |
+| Diff + hoàn tác từng file do AI sửa | ✅ | ⚠️ bản lưu của File Recovery | ❌ | ❌ | ❌ | ❌ |
 | Nhiều người dùng | ⚠️ chủ + thành viên | ⚠️ Sync trả phí | ✅ | ✅ | ✅ | ⚠️ thư viện nhóm |
 | Thư viện paper / đọc PDF | ⚠️ cơ bản | ⚠️ plugin | ❌ | ❌ | ⚠️ chat với tài liệu | ✅ rất tốt |
 | RAG trên tài liệu | ❌ agent tìm trong file | ⚠️ plugin | ✅ | ✅ | ✅ | ❌ |
-| Độ chín | mới, nhỏ | chín | chín | chín | chín | rất chín |
+| Độ trưởng thành | mới, quy mô nhỏ | trưởng thành | trưởng thành | trưởng thành | trưởng thành | rất trưởng thành |
 
 Chọn Zotero để quản lý trích dẫn, Open WebUI / LibreChat / AnythingLLM cho chat nhiều người dùng trau chuốt trên model và tài liệu, Obsidian cho trình soạn ghi chú hàng đầu. Chọn Wishbench nếu bạn muốn coding agent và model API làm việc thẳng trên file của mình, có xem lại và hoàn tác.
 
@@ -423,7 +423,7 @@ Không. Hub là ứng dụng Node.js nhỏ. Trang GPU là tuỳ chọn và chỉ
 <details>
 <summary><b>Có chạy trên Windows hay macOS không?</b></summary>
 
-Dự án được phát triển trên Linux. CI chạy smoke test (khởi động server, file, chat có đính kèm file, agent CLI qua shim `.cmd` của npm, kiểm tra đường dẫn) và trình cài trên Ubuntu, Windows và macOS. Trên Windows, cài bằng `install.ps1` (Node.js hoặc Docker Desktop); WSL2 cũng được. Khác biệt trên Windows: trang GPU chỉ theo dõi máy qua SSH, không có systemd (trình cài thêm mục Startup thay thế). Rất hoan nghênh báo lỗi và bản sửa.
+Dự án được phát triển trên Linux. CI chạy smoke test (khởi động server, file, chat có đính kèm file, agent CLI qua shim `.cmd` của npm, kiểm tra đường dẫn) và trình cài trên Ubuntu, Windows và macOS. Trên Windows, cài bằng `install.ps1` (Node.js hoặc Docker Desktop); WSL2 cũng được. Khác biệt trên Windows: trang GPU chỉ theo dõi máy qua SSH, không có systemd (trình cài thêm mục Startup thay thế). Rất hoan nghênh báo lỗi và bản sửa: xem [cách giúp test](docs/help-test.md) (tiếng Anh).
 </details>
 
 <details>

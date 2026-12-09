@@ -852,8 +852,13 @@ async function renderOverview() {
   const live = alive();
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
   const draw = async () => {
-    let o, att, use;
-    try { [o, att, use] = await Promise.all([api('/api/overview'), api('/api/attention').catch(() => ({ items: [] })), api('/api/usage').catch(() => null)]); if (!live()) return; for (const it of att.items || []) { it.title = trServer(it.title); it.sub = trServer(it.sub); } } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    // Phần chính (/api/overview) nhanh nên vẽ ngay; "Cần xử lý" và quota có thể chậm (đọc log agent)
+    // nên vẽ bản lần trước (hoặc ô đang tải) rồi thay ô đó khi dữ liệu mới về.
+    const attP = api('/api/attention').then((a) => { for (const it of a.items || []) { it.title = trServer(it.title); it.sub = trServer(it.sub); } return (ovLast.att = a); }).catch(() => ovLast.att || { items: [] });
+    const useP = api('/api/usage').then((u) => (ovLast.use = u)).catch(() => ovLast.use || null);
+    let o;
+    try { o = await api('/api/overview'); if (!live()) return; } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    const att = ovLast.att, use = ovLast.use;
     const keepAsk = $('#askText')?.value || '';
     const keepAgent = $('#askAgent')?.value;
     const keepModel = $('#askModel')?.value && $('#askModel').value !== '__other' ? $('#askModel').value : '';
@@ -880,7 +885,7 @@ async function renderOverview() {
       </section>
 
       <section class="bento">
-        ${attentionTile(att.items)}
+        ${attentionTile(att ? att.items : null)}
         <div class="span2 stack">
         ${researchTile(o.research)}
         <div class="tile">
@@ -942,12 +947,18 @@ async function renderOverview() {
         <select id="askEffort" class="small modelsel" aria-label="${MODEL_T.effort}" hidden></select>
         <button class="primary" aria-label="${esc(__("Gửi"))}">${icon('send')}</button>
       </form>`;
-    $('#attn')?.addEventListener('click', async (e) => {
+    const bindAttn = () => $('#attn')?.addEventListener('click', async (e) => {
       if (!e.target.closest('[data-att-inbox]')) return;
       const pick = await agentPickDialog({ title: MODEL_T.processInbox, okLabel: MODEL_T.runAgent });
       if (!pick) return;
       try { const r = await api('/api/inbox/process', { method: 'POST', json: pick }); location.hash = `#/chat/${r.task}`; } catch (err) { toast(err.message); }
     });
+    bindAttn();
+    // Thay đúng ô do lần vẽ này tạo ra (lần vẽ sau đã thay ô thì bỏ qua).
+    const swap = (el, html) => { if (!el?.isConnected) return false; const t = document.createElement('template'); t.innerHTML = html; el.replaceWith(t.content); return true; };
+    const attEl = $('#attn'), useEl = $('#usage');
+    attP.then((a) => { if (a !== att && swap(attEl, attentionTile(a.items))) bindAttn(); });
+    useP.then((u) => { if (u !== use) swap(useEl, usageTile(u)); });
     const initAskAgent = preferredAgent(agentsOn.map((a) => [a.id, a]), keepAgent);
     if (initAskAgent && $('#askAgent').querySelector(`option[value="${CSS.escape(initAskAgent)}"]`)) $('#askAgent').value = initAskAgent;
     const askPick = bindModelPicker($('#askModel'), $('#askEffort'));
@@ -973,7 +984,9 @@ async function renderOverview() {
 }
 
 const ATT_ICON = { question: 'chat', blocker: 'alert', review: 'pen', error: 'alert', memory: 'brain', plugin: 'chip', draft: 'pen', inbox: 'folder', research: 'flask', quota: 'pulse', spend: 'plug', routine: 'clock', comment: 'chat' };
+const ovLast = { att: undefined, use: undefined };
 function attentionTile(items) {
+  if (items == null) return `<div class="tile span4 attn calm" id="attn">${icon('check')}<span class="grow small muted">${__("Đang kiểm tra việc cần xử lý…")}</span></div>`;
   if (!items?.length) return `<div class="tile span4 attn calm" id="attn">${icon('check')}<span class="grow"><b>${__("Không có gì chờ bạn.")}</b> <span class="small muted">${__("Câu hỏi của researcher, việc agent cần xem, đề xuất chờ duyệt sẽ hiện ở đây.")}</span></span></div>`;
   const act = items.filter((i) => i.level === 'act').length;
   return `<div class="tile span4 attn" id="attn">
@@ -993,13 +1006,22 @@ const usageText = (ev) => [ev.input || ev.output ? `↑${ktok((ev.input || 0) + 
 const usageTitle = (ev) => [__("Token vào {0}, ra {1}", [ev.input || 0, ev.output || 0]), ev.cacheRead ? __("đọc cache {0}", [ev.cacheRead]) : '', ev.usd != null && ev.est ? __("Chi phí tương đương giá API; với gói Pro/Max không bị trừ tiền") : ''].filter(Boolean).join(' · ');
 const ktok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
 const whenTime = (t) => { const d = new Date(t); const same = d.toDateString() === new Date().toDateString(); return d.toLocaleString(LOCALE, same ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' }); };
+// Quota hiển thị theo phần CÒN LẠI (giống Codex, Antigravity): khung đã qua giờ reset coi như còn 100%.
+const leftPct = (w) => (w ? (w.stale ? 100 : Math.max(0, Math.min(100, Math.round(100 - w.usedPercent)))) : null);
+// Khung nào còn ít nhất mới là giới hạn thật (tuần còn 2% thì 5 giờ còn 100% cũng không dùng được bao nhiêu).
+function bindingNote(ws) {
+  const xs = ws.filter(([, w]) => w).map(([label, w]) => [label, leftPct(w)]);
+  if (xs.length < 2) return '';
+  const lo = xs.reduce((a, b) => (b[1] < a[1] ? b : a));
+  if (lo[1] > 25 || xs.every((x) => x[1] === lo[1])) return '';
+  return `<p class="small ${lo[1] <= 10 ? 'errtext' : 'muted'}" style="margin:2px 0 0">${__("Thực tế chỉ còn {0}%: bị giới hạn bởi quota {1}.", [lo[1], lo[0]])}</p>`;
+}
 // Gợi ý ngắn cho menu bàn giao: còn bao nhiêu quota.
 function usageHint(a) {
   const u = a.usage;
   if ((a.kind === 'codex' || a.kind === 'claude') && u?.limits?.primary) {
-    const p = u.limits.primary, s = u.limits.secondary;
-    const pp = p && !p.stale ? p.usedPercent : 0, sp = s && !s.stale ? s.usedPercent : 0;
-    return { text: `${__("5 giờ {0}% · tuần {1}%", [Math.round(pp), Math.round(sp)])}`, warn: pp >= 90 || sp >= 90 };
+    const rp = leftPct(u.limits.primary), rs = leftPct(u.limits.secondary);
+    return { text: `${__("còn: 5 giờ {0}% · tuần {1}%", [rp ?? 100, rs ?? 100])}`, warn: Math.min(rp ?? 100, rs ?? 100) <= 10 };
   }
   if (a.kind === 'claude' && u?.available) return { text: u.block ? `${__("khung 5 giờ {0} token, hết lúc", [ktok(u.block.tokens)])} ${whenTime(u.block.end)}` : __("khung 5 giờ chưa dùng"), warn: false };
   if (a.hub?.lastLimit && Date.now() - Date.parse(a.hub.lastLimit) < 5 * 3600e3) return { text: `${__("báo hết quota lúc")} ${whenTime(a.hub.lastLimit)}`, warn: true };
@@ -1018,32 +1040,33 @@ document.addEventListener('click', async (e) => {
   catch (x) { toast(x.message); b.disabled = false; }
 });
 function usageTile(use) {
+  if (use === undefined) return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} Quota agent</h3><p class="small muted">${__("Đang tải…")}</p></div>`;
   if (!use?.agents?.length) return '';
   const meter = (label, w) => {
     if (!w) return '';
-    const p = w.stale ? 0 : Math.round(w.usedPercent);
-    return `<div class="meter"><span>${label}</span><span class="small ${p >= 90 ? 'errtext' : 'muted'}">${p}%${w.resetsAt && !w.stale ? ` · reset ${whenTime(w.resetsAt)}` : w.stale ? __(" · đã reset") : ''}</span>${bar(p, 80)}</div>`;
+    const r = leftPct(w);
+    return `<div class="meter"><span>${label}</span><span class="small ${r <= 10 ? 'errtext' : 'muted'}">${__("còn {0}%", [r])}${w.resetsAt && !w.stale ? ` · reset ${whenTime(w.resetsAt)}` : w.stale ? __(" · đã reset") : ''}</span><div class="bar"><i style="width:${r}%" class="${r <= 20 ? 'hot' : ''}"></i></div></div>`;
   };
   const rows = use.agents.filter((a) => a.installed).map((a) => {
     const u = a.usage || {};
     const hub = `${a.hub.day} ${__("lần qua Hub hôm nay")}${a.hub.lastLimit ? ` ${__("· hết quota gần nhất")} ${whenTime(a.hub.lastLimit)}` : ''}`;
     let body = '';
     if (a.kind === 'codex' && u.available) {
-      body = u.limits ? `${meter(__("5 giờ"), u.limits.primary)}${meter(__("Tuần"), u.limits.secondary)}` : __("<p class=\"small muted\">Chưa có số liệu giới hạn.</p>");
+      body = u.limits ? `${meter(__("5 giờ"), u.limits.primary)}${meter(__("Tuần"), u.limits.secondary)}${bindingNote([[__("tuần"), u.limits.secondary], [__("5 giờ"), u.limits.primary]])}` : __("<p class=\"small muted\">Chưa có số liệu giới hạn.</p>");
       body += `<div class="row small muted"><span class="grow">${__("24 giờ {0} · 7 ngày {1} token", [ktok(u.day), ktok(u.week)])}${u.limits?.plan ? ` ${__("· gói")} ${esc(u.limits.plan)}` : ''}</span>${dayBars(u.days)}</div>`;
     } else if (a.kind === 'claude' && (u.available || u.limits || u.statusline)) {
-      body = u.limits ? `${meter(__("5 giờ"), u.limits.primary)}${meter(__("7 ngày"), u.limits.secondary)}${u.limits.spend ? meter(__("Hạn mức chi"), u.limits.spend) : ''}`
+      body = u.limits ? `${meter(__("5 giờ"), u.limits.primary)}${meter(__("7 ngày"), u.limits.secondary)}${u.limits.spend ? meter(__("Hạn mức chi"), u.limits.spend) : ''}${bindingNote([[__("7 ngày"), u.limits.secondary], [__("5 giờ"), u.limits.primary]])}`
         : u.statusline?.installed ? `<p class="small muted" style="margin:2px 0">${__("Đã bật ghi % quota; số liệu hiện sau câu trả lời kế tiếp trong Claude Code (VS Code hoặc terminal).")}</p>`
         : isOwner() ? `<p class="small muted row" style="margin:2px 0"><span class="grow">${__("Claude chỉ báo % quota cho status line.")}</span><button type="button" class="small" data-slon="${esc(a.id)}" title="${esc(__("Thêm status line của Wishbench vào settings.json của tài khoản này (status line cũ vẫn chạy). Tắt lại được bất cứ lúc nào."))}">${__("Bật % quota")}</button></p>` : '';
       if (u.available) body += `<div class="row small"><span class="grow">${u.block ? `${__("Khung 5 giờ: <b>{0}</b> token · {1} lượt · hết khung", [ktok(u.block.tokens), u.block.messages])} ${whenTime(u.block.end)}` : __("<span class=\"muted\">Khung 5 giờ hiện chưa dùng</span>")}</span></div>
         <div class="row small muted"><span class="grow">${__("24 giờ {0} · 7 ngày", [ktok(u.day)])} ${ktok(u.week)}${u.models[0] ? ` ${__("· chủ yếu")} ${esc(u.models[0].model.replace(/^claude-/, ''))}` : ''}</span>${dayBars(u.days)}</div>`;
     } else if (a.kind === 'agy' && u.windows?.length) {
-      body = u.windows.slice(0, 6).map((w) => meter(esc(w.label), w)).join('');
+      body = u.windows.slice(0, 6).map((w) => meter(esc(w.label), w)).join('') + bindingNote(u.windows.slice(0, 6).map((w) => [w.label, w]));
     } else if (a.kind === 'agy' && u.error && !u.missing) {
       body = `<p class="small muted" style="margin:2px 0">agy usage: ${esc(u.error)}</p>`;
     } else return { nodata: a };
     const q = a.hub?.quota;
-    if (q && (!q.resetsAt || Date.parse(q.resetsAt) > Date.now())) body += `<p class="small errtext" style="margin:4px 0 0">${q.status === 'rejected' ? __("Đã hết quota") : __("Sắp hết quota")}${q.util != null ? ` (${q.util}%)` : ''}${q.resetsAt ? ` · reset ${whenTime(q.resetsAt)}` : ''}</p>`;
+    if (q && (!q.resetsAt || Date.parse(q.resetsAt) > Date.now())) body += `<p class="small errtext" style="margin:4px 0 0">${q.status === 'rejected' ? __("Đã hết quota") : __("Sắp hết quota")}${q.util != null ? ` (${__("còn {0}%", [Math.max(0, 100 - q.util)])})` : ''}${q.resetsAt ? ` · reset ${whenTime(q.resetsAt)}` : ''}</p>`;
     return `<div class="urow" data-agent="${esc(a.id)}"><div class="row"><b class="grow">${esc(a.label)}</b><span class="small muted">${esc(hub)}</span></div>${body}</div>`;
   });
   // Tài khoản không có số liệu gom vào một dòng (đỡ dài trên điện thoại).
@@ -1873,7 +1896,7 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', okLab
 
 // ---------------- Khung chat ----------------
 const CHAT_EMPTY = `<div class="chatempty" id="cempty"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg><b>${__("Hỏi agent ở PC lab")}</b><span class="small muted">${__("Tóm tắt paper, thêm paper từ link, đọc ảnh chụp bảng/hình, viết nháp blog… Dán ảnh bằng Ctrl+V, hoặc kéo thả ảnh và file (PDF, CSV…) vào đây.")}</span></div>`;
-function mountChat(el, { chatId = null, context = '', contextLabel = '', title = '', onCreate, onEvent, onNew } = {}) {
+function mountChat(el, { chatId = null, context = '', contextLabel = '', title = '', onCreate, onEvent, onNew, preload = null } = {}) {
   const agents = Object.entries(status.agents || {});
   el.classList.add('chat');
   el.dataset.drop = __("Thả ảnh hoặc file vào đây");
@@ -2182,7 +2205,9 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     hasAnswer = false; showSummary(null); runModel = null; runEffort = null; qEdit = null; setQueue({ queue: [] });
     if (!id) { $('#agentSel', el).disabled = false; curAgent = $('#agentSel', el).value; setRunning(false); picker.load(curAgent, preferredModelFor(curAgent)); return; }
     try {
-      const c = await api(`/api/chats/${id}`);
+      // Trang Chat đã tải sẵn cuộc chat này (song song với danh sách): dùng lại, không gọi lần nữa.
+      const pre = preload && preload.id === id ? preload.p : null; preload = null;
+      const c = (pre && await pre.catch(() => null)) || await api(`/api/chats/${id}`);
       if (chatId !== id || !el.isConnected) return; // đã chuyển sang chat/trang khác trong lúc chờ
       const canSwitch = !c.events.length && !c.running;
       const sel = $('#agentSel', el);
@@ -2343,7 +2368,10 @@ function chatGroup(c) {
 }
 async function renderChat(id) {
   const live = alive();
-  // Danh sách agent có thể vừa đổi (thêm kết nối API, tài khoản phụ): lấy lại trước khi dựng ô chọn agent.
+  // Tải song song: trạng thái (danh sách agent có thể vừa đổi), cuộc chat đang mở, danh sách chat và paper.
+  const chatP = id ? api(`/api/chats/${id}`) : null;
+  const listP = Promise.all([api('/api/chats'), api('/api/papers')]);
+  chatP?.catch(() => {}); listP.catch(() => {});
   await refreshStatus();
   if (!live()) return;
   let st = { kind: 'all', q: '' };
@@ -2379,9 +2407,9 @@ async function renderChat(id) {
         <button type="button" class="ghost cmenu" data-menu="${c.id}" aria-label="${esc(__("Tùy chọn"))}">⋯</button>
       </div>`).join('')}`).join('') : `<div class="muted small" style="padding:8px">${q ? __("Không có cuộc nào khớp.") : st.kind === 'archived' ? __("Chưa lưu trữ cuộc nào.") : __("Chưa có cuộc trò chuyện nào.")}</div>`;
   }
-  async function list() {
+  async function list(pre) {
     try {
-      const [cs, ps] = await Promise.all([api('/api/chats'), papers.length ? papers : api('/api/papers')]);
+      const [cs, ps] = await (pre || Promise.all([api('/api/chats'), papers.length ? papers : api('/api/papers')]));
       chats = cs; papers = ps;
       if (!view.querySelector('.cpop')) draw();
     } catch {}
@@ -2442,7 +2470,7 @@ async function renderChat(id) {
   document.addEventListener('click', closePop);
   cleanup.push(() => document.removeEventListener('click', closePop));
   let ctx = '', label = '', initTitle = '';
-  if (id) { try { const c = await api(`/api/chats/${id}`); ctx = c.context; } catch {} }
+  if (id) { try { ctx = (await chatP).context; } catch {} }
   else {
     const qs = new URLSearchParams(location.hash.split('?')[1] || '');
     const qctx = qs.get('context') || '';
@@ -2451,11 +2479,11 @@ async function renderChat(id) {
       initTitle = (qs.get('title') || '').slice(0, 120);
     }
   }
-  await list();
+  await list(listP);
   if (ctx) label = papers.find((p) => p.slug === ctx)?.title || ctx.replace(/^research:/, 'Pipeline ');
   if (!$('#chatBox')) return; // đã chuyển trang trong lúc tải danh sách chat
   mountChat($('#chatBox'), {
-    chatId: id || null, context: ctx, contextLabel: label, title: initTitle,
+    chatId: id || null, context: ctx, contextLabel: label, title: initTitle, preload: id ? { id, p: chatP } : null,
     onCreate: (newId) => { history.replaceState(null, '', newId ? `#/chat/${newId}` : '#/chat'); list(); },
     onEvent: (ev) => { if (ev.t === 'state' || ev.t === 'agent') list(); },
     onNew: () => { if (location.hash === '#/chat') route(); else location.hash = '#/chat'; },
@@ -2512,7 +2540,7 @@ async function renderActivity() {
     const nsig = list.map((x) => `${x.day}:${x.count}`).join(',');
     days = list;
     // Ngày nào có thêm dòng thì bỏ bản đã tải để lần mở sau tải lại.
-    for (const x of list) if (old.get(x.day) !== x.count) cache.delete(x.day);
+    for (const x of list) if (old.has(x.day) && old.get(x.day) !== x.count) cache.delete(x.day);
     if (nsig !== sig || !$('#acts .actday')) { sig = nsig; paintDays(); }
     for (const d of open) if (!cache.has(d) && days.some((x) => x.day === d)) fetchDay(d);
   }
@@ -2540,6 +2568,10 @@ async function renderActivity() {
   };
   $('#actFold').onclick = () => { open = new Set(); view.querySelectorAll('.actday[open]').forEach((d) => { d.open = false; }); };
   $('#refresh').onclick = () => { sig = ''; cache.clear(); load(); };
+  // Ngày mở sẵn gần như luôn là hôm nay: tải dòng của nó song song với danh sách ngày, không chờ nối tiếp.
+  inflight.add(today);
+  api(`/api/activity?day=${today}&tz=${tz}`).then((l) => { cache.set(today, l); }).catch(() => {})
+    .finally(() => { inflight.delete(today); if (open?.has(today)) { if (cache.has(today)) paintDay(today); else fetchDay(today); } });
   await load();
   const t = every(() => { if (!document.hidden) load(); }, 15000);
   cleanup.push(() => clearInterval(t));
@@ -3784,8 +3816,10 @@ async function renderMemory() {
         <div class="mhdiff" hidden></div></div>`).join('')}</div>${L.length > hShown ? `<button type="button" class="small ghost actmore" id="mhmore">${__("Xem thêm {0} dòng", [Math.min(20, L.length - hShown)])}</button>` : ''}`
       : `<p class="small muted">${__("Chưa có thay đổi nào được ghi lại.")}</p>`;
   };
-  const loadHist = async () => { try { hist = await api('/api/memory/history'); paintHist(); } catch (e) { $('#mhlist').textContent = e.message; } };
-  $('#mhist').addEventListener('toggle', () => { if ($('#mhist').open && !hist) loadHist(); });
+  const loadHist = async () => { try { hist = await api('/api/memory/history'); if (!live()) return; paintHist(); } catch (e) { $('#mhlist').textContent = e.message; } };
+  // Tối đa 200 dòng: tải sẵn để mở ra là có ngay, mở ra thì tải lại để không thấy bản cũ.
+  $('#mhist').addEventListener('toggle', () => { if ($('#mhist').open) loadHist(); });
+  loadHist();
   $('#mhall').onclick = () => { hSlug = ''; paintHist(); };
   $('#mhlist').onclick = async (e) => {
     if (e.target.closest('#mhmore')) { hShown += 20; return paintHist(); }
@@ -3815,7 +3849,7 @@ async function renderMemory() {
     const el = b.closest('[data-slug]'), slug = el.dataset.slug;
     const x = [...m.items, ...m.proposed].find((y) => y.slug === slug && el.classList.contains('prop') === !!(y.proposed || y.outside));
     const act = b.dataset.act, pending = !!(x.proposed || x.outside);
-    if (act === 'hist') { hSlug = slug; const d = $('#mhist'); d.open = true; if (hist) paintHist(); else await loadHist(); d.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (act === 'hist') { hSlug = slug; const d = $('#mhist'); if (hist) paintHist(); await loadHist(); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     try {
       if (act === 'approve') { await api(`/api/memory/proposed/${slug}/approve`, { method: 'POST', json: {} }); toast(__("Đã duyệt")); }
       else if (act === 'reject') { if (!confirm(__("Bỏ đề xuất này?"))) return; await api(`/api/memory/proposed/${slug}/reject`, { method: 'POST' }); }

@@ -118,7 +118,7 @@ Browse, upload, rename, edit Markdown with preview. Old versions are kept, confl
 <td valign="top">
 
 **GPU page & quota ledger**<br>
-Local GPUs plus SSH hosts: free GPUs, VRAM, running jobs (read-only, fixed commands). Token use per 5-hour window for Claude Code and rate-limit % for Codex, read from their local logs.
+Local GPUs plus SSH hosts: free GPUs, VRAM, running jobs (read-only, fixed commands). Agent quota shown as what is left: Claude Code tokens per 5-hour window (and % left through its status line), Codex % left in the 5-hour and weekly windows, Antigravity from `agy usage`.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/gpu-dark.webp"><img src="docs/screenshots/en/gpu-light.webp" alt="GPU page"></picture>
 </td>
@@ -286,7 +286,7 @@ Passwords are hashed with scrypt; only SHA-256 hashes of session tokens are stor
 
 ## Connect your agents
 
-Open **Kết nối** (Connections) in the Hub. Everyone can see it; only owners can change it.
+Open **Connections** in the Hub. Everyone can see it; only owners can change it.
 
 | Kind | How | Where credentials live |
 |---|---|---|

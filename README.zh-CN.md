@@ -118,7 +118,7 @@
 <td valign="top">
 
 **GPU 页面与配额账本**<br>
-本地 GPU 加 SSH 主机：空闲 GPU、显存、运行中的任务（只读，固定命令）。从本地日志读取 Claude Code 每 5 小时窗口的 token 用量和 Codex 的限额百分比。
+本地 GPU 加 SSH 主机：空闲 GPU、显存、运行中的任务（只读，固定命令）。智能体配额按剩余量显示：Claude Code 每 5 小时窗口的 token 用量（以及通过状态栏获得的剩余百分比），Codex 5 小时和每周窗口的剩余百分比，Antigravity 来自 `agy usage`。
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/gpu-dark.webp"><img src="docs/screenshots/zh-CN/gpu-light.webp" alt="GPU 页面"></picture>
 </td>
@@ -151,7 +151,7 @@
 <details>
 <summary><b>更多功能</b></summary>
 
-- **连接页面（Kết nối）**：显示已安装哪些智能体命令行、版本以及是否已登录；添加额外的 Claude 账号（`claude setup-token` 或 `.credentials.json`）和 Codex 账号（`auth.json`，每个账号有自己的 `CODEX_HOME`），支持批量导入并附有设置指南；添加 API 提供方（Anthropic、任何 OpenAI 兼容端点）。密钥留在服务器上。
+- **连接页面**：显示已安装哪些智能体命令行、版本以及是否已登录；添加额外的 Claude 账号（`claude setup-token` 或 `.credentials.json`）和 Codex 账号（`auth.json`，每个账号有自己的 `CODEX_HOME`），支持批量导入并附有设置指南；添加 API 提供方（Anthropic、任何 OpenAI 兼容端点）。密钥留在服务器上。
 - **模型选择**：按对话、按任务、按交接选择模型（CLI 支持时还可选推理强度）；显示在每条回答和任务卡片上。
 - **外观**：每个用户各自的主题、强调色、密度和背景（预设渐变或你自己的图片，带遮罩和模糊，保证文字清晰可读）。
 - **内置 API 智能体**：对 API 模型，Hub 运行自己的智能体循环，提供五个工具（`list_dir`、`read_file`、`search`、`write_file`、`append_log`）。只能写入 `notes/`、`blog/`、`cv/`、`inbox/`、`shares/`、`views/` 和 `papers/<slug>/`（论文笔记只能追加）。没有 shell，没有网络。与命令行智能体一样有快照、撤销和审阅。
@@ -286,7 +286,7 @@ tailscale funnel --bg --https=10000 http://127.0.0.1:8788   # 分享链接：公
 
 ## 连接你的智能体
 
-在 Hub 中打开 **Kết nối**（连接）页。所有人都可查看，只有所有者能修改。
+在 Hub 中打开**连接**页面。所有人都可查看，只有所有者能修改。
 
 | 类型 | 方法 | 凭据存放位置 |
 |---|---|---|
@@ -342,7 +342,7 @@ tailscale funnel --bg --https=10000 http://127.0.0.1:8788   # 分享链接：公
 
 **受保护的：** Hub 监听 `127.0.0.1` 并要求登录（密码或 Tailscale 身份）；`Host` 校验防御 DNS 重绑定；所有写请求都需要 `x-hub: 1` 头（防 CSRF）；界面使用严格 CSP（`script-src 'self'`），预览使用沙箱 CSP；`private/` 和 `.share/` 从不对外提供，也不交给智能体；批准记录、快照、用户、会话和 API 密钥都在工作区之外的 `~/.config/mynas-hub/`；插件运行在 Node 权限模型和沙箱 iframe 中；分享链接是所有者操作。
 
-**模式。** **USER**（默认）就是本 README 所描述的：智能体不能改动 `apps/` 里的代码，也不能运行 `git` 或 `node`。**DEV** 面向开发 Wishbench 本身的人：所有者在**设置 → 模式**中开启（需确认），之后 Claude Code 可以编辑 `apps/` 并运行 `node`/`npm test`；Antigravity 可以写入 `apps/`。智能体永远不会提交或推送，也无法访问公开仓库：Hub 会从它们的环境中移除 git/GitHub 凭据，阻止 `git commit`/`push` 和 `gh`，`tools/git-hooks/` 中的 git hook 也会拒绝来自 Hub 智能体的提交和推送。由你审阅更改后自己提交。`private/`、`.share/` 和 `site/` 仍被阻止。开启期间，应用名旁会显示 **DEV** 标记。`HUB_MODE=user|dev` 可锁定模式（适合共享服务器）。运行 `node`/`npm` 等于运行任意代码，所以只在你掌控的机器上使用 DEV。
+**模式。** **USER**（默认）就是本 README 所描述的：智能体不能改动 `apps/` 里的代码，也不能运行 `git` 或 `node`。**DEV** 面向开发 Wishbench 本身的人：所有者在**设置 → Hub 模式**中开启（需确认），之后 Claude Code 可以编辑 `apps/` 并运行 `node`/`npm test`；Antigravity 可以写入 `apps/`。智能体永远不会提交或推送，也无法访问公开仓库：Hub 会从它们的环境中移除 git/GitHub 凭据，阻止 `git commit`/`push` 和 `gh`，`tools/git-hooks/` 中的 git hook 也会拒绝来自 Hub 智能体的提交和推送。由你审阅更改后自己提交。`private/`、`.share/` 和 `site/` 仍被阻止。开启期间，应用名旁会显示 **DEV** 标记。`HUB_MODE=user|dev` 可锁定模式（适合共享服务器）。运行 `node`/`npm` 等于运行任意代码，所以只在你掌控的机器上使用 DEV。
 
 **不受保护的：** 命令行智能体以你的操作系统用户身份运行，工具列表和规则只能降低风险，无法困住已被攻破或遭提示注入的智能体。Node 22 无法限制插件的网络访问。代码尚未经过独立的安全审计。
 
@@ -423,7 +423,7 @@ Hub 和内置 API 智能体可以：把一个 OpenAI 兼容提供方指向 Ollam
 <details>
 <summary><b>支持 Windows 或 macOS 吗？</b></summary>
 
-项目在 Linux 上开发。CI 在 Ubuntu、Windows 和 macOS 上运行冒烟测试（启动服务、文件、带附件的聊天、通过 npm `.cmd` shim 调用智能体 CLI、路径检查）和安装脚本。Windows 上用 `install.ps1` 安装（Node.js 或 Docker Desktop），WSL2 也可以。Windows 上的差异：GPU 页面只通过 SSH 监控机器，没有 systemd（安装脚本改用启动文件夹）。欢迎反馈和修复。
+项目在 Linux 上开发。CI 在 Ubuntu、Windows 和 macOS 上运行冒烟测试（启动服务、文件、带附件的聊天、通过 npm `.cmd` shim 调用智能体 CLI、路径检查）和安装脚本。Windows 上用 `install.ps1` 安装（Node.js 或 Docker Desktop），WSL2 也可以。Windows 上的差异：GPU 页面只通过 SSH 监控机器，没有 systemd（安装脚本改用启动文件夹）。欢迎反馈和修复，参见[如何帮助测试](docs/help-test.md)（英文）。
 </details>
 
 <details>

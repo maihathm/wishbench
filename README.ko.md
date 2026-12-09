@@ -5,7 +5,7 @@
 # Wishbench
 
 **아이디어와 약간의 할당량만 있으면, 에이전트가 원하는 작업 공간을 만들어 줍니다.**<br>
-**에이전트는 가져오고, 데이터는 지키고, 모든 변경은 검토하세요.**<br>
+**쓰던 에이전트는 그대로, 데이터는 내 손에, 모든 변경은 직접 검토.**<br>
 셀프 호스팅 지식 작업 공간입니다. 당신과 모든 AI 에이전트가 같은 일반 파일 위에서 일하고, 에이전트가 만든 모든 변경은 검토하고 되돌릴 수 있습니다.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -57,7 +57,7 @@
 
 | 당신이… | 얻는 것… |
 |---|---|
-| **학생 또는 연구자** | 논문 라이브러리(논문마다 폴더, 페이지별 노트, 노트 사진, PDF), 원격 실험 파이프라인 대시보드, 답하기 전에 당신의 노트를 읽는 에이전트. |
+| **학생 또는 연구자** | 논문 라이브러리(논문마다 폴더, 페이지별 노트, 손글씨 노트 사진, PDF), 원격 실험 파이프라인 대시보드, 답하기 전에 당신의 노트를 읽는 에이전트. |
 | **개발자** | 전후 diff와 파일별 되돌리기가 있는 에이전트 작업 보드, `mynas` CLI, 도구 하나짜리 MCP 서버, 샌드박스 플러그인, 빌드 단계 없는 코드베이스. |
 | **작가 또는 블로거** | `blog/_drafts/`의 초안과 일반 Markdown 노트. 에이전트는 초안 작성과 수정을 돕지만 아무것도 게시하지 않습니다. 선택 사항: 매일 AI 브리핑(논문, 저장소, 뉴스 10건을 베트남어와 영어로 요약)을 Hub가 검사한 뒤 GitHub Pages 사이트에 올립니다. |
 | **홈랩 / 셀프 호스터** | Docker Compose, systemd 유닛, Tailscale Serve/Funnel 레시피, 로컬 및 SSH 호스트의 GPU 페이지, 에이전트 구독용 할당량 장부. |
@@ -118,7 +118,7 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 <td valign="top">
 
 **GPU 페이지 & 할당량 장부**<br>
-로컬 GPU와 SSH 호스트: 빈 GPU, VRAM, 실행 중인 작업(읽기 전용, 고정 명령). Claude Code의 5시간 창별 토큰 사용량과 Codex의 한도 비율을 로컬 로그에서 읽습니다.
+로컬 GPU와 SSH 호스트: 빈 GPU, VRAM, 실행 중인 작업(읽기 전용, 고정 명령). 에이전트 할당량은 남은 양으로 표시합니다: Claude Code의 5시간 창별 토큰 사용량(상태 표시줄이 있으면 남은 %), Codex의 5시간·주간 남은 %, Antigravity는 `agy usage`에서 읽습니다.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/gpu-dark.webp"><img src="docs/screenshots/ko/gpu-light.webp" alt="GPU 페이지"></picture>
 </td>
@@ -151,7 +151,7 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 <details>
 <summary><b>더 많은 기능</b></summary>
 
-- **연결 페이지(Kết nối)**: 어떤 에이전트 CLI가 설치되어 있는지, 버전, 로그인 여부를 보여 줍니다. Claude 추가 계정(`claude setup-token` 또는 `.credentials.json`)과 Codex 계정(`auth.json`, 계정마다 별도 `CODEX_HOME`)을 일괄 가져오기와 설정 안내로 추가하고, API 제공자(Anthropic, 모든 OpenAI 호환 엔드포인트)도 추가합니다. 키는 서버에 남습니다.
+- **연결 페이지**: 어떤 에이전트 CLI가 설치되어 있는지, 버전, 로그인 여부를 보여 줍니다. Claude 추가 계정(`claude setup-token` 또는 `.credentials.json`)과 Codex 계정(`auth.json`, 계정마다 별도 `CODEX_HOME`)을 일괄 가져오기와 설정 안내로 추가하고, API 제공자(Anthropic, 모든 OpenAI 호환 엔드포인트)도 추가합니다. 키는 서버에 남습니다.
 - **모델 선택**: 채팅, 작업, 인계마다 모델(CLI가 지원하면 effort도)을 고릅니다. 각 답변과 작업 카드에 표시됩니다.
 - **외관**: 사용자별 테마, 강조 색, 밀도, 배경(기본 그라데이션 또는 직접 올린 이미지, 글자가 잘 읽히도록 어둡게·흐리게 조절).
 - **내장 API 에이전트**: API 모델의 경우 Hub가 다섯 가지 도구(`list_dir`, `read_file`, `search`, `write_file`, `append_log`)로 자체 에이전트 루프를 실행합니다. 쓰기는 `notes/`, `blog/`, `cv/`, `inbox/`, `shares/`, `views/`, `papers/<slug>/`(논문 노트는 추가만 가능)로 제한됩니다. 셸 없음, 네트워크 없음. CLI 에이전트와 같은 스냅샷, 되돌리기, 검토를 제공합니다.
@@ -286,7 +286,7 @@ Hub 자체를 공개 Funnel이나 공개 포트에 두지 마세요. 단계별 �
 
 ## 에이전트 연결
 
-Hub에서 **Kết nối**(연결)을 엽니다. 누구나 볼 수 있지만 변경은 소유자만 가능합니다.
+Hub에서 **연결** 페이지를 엽니다. 누구나 볼 수 있지만 변경은 소유자만 가능합니다.
 
 | 종류 | 방법 | 자격 증명 위치 |
 |---|---|---|
@@ -342,7 +342,7 @@ Hub에서 **Kết nối**(연결)을 엽니다. 누구나 볼 수 있지만 변�
 
 **보호되는 것:** Hub는 `127.0.0.1`에서 수신하고 로그인(비밀번호 또는 Tailscale ID)을 요구합니다. `Host` 검사로 DNS 리바인딩을 막고, 모든 쓰기 요청에 `x-hub: 1` 헤더가 필요합니다(CSRF 방지). UI에는 엄격한 CSP(`script-src 'self'`), 미리보기에는 샌드박스 CSP가 적용됩니다. `private/`와 `.share/`는 제공되지도, 에이전트에 넘겨지지도 않습니다. 승인 기록, 스냅샷, 사용자, 세션, API 키는 작업 공간 밖 `~/.config/mynas-hub/`에 있습니다. 플러그인은 Node 권한 모델과 샌드박스 iframe에서 실행되며, 공유 링크는 소유자 작업입니다.
 
-**모드.** **USER**(기본)는 이 README가 설명하는 그대로입니다. 에이전트는 `apps/`의 코드를 건드리거나 `git`, `node`를 실행할 수 없습니다. **DEV**는 Wishbench 자체를 개발하는 사람을 위한 모드입니다. 소유자가 **설정 → 모드**에서 (확인 후) 켜면 Claude Code는 `apps/` 수정과 `node`/`npm test` 실행을 할 수 있고, Antigravity는 `apps/`에 쓸 수 있습니다. 에이전트는 커밋이나 푸시를 하지 않으며 공개 저장소에 접근할 수 없습니다. Hub가 에이전트 환경에서 git/GitHub 자격 증명을 제거하고 `git commit`/`push`와 `gh`를 막으며, `tools/git-hooks/`의 git hook도 Hub 에이전트의 커밋과 푸시를 거부합니다. 변경을 검토한 뒤 직접 커밋하세요. `private/`, `.share/`, `site/`는 계속 막힙니다. 켜져 있는 동안 앱 이름 옆에 **DEV** 배지가 보입니다. `HUB_MODE=user|dev`로 모드를 고정할 수 있습니다(공유 서버에 유용). `node`/`npm` 실행은 임의 코드 실행과 같으므로 DEV는 직접 관리하는 장비에서만 쓰세요.
+**모드.** **USER**(기본)는 이 README가 설명하는 그대로입니다. 에이전트는 `apps/`의 코드를 건드리거나 `git`, `node`를 실행할 수 없습니다. **DEV**는 Wishbench 자체를 개발하는 사람을 위한 모드입니다. 소유자가 **설정 → Hub 모드**에서 (확인 후) 켜면 Claude Code는 `apps/` 수정과 `node`/`npm test` 실행을 할 수 있고, Antigravity는 `apps/`에 쓸 수 있습니다. 에이전트는 커밋이나 푸시를 하지 않으며 공개 저장소에 접근할 수 없습니다. Hub가 에이전트 환경에서 git/GitHub 자격 증명을 제거하고 `git commit`/`push`와 `gh`를 막으며, `tools/git-hooks/`의 git hook도 Hub 에이전트의 커밋과 푸시를 거부합니다. 변경을 검토한 뒤 직접 커밋하세요. `private/`, `.share/`, `site/`는 계속 막힙니다. 켜져 있는 동안 앱 이름 옆에 **DEV** 배지가 보입니다. `HUB_MODE=user|dev`로 모드를 고정할 수 있습니다(공유 서버에 유용). `node`/`npm` 실행은 임의 코드 실행과 같으므로 DEV는 직접 관리하는 장비에서만 쓰세요.
 
 **보호되지 않는 것:** CLI 에이전트는 OS 사용자로 실행되므로, 도구 목록과 규칙은 위험을 줄일 뿐 탈취되었거나 프롬프트 인젝션을 당한 에이전트를 가두지는 못합니다. Node 22는 플러그인의 네트워크 접근을 막지 못합니다. 코드는 독립적인 보안 감사를 받지 않았습니다.
 
@@ -423,7 +423,7 @@ Hub와 내장 API 에이전트는 가능합니다. OpenAI 호환 제공자를 Ol
 <details>
 <summary><b>Windows나 macOS에서 되나요?</b></summary>
 
-Linux에서 개발합니다. CI가 Ubuntu, Windows, macOS에서 스모크 테스트(서버 시작, 파일, 파일 첨부 채팅, npm `.cmd` shim을 통한 에이전트 CLI, 경로 검사)와 설치 스크립트를 실행합니다. Windows에서는 `install.ps1`(Node.js 또는 Docker Desktop)로 설치하세요. WSL2도 됩니다. Windows에서 다른 점: GPU 페이지는 SSH로 연결한 컴퓨터만 보고, systemd가 없습니다(설치 스크립트가 시작프로그램 폴더를 씁니다). 제보와 수정을 환영합니다.
+Linux에서 개발합니다. CI가 Ubuntu, Windows, macOS에서 스모크 테스트(서버 시작, 파일, 파일 첨부 채팅, npm `.cmd` shim을 통한 에이전트 CLI, 경로 검사)와 설치 스크립트를 실행합니다. Windows에서는 `install.ps1`(Node.js 또는 Docker Desktop)로 설치하세요. WSL2도 됩니다. Windows에서 다른 점: GPU 페이지는 SSH로 연결한 컴퓨터만 보고, systemd가 없습니다(설치 스크립트가 시작프로그램 폴더를 씁니다). 제보와 수정을 환영합니다. [테스트 돕는 방법](docs/help-test.md)(영어)을 참고하세요.
 </details>
 
 <details>
