@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: research-hub/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          for dir in research-hub share-service; do
+            if [ -f "$dir/package-lock.json" ]; then
+              echo "npm ci in $dir"
+              (cd "$dir" && npm ci)
+            else
+              echo "no package-lock.json in $dir, skipping"
+            fi
+          done
+
+      - name: Syntax check (node --check)
+        run: |
+          find research-hub share-service -path '*/node_modules' -prune -o -type f \( -name '*.js' -o -name '*.mjs' \) -print0 \
+            | xargs -0 -n1 node --check
+
+      - name: i18n check
+        run: node research-hub/tools/i18n-check.mjs
+
+      - name: Install Chromium for Playwright
+        working-directory: research-hub
+        run: npx playwright install --with-deps chromium
+
+      # The suite starts the Hub, share service and ingest on loopback ports against a temporary
+      # workspace, with fake claude/codex/agy/nvidia-smi/ssh binaries. No real accounts or keys.
+      - name: End-to-end tests
+        working-directory: research-hub
+        run: npm run test:e2e
+        env:
+          E2E_OUT: ${{ runner.temp }}/e2e-shots
+
+      - name: Upload screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: ${{ runner.temp }}/e2e-shots
+          if-no-files-found: ignore

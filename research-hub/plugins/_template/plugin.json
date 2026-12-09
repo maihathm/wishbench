@@ -1,0 +1,10 @@
+{
+  "id": "_template",
+  "name": "Plugin mới",
+  "version": "0.1.0",
+  "description": "Mô tả ngắn plugin làm gì.",
+  "icon": "grid",
+  "permissions": ["read:papers"],
+  "server": "server.mjs",
+  "ui": "ui/index.html"
+}

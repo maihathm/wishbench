@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to Wishbench are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, minor versions may contain breaking changes.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-09
+
+### Quality of life
+- **Chat message queue**: keep typing while an agent answers; Send becomes "Add to queue". Up to 20 queued messages per chat, saved with the chat (survive reloads and Hub restarts), editable and removable, sent one at a time after each successful run. Errors, Stop, quota and Hub restarts pause the queue (Resume / Clear bar); a handover moves the queue to the new chat, still paused.
+- **Full conversation view**: read a whole chat as one document, with turn timestamps and agent/model labels, collapsed tool calls and file changes, a table of contents, search with next/previous, Copy as Markdown, Download `.md` and Print. Stays fast on long chats and fits phone screens.
+- **Better Markdown in chat**: full Markdown rendering (tables, lists, headings), a Raw/MD toggle per message, a reader window with a table of contents, syntax-highlighted code blocks with copy and wrap, and an HTML viewer (sandboxed iframe) for HTML answers and files.
+- **Pick agent, model and effort everywhere** AI is used (chat, tasks, handover, "Ask agent about this pipeline", plugin bridge). An empty chat can still switch agent; a chat with messages cannot.
+- **Agent tasks board**: Full/Compact density, collapsible columns (remembered per browser), and an automatic layout that widens busy columns and shrinks empty ones.
+- **Plugin coding skills**: choose how an agent writes a plugin (Standard, PDCA + contracts, Quick prototype), read the skill first, or customize your own copy in `skills/plugin/`.
+- **Plugin market**: browse plugins pinned to exact commits and download one into Pending approval. Every market plugin is labeled **Untrusted** before and after approval, with a risk label for its permissions; nothing is enabled or updated automatically.
+- `wishbench` works as an alias of the `mynas` CLI.
+
+### Added
+- GitHub Actions CI: `npm ci`, `node --check` on server and CLI scripts, the i18n dictionary check and the Playwright end-to-end suite.
+- "Three core workflows" section and new roadmap items in every README.
+- This changelog.
+
+### Changed
+- Demo and test data use a fictional SSM research topic instead of real research notes (`tools/research/status.example.json`, UI placeholders, e2e fixtures, `RESEARCH-SYNC.md` examples).
+- READMEs, CONTRIBUTING and the security guide describe the project as experimental, built with AI-assisted development under human direction and review, with no independent security audit yet.
+
+### Fixed
+- Quick start: `git clone … && cd mynas` pointed at the wrong folder; the clone folder is `wishbench`.
+- The e2e suite runs from a standalone clone (falls back to `examples/workspace` and a bundled sample artifact).
+- Pages no longer throw when you navigate away while a chat or file is still loading.
+
+## [0.1.0] - 2026-12-09
+
+First public version.
+
+### Added
+- **Workspace as plain files**: paper library (one folder per paper with `meta.yaml`, `notes.md`, PDF and notebook photos), notes, blog drafts, file browser and Markdown editor with version history, conflict detection and `.trash/` instead of deletes.
+- **Multi-agent chats**: Claude Code, Codex and Antigravity CLIs plus API models (Anthropic, any OpenAI-compatible endpoint, Ollama, LM Studio, vLLM) in one chat. Sessions resume, keep running when the browser disconnects, and can be handed over to another agent or account. Model and effort picker per chat, task and handover.
+- **Agent task board with diff and undo**: every agent run is snapshotted before and after in a hidden git repo outside the workspace; review the diff per file, undo one file or the whole run, and undo refuses to overwrite later edits.
+- **Built-in API agent** with five file tools (`list_dir`, `read_file`, `search`, `write_file`, `append_log`), limited write paths and no shell or network.
+- **Shared memory with approval**: `memory/MEMORY.md` is an approved index every agent reads; agents only propose into `memory/_proposed/`, the owner approves in the UI, and approval records live outside the workspace.
+- **Research pipelines**: dashboard for a remote pipeline that pushes `status.json`, `papers.json` and docs into `research/<name>/` (lanes, ideas, charts, questions, PDF drafts, paper–idea graph); HTTPS ingest service with scrypt-hashed accounts and push/pull scripts.
+- **GPU page and quota ledger**: local GPUs and SSH hosts (utilization, VRAM, free GPUs, running jobs; read-only, fixed commands); Claude Code token use per 5-hour window and Codex rate-limit percentages, read from local logs.
+- **Plugin system with sandbox**: agents write plugins into `plugins/_proposed/`, the owner reviews code and permissions; server code runs in a Node `--permission` child process and UI in a sandboxed iframe; changes after approval disable the plugin.
+- **`mynas` CLI**: accent-insensitive search, papers, notes, pipeline context, rejected ideas, memory proposals, plugins, usage, GPU.
+- **MCP server** with a single tool that calls the CLI, for agents without a shell.
+- **Connections page**: installed agent CLIs and sign-in state, extra Claude and Codex accounts (token, `.credentials.json`, `auth.json`, bulk import), API providers with keys kept on the server.
+- **Login and roles**: password login with a one-time setup code, owner and member roles, rate-limited sign-in, or Tailscale identity.
+- **USER / DEV mode**: DEV lets agents work on the Wishbench code itself, turned on by the owner.
+- **Share service**: token links with password, expiry, view limits, revocation, and editable links with version history and diff.
+- **Docker** image and Compose file with Claude Code and Codex CLIs, example workspace, systemd and Tailscale recipes.
+- **UI in 6 languages**: English, Tiếng Việt, 简体中文, 日本語, 한국어, Español; READMEs and screenshots per language.
+- Appearance settings (theme, accent, density, background), command palette, activity log, mobile layout.
+- Licensed under **Apache-2.0**.
+
+[Unreleased]: https://github.com/maihathm/wishbench/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/maihathm/wishbench/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/maihathm/wishbench/releases/tag/v0.1.0

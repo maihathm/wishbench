@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1c1c" media="(prefers-color-scheme: dark)">
+<title>Wishbench</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23534AB7'/><path d='M9 8h9a5 5 0 010 10h-4v6H9z' fill='white'/></svg>">
+<script src="/boot.js"></script>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">Wishbench</a>
+  <button type="button" class="palbtn" id="palBtn" title="Tìm nhanh (Ctrl+K)">Tìm nhanh <kbd>Ctrl K</kbd></button>
+  <div class="navlabel">Workspace</div>
+  <nav>
+    <a href="#/" data-nav="home">Tổng quan</a>
+    <a href="#/library" data-nav="library">Thư viện</a>
+    <a href="#/research" data-nav="research">Nghiên cứu</a>
+    <a href="#/chat" data-nav="chat">Chat</a>
+    <a href="#/tasks" data-nav="tasks">Việc agent</a>
+    <a href="#/gpu" data-nav="gpu">GPU</a>
+    <a href="#/files" data-nav="files">Tệp</a>
+    <a href="#/memory" data-nav="memory">Memory</a>
+    <a href="#/shares" data-nav="shares">Chia sẻ</a>
+    <a href="#/plugins" data-nav="plugins">Tiện ích</a>
+    <a href="#/connections" data-nav="connections">Kết nối</a>
+    <a href="#/settings" data-nav="settings">Cài đặt</a>
+  </nav>
+  <span id="agentStatus" class="muted small"></span>
+  <div class="usermenu" id="userMenu" hidden></div>
+</header>
+<main id="view"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

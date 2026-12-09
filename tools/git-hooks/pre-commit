@@ -1,0 +1,9 @@
+#!/bin/sh
+# Wishbench: agent chạy qua Hub (MYNAS_HUB=1) không được commit. Người dùng review rồi tự commit.
+# Cài: cp tools/git-hooks/pre-commit tools/git-hooks/pre-push .git/hooks/ (chép, không dùng core.hooksPath,
+# để agent ở chế độ DEV sửa được tools/ cũng không tắt được hook).
+if [ -n "$MYNAS_HUB" ]; then
+  echo "Wishbench: agent chạy qua Hub không được commit. Để thay đổi chưa commit cho người dùng review." >&2
+  exit 1
+fi
+exit 0

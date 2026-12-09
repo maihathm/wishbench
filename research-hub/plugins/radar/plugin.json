@@ -1,0 +1,10 @@
+{
+  "id": "radar",
+  "name": "Radar arXiv",
+  "version": "0.1.0",
+  "description": "Mỗi lần chạy lấy bài mới trên arXiv theo từ khóa của bạn, chấm độ liên quan, cho lưu bài đáng đọc vào inbox/ để agent thêm vào thư viện.",
+  "icon": "pulse",
+  "permissions": ["net", "write:inbox", "read:papers"],
+  "server": "server.mjs",
+  "ui": "ui/index.html"
+}

@@ -1,0 +1,11 @@
+node_modules/
+research-hub/tests/screenshots/
+*.log
+.env
+.env.*
+*.pem
+*.key
+auth*.json
+*credentials*.json
+claude_*.json
+.DS_Store

@@ -1,0 +1,68 @@
+# docker compose -f docker/compose.yaml up -d   (from the repo root)
+# Set MYNAS_WORKSPACE to your workspace directory (default: ../examples/workspace).
+# Ports are bound to 127.0.0.1 only; put Tailscale Serve/Funnel in front (see docker/README.md).
+
+x-common: &common
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  image: mynas-hub:local
+  restart: unless-stopped
+  user: "${UID:-1000}:${GID:-1000}"
+  environment: &env
+    HUB_ROOT: /workspace
+    HOST: 0.0.0.0
+  volumes:
+    - ${MYNAS_WORKSPACE:-../examples/workspace}:/workspace
+    - ${HOME}/.config/mynas-hub:/home/node/.config/mynas-hub
+
+services:
+  research-hub:
+    <<: *common
+    working_dir: /opt/mynas/apps/research-hub
+    command: ["node", "server.js"]
+    environment:
+      <<: *env
+      PORT: "8787"
+      # Login: password (default without HUB_OWNER; the one-time setup code is in `docker compose logs research-hub`),
+      # tailscale (default when HUB_OWNER is set) or none (dev only). Users/sessions/API keys live in ~/.config/mynas-hub.
+      HUB_AUTH: ${HUB_AUTH:-}
+      HUB_OWNER: ${HUB_OWNER:-}
+      HUB_OWNER_NAME: ${HUB_OWNER_NAME:-}
+      SHARE_BASE_URL: ${SHARE_BASE_URL:-http://127.0.0.1:8788}
+      # user (default) or dev. Leave empty to let the owner choose in Settings. DEV needs a writable apps/ (see docker/README.md).
+      HUB_MODE: ${HUB_MODE:-}
+    volumes:
+      - ${MYNAS_WORKSPACE:-../examples/workspace}:/workspace
+      - ${HOME}/.config/mynas-hub:/home/node/.config/mynas-hub
+      # The code, at the path the workspace CLAUDE.md expects (<workspace>/apps). Read-only: agents cannot change it.
+      - ..:/workspace/apps:ro
+      # Agent CLI logins, kept on the host so they survive rebuilds.
+      - ${HOME}/.config/mynas-docker/claude:/home/node/.claude
+      - ${HOME}/.config/mynas-docker/codex:/home/node/.codex
+    ports:
+      - "127.0.0.1:8787:8787"
+
+  share-service:
+    <<: *common
+    working_dir: /opt/mynas/apps/share-service
+    command: ["node", "server.js"]
+    environment:
+      <<: *env
+      PORT: "8788"
+    ports:
+      - "127.0.0.1:8788:8788"
+
+  ingest:
+    <<: *common
+    working_dir: /opt/mynas/apps/ingest
+    command: ["node", "server.js"]
+    environment:
+      <<: *env
+      PORT: "8789"
+      INGEST_USERS: /home/node/.config/mynas-ingest/users.json
+    volumes:
+      - ${MYNAS_WORKSPACE:-../examples/workspace}:/workspace
+      - ${HOME}/.config/mynas-ingest:/home/node/.config/mynas-ingest
+    ports:
+      - "127.0.0.1:8789:8789"

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Wishbench: chặn push từ agent chạy qua Hub, và chặn push repo mã nguồn này lên repo public Wishbench
+# (bản public chỉ đi từ một bản chụp sạch, không mang lịch sử riêng).
+url="$2"
+if [ -n "$MYNAS_HUB" ]; then
+  echo "Wishbench: agent chạy qua Hub không được push." >&2
+  exit 1
+fi
+case "$url" in
+  *github.com[:/]maihathm/wishbench|*github.com[:/]maihathm/wishbench.git|*github.com[:/]maihathm/wishbench/)
+    echo "Wishbench: không push repo này lên $url. Dùng bản chụp sạch cho repo public." >&2
+    exit 1;;
+esac
+exit 0

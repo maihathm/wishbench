@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ví dụ artifact tương tác</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  button { font: inherit; padding: .4rem .9rem; }
+</style>
+</head>
+<body>
+<!-- Artifact mẫu cho tests/e2e.mjs khi không có shares/vi-du-artifact.html trong workspace bao quanh (CI, bản clone đứng riêng). -->
+<h1>Ví dụ artifact tương tác</h1>
+<p>Một trang HTML nhỏ có script, dùng để kiểm tra link chia sẻ chạy trong sandbox.</p>
+<button id="b">Bấm: 0</button>
+<p id="cookie">Đang kiểm tra cookie…</p>
+<p id="net">Đang kiểm tra mạng…</p>
+<script>
+  let n = 0;
+  const b = document.getElementById('b');
+  b.addEventListener('click', () => { n += 1; b.textContent = `Bấm: ${n}`; });
+  // Tự kiểm tra sandbox: origin riêng không có cookie, CSP chặn mọi lời gọi mạng.
+  const cookie = document.getElementById('cookie');
+  try { void document.cookie; cookie.textContent = 'ĐỌC ĐƯỢC cookie (sai: không bị sandbox)'; }
+  catch { cookie.textContent = 'Bị sandbox: không đọc được cookie (đúng)'; }
+  const net = document.getElementById('net');
+  fetch('https://example.com/', { mode: 'no-cors' })
+    .then(() => { net.textContent = 'GỌI ĐƯỢC mạng (sai)'; })
+    .catch(() => { net.textContent = 'Fetch ra ngoài bị chặn gọi mạng (đúng)'; });
+</script>
+</body>
+</html>

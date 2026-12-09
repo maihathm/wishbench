@@ -1,0 +1,12 @@
+title: "Attention Is All You Need"
+authors: [Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, Illia Polosukhin]
+year: 2017
+venue: NeurIPS
+url: https://arxiv.org/abs/1706.03762
+tags: [transformer, attention, nlp]
+status: reading
+star: true
+progress: {page: 3, total: 15}
+added: 2026-01-01
+last_read: 2026-01-02
+summary: "Introduces the Transformer, a sequence model built only on attention, without recurrence or convolution."
