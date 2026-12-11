@@ -26,6 +26,10 @@ import { pluginManager, PERM_LABEL } from './core/plugins.mjs';
 import { createMarket } from './core/market.mjs';
 import { skillManager } from './core/skills.mjs';
 import { search as searchFiles } from './core/search.mjs';
+import { normalizeEntries, extractArxivId, extractDoi, findDuplicate, writeBibtex, fetchCitation, abstractText } from './core/citations.mjs';
+import { validWikiTarget } from './public/wiki.js';
+import { canWrite } from './core/workspace-paths.mjs';
+import { trashStore } from './core/trash.mjs';
 import { snapshots } from './core/snapshots.mjs';
 import { claudeUsage, codexUsage, agyUsage } from './core/usage.mjs';
 import { readLimits as claudeLimits, statuslineState, install as installStatusline, uninstall as uninstallStatusline } from '../tools/claude-statusline.mjs';
@@ -60,6 +64,7 @@ const INBOX = path.join(ROOT, 'inbox');
 const LOG = path.join(ROOT, 'activity.log');
 const SHARE_BASE = (process.env.SHARE_BASE_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '');
 const shares = shareStore(ROOT);
+const trash = trashStore(ROOT);
 const shareVersions = versionStore(shares.SHARES);
 const shareComments = commentStore(shares.SHARES);
 const MAX_RUNNING = 3;
@@ -174,6 +179,8 @@ async function readPaper(slug, full = false) {
     year: meta.year ?? null,
     venue: meta.venue || '',
     url: meta.url || '',
+    doi: meta.doi || '',
+    arxiv: meta.arxiv || extractArxivId(meta.url || ''),
     tags: Array.isArray(meta.tags) ? meta.tags.map(String) : [],
     status: ['todo', 'reading', 'done'].includes(meta.status) ? meta.status : 'todo',
     star: !!meta.star,
@@ -181,6 +188,7 @@ async function readPaper(slug, full = false) {
     added: meta.added ? String(meta.added) : '',
     last_read: meta.last_read ? String(meta.last_read) : '',
     summary: meta.summary || '',
+    abstract: meta.abstract || '',
     public: meta.public === true,
     hasPdf: await exists(path.join(dir, 'paper.pdf')),
     noteCount: notes.length,
@@ -494,6 +502,20 @@ const readMetaFile = chatFileReader(JSON.parse, null);
 const readEventFile = chatFileReader(text => text.split('\n').filter(Boolean).map(line => JSON.parse(line)), []);
 const cachedChatMeta = id => readMetaFile(chatMetaPath(id));
 const readEvents = id => readEventFile(chatEventsPath(id));
+async function visibleChats(user) {
+  const files = await fsp.readdir(CHATS, { withFileTypes: true });
+  const chats = await Promise.all(files.filter(f => f.isFile() && f.name.endsWith('.json')).map(async f => {
+    const id = f.name.slice(0, -5);
+    const c = await cachedChatMeta(id);
+    return c?.id === id && (user.role === 'owner' || (user.name && c.user === user.name)) ? c : null;
+  }));
+  return chats.filter(Boolean);
+}
+async function searchWorkspace(user, query, options) {
+  const chatIds = user.role === 'owner' ? undefined : new Set((await visibleChats(user)).map(c => c.id));
+  return searchFiles(ROOT, query, { ...options, chatIds });
+}
+
 
 // Mọi lần ghi file chat đi qua một khóa theo từng chat. Hàng đợi tin nhắn (queue, queuePaused) chỉ đổi qua
 // updateQueue; saveChat luôn giữ bản hàng đợi đang có trên đĩa, để bản chat cũ trong bộ nhớ không ghi đè mất tin đã xếp.
@@ -707,7 +729,7 @@ async function startApiJob(chat, text, job, userText) {
     try {
       if (!provider || !providerAvailable(provider)) throw new Error('Kết nối API này không còn hoặc chưa có khóa');
       const history = [...(chat.apiHistory || []), { role: 'user', text: buildPrompt(chat, text, '') }];
-      res = await runApiAgent({ provider, system: await apiSystemPrompt(), history, signal: ac.signal, emit, label, deps: apiDeps });
+      res = await runApiAgent({ provider, system: await apiSystemPrompt(), history, signal: ac.signal, emit, label, deps: { ...apiDeps, search: q => searchWorkspace({ name: chat.user }, q, { limit: 20 }) } });
     } catch (e) { err = e; }
     clearTimeout(timer);
     await queue;
@@ -917,6 +939,13 @@ app.use(wrap(async (req, res, next) => {
   res.status(401).type('text/plain; charset=utf-8').send('Cần đăng nhập');
 }));
 app.use(auditMiddleware(audit, clientIp));
+app.use('/api/chats/:id', wrap(async (req, res, next) => {
+  if (req.user?.role !== 'owner') {
+    const chat = await readChat(req.params.id);
+    if (!chat || chat.user !== req.user.name) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
+  }
+  next();
+}));
 const ownerOnly = (req, res, next) => (req.user?.role === 'owner' ? next() : res.status(403).json({ error: 'Chỉ chủ Hub làm được việc này' }));
 const needPassword = () => { if (AUTH_MODE !== 'password') throw httpError(400, 'Hub không chạy ở chế độ đăng nhập bằng mật khẩu (HUB_AUTH=password)'); };
 
@@ -1083,9 +1112,7 @@ app.get('/api/status', wrap(async (req, res) => {
   await refreshApiAgents();
   let review = 0;
   try {
-    const files = (await fsp.readdir(CHATS)).filter((f) => f.endsWith('.json'));
-    const chats = await Promise.all(files.map((f) => cachedChatMeta(f.slice(0, -5))));
-    review = chats.filter((c) => c?.review === 'pending').length;
+    review = (await visibleChats(req.user)).filter(c => c.review === 'pending').length;
   } catch {}
   // Gia hạn cookie (hết hạn trượt 30 ngày) mỗi lần giao diện hỏi trạng thái.
   if (AUTH_MODE === 'password') { const t = sessionToken(req); if (t) setSessionCookie(req, res, t); }
@@ -1297,11 +1324,7 @@ app.get('/api/overview', wrap(async (req, res) => {
   const tags = {};
   for (const p of papers) for (const t of p.tags || []) tags[t] = (tags[t] || 0) + 1;
 
-  const chats = [];
-  for (const f of (await fsp.readdir(CHATS)).filter((f) => f.endsWith('.json'))) {
-    const c = await cachedChatMeta(f.slice(0, -5));
-    if (c) chats.push(c);
-  }
+  const chats = await visibleChats(req.user);
   chats.sort((a, b) => b.updated.localeCompare(a.updated));
 
   let activity = [];
@@ -1365,10 +1388,8 @@ function chatColumn(chat, evs) {
   if (after.some((e) => e.t === 'error')) return 'error';
   return 'done';
 }
-async function boardData() {
-  const names = (await fsp.readdir(CHATS).catch(() => [])).filter((f) => f.endsWith('.json'));
-  const chats = [];
-  for (const f of names) { try { chats.push(JSON.parse(await fsp.readFile(path.join(CHATS, f), 'utf8'))); } catch {} }
+async function boardData(user) {
+  const chats = await visibleChats(user);
   const since = Date.now() - 30 * 86400e3;
   const list = chats.filter((c) => !c.archived && (running.has(c.id) || Date.parse(c.updated) > since)).sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 120);
   const cards = [];
@@ -1387,7 +1408,7 @@ async function boardData() {
   for (const c of cards) if (out[c.column].length < per[c.column]) out[c.column].push(c);
   return out;
 }
-app.get('/api/board', wrap(async (req, res) => { res.json(await boardData()); }));
+app.get('/api/board', wrap(async (req, res) => { res.json(await boardData(req.user)); }));
 async function chatRuns(id) {
   const chat = await readChat(id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
@@ -1656,16 +1677,9 @@ app.post('/api/research/:id/messages', wrap(async (req, res) => {
 // Vùng ghi được: notes/, blog/ (trừ _site), cv/, inbox/, shares/, views/, skills/ và file bên trong papers/<slug>/.
 // research/, memory/ và gốc của từng thư mục chỉ đọc. Bản cũ được chép vào .trash/edits/ trước khi ghi đè.
 const EDIT_ROOTS = ['notes', 'blog/_drafts', 'cv'];
-const WRITE_ROOTS = ['notes', 'blog', 'news', 'cv', 'inbox', 'shares', 'views', 'skills'];
 const EDIT_EXT = new Set(['.md', '.markdown', '.txt', '.yaml', '.yml', '.json', '.bib', '.csv', '.tex', '.html', '.htm']);
 const TRASH_EDITS = path.join(ROOT, '.trash', 'edits');
 const TRASH_FILES = path.join(ROOT, '.trash', 'files');
-function canWrite(r) {
-  if (r.split('/').some((x) => !x || x.startsWith('.') || x === '..' || badSegment(x))) return false;
-  if (/^papers\/[a-z0-9][a-z0-9-]{0,80}\/.+/.test(r)) return true;
-  const top = r.split('/')[0];
-  return WRITE_ROOTS.includes(top) && r !== top && !/^blog\/_site(\/|$)/.test(r);
-}
 const isEditable = (r) => canWrite(r) && EDIT_EXT.has(path.extname(r).toLowerCase());
 // Không đi qua symlink ở bất kỳ cấp nào.
 async function noSymlink(abs, mustExist) {
@@ -1759,6 +1773,9 @@ app.get('/api/fs', wrap(async (req, res) => {
   const dir = path.posix.dirname(rel);
   res.json({ type: 'file', path: rel, dir, roots: BROWSE_ROOTS, writable: canWriteIn(dir), entries: await listDir(path.dirname(abs), dir) });
 }));
+app.get('/api/trash', wrap(async (req, res) => { res.json(await trash.list()); }));
+app.get('/api/trash/content', wrap(async (req, res) => { res.type('text/plain; charset=utf-8').send(await trash.read(String(req.query.path || ''))); }));
+app.post('/api/trash/restore', wrap(async (req, res) => { const restored = await trash.restore(String(req.body?.path || '')); await appendLog('Bạn', `Khôi phục ${restored} từ thùng rác`); res.json({ path: restored }); }));
 const RAW_TYPE = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
   '.md': 'text/plain; charset=utf-8', '.markdown': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.yaml': 'text/plain; charset=utf-8', '.yml': 'text/plain; charset=utf-8',
   '.json': 'text/plain; charset=utf-8', '.jsonl': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.bib': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8' };
@@ -1837,7 +1854,6 @@ const apiDeps = {
   browsable, listDir,
   editable: (rel, mustExist) => editable(rel, mustExist),
   saveText: (rel, abs, text, { by }) => saveText(rel, abs, text, { by, note: 'Agent API ghi' }),
-  search: (q) => searchFiles(ROOT, q, { limit: 20, budgetMs: 2500, content: true }),
   appendLog,
 };
 
@@ -2153,7 +2169,7 @@ app.get('/api/attention', wrap(async (req, res) => {
     }
   });
   await safe(async () => {
-    const b = await boardData();
+    const b = await boardData(req.user);
     if (b.review.length) items.push({ kind: 'review', level: 'act', title: `${b.review.length} việc agent đã sửa file, chờ bạn xem`, sub: b.review.slice(0, 3).map((c) => c.title).join(' · '), href: '#/tasks', count: b.review.length });
     for (const c of b.error.filter((x) => Date.now() - Date.parse(x.updated) < 3 * 86400e3).slice(0, 3)) items.push({ kind: 'error', level: 'warn', title: `Chat lỗi: ${c.title}`, sub: c.error, href: `#/chat/${c.id}`, chat: c.id, limit: LIMIT_RE.test(c.error) });
   });
@@ -2192,8 +2208,73 @@ app.get('/api/attention', wrap(async (req, res) => {
 app.get('/api/search', wrap(async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 100);
   if (q.length < 2) return res.json({ hits: [] });
-  const r = await searchFiles(ROOT, q, { limit: 12, budgetMs: 1200, content: q.length >= 3 });
+  const r = await searchWorkspace(req.user, q, { limit: 12, budgetMs: 1200, content: q.length >= 3 });
   res.json({ hits: r.hits, truncated: r.truncated });
+}));
+app.get('/api/wiki/resolve', wrap(async (req, res) => {
+  const target = String(req.query.target || '').trim();
+  if (!validWikiTarget(target)) throw httpError(400, 'Liên kết không hợp lệ');
+  if (SLUG_RE.test(target)) await noSymlink(path.join(PAPERS, target, 'meta.yaml'), false);
+  if (SLUG_RE.test(target) && await exists(path.join(PAPERS, target, 'meta.yaml'))) return res.json({ exists: true, href: `#/p/${encodeURIComponent(target)}` });
+  const note = `notes/${target}.md`;
+  await noSymlink(inside(ROOT, note), false);
+  res.json({ exists: await exists(inside(ROOT, note)), href: `#/files/${note.split('/').map(encodeURIComponent).join('/')}` });
+}));
+app.get('/api/wiki/backlinks', wrap(async (req, res) => {
+  const target = String(req.query.target || '').trim();
+  if (!validWikiTarget(target)) throw httpError(400, 'Liên kết không hợp lệ');
+  const r = await searchWorkspace(req.user, target, { limit: 100, budgetMs: 1200, names: false, wikiTarget: target });
+  res.json({ links: r.hits.map(({ path, line, text }) => ({ path, line, text })) });
+}));
+
+async function paperListForDupes() {
+  const dirs = await fsp.readdir(PAPERS, { withFileTypes: true });
+  return (await Promise.all(dirs.filter(d => d.isDirectory() && SLUG_RE.test(d.name)).map(d => readPaper(d.name)))).filter(Boolean);
+}
+function citationFromInput(x) {
+  return { title: String(x.title || '').trim(), authors: Array.isArray(x.authors) ? x.authors.map(String) : [], year: Number(x.year) || null, venue: String(x.venue || ''), abstract: String(x.abstract || ''), doi: extractDoi(x.doi || x.url || ''), arxiv: extractArxivId(x.arxiv || x.url || ''), url: String(x.url || '') };
+}
+app.post('/api/citations/preview', wrap(async (req, res) => {
+  const source = String(req.body?.source || '').trim();
+  if (!source) throw httpError(400, 'Dán arXiv id, DOI, link hoặc BibTeX');
+  let items = normalizeEntries(source);
+  const arxiv = extractArxivId(source), doi = extractDoi(source);
+  if (!items.length && (arxiv || doi)) {
+    try {
+      if (arxiv) {
+        const xml = await fetchCitation(`https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxiv)}`);
+        const entry = /<entry>([\s\S]*?)<\/entry>/.exec(xml)?.[1] || '';
+        const get = (n) => (new RegExp(`<${n}[^>]*>([\\s\\S]*?)<\/${n}>`).exec(entry)?.[1] || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+        items = [{ title: get('title'), authors: [...entry.matchAll(/<author>\s*<name>([\s\S]*?)<\/name>/g)].map((m) => m[1].trim()), year: Number(get('published').slice(0, 4)) || null, venue: 'arXiv', abstract: get('summary'), arxiv, doi: '', url: `https://arxiv.org/abs/${arxiv}` }];
+      } else {
+        const raw = await fetchCitation(`https://api.crossref.org/works/${encodeURIComponent(doi)}`);
+        const d = JSON.parse(raw).message || {}, title = d.title?.[0] || '';
+        items = [{ title, authors: (d.author || []).map((a) => [a.given, a.family].filter(Boolean).join(' ')), year: Number((d.published?.['date-parts']?.[0] || [])[0]) || null, venue: d['container-title']?.[0] || '', abstract: abstractText(d.abstract), doi, arxiv: '', url: d.URL || `https://doi.org/${doi}` }];
+      }
+    } catch (e) { throw httpError(502, `Không lấy được trích dẫn. Bạn có thể dán BibTeX khi offline. ${e.message}`); }
+  }
+  if (!items.length) throw httpError(400, 'Không nhận ra BibTeX hoặc mã trích dẫn');
+  const papers = await paperListForDupes();
+  res.json({ items: items.map((x) => { const c = citationFromInput(x); const duplicate = findDuplicate(c, papers); return { ...c, duplicate: duplicate ? { slug: duplicate.slug, title: duplicate.title } : null }; }) });
+}));
+app.post('/api/citations/create', wrap(async (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (!items.length) throw httpError(400, 'Chưa có paper để tạo');
+  const papers = await paperListForDupes(), created = [], skipped = [];
+  for (const raw of items) {
+    const c = citationFromInput(raw), duplicate = findDuplicate(c, [...papers, ...created]);
+    if (duplicate) { skipped.push({ title: c.title, slug: duplicate.slug }); continue; }
+    const last = c.authors[0] ? c.authors[0].split(/\s+/).pop() : 'unknown';
+    const year = /^\d{4}$/.test(String(c.year)) ? c.year : 'nd';
+    const base = `${year}-${slugify(last) || 'x'}-${slugify(c.title) || 'paper'}`.slice(0, 70).replace(/-+$/, '');
+    const slug = await createNamedFile(PAPERS, i => i === 1 ? base : `${base}-${i}`, dest => fsp.mkdir(dest));
+    const dir = paperDir(slug);
+    await fsp.mkdir(path.join(dir, 'photos'));
+    const meta = { title: c.title || slug, authors: c.authors, year: c.year, venue: c.venue, abstract: c.abstract, doi: c.doi, arxiv: c.arxiv, url: c.url, tags: [], status: 'todo', star: false, progress: {}, added: today(), last_read: '', summary: c.abstract || '' };
+    await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta)); await fsp.writeFile(path.join(dir, 'notes.md'), '');
+    const p = await readPaper(slug); created.push(p); await appendLog('Bạn', `Thêm paper: ${c.title}`);
+  }
+  res.status(201).json({ created, skipped });
 }));
 
 app.get('/api/papers', wrap(async (req, res) => {
@@ -2207,14 +2288,24 @@ app.get('/api/papers', wrap(async (req, res) => {
   res.json(list);
 }));
 
+app.get('/api/papers/export.bib', wrap(async (req, res) => {
+  const wanted = String(req.query.slugs || '').split(',').filter(Boolean), papers = await paperListForDupes();
+  const out = wanted.length ? papers.filter((p) => wanted.includes(p.slug)) : papers;
+  res.type('application/x-bibtex').set('Content-Disposition', 'attachment; filename="wishbench.bib"').send(writeBibtex(out));
+}));
+
 app.get('/api/papers/:slug', wrap(async (req, res) => {
   const p = await readPaper(req.params.slug, true);
   if (!p) throw httpError(404, 'Không tìm thấy paper');
   res.json(p);
 }));
+app.get('/api/papers/:slug/bibtex', wrap(async (req, res) => {
+  const p = await readPaper(req.params.slug); if (!p) throw httpError(404, 'Không tìm thấy paper');
+  res.type('text/plain; charset=utf-8').send(writeBibtex([p]));
+}));
 
 app.post('/api/papers', wrap(async (req, res) => {
-  const { title, url, authors, year, venue, tags, agent, model, effort } = req.body || {};
+  const { title, url, authors, year, venue, tags, doi, arxiv, abstract, agent, model, effort } = req.body || {};
   if (!title && !url) throw httpError(400, 'Nhập tiêu đề hoặc link');
   if (!title) {
     if (!/^https?:\/\//i.test(url)) throw httpError(400, 'Link phải bắt đầu bằng http(s)://');
@@ -2230,7 +2321,7 @@ app.post('/api/papers', wrap(async (req, res) => {
   await fsp.mkdir(path.join(dir, 'photos'), { recursive: true });
   const meta = {
     title, authors: auths, year: y, venue: venue || '', url: url || '',
-    tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((s) => s.trim()).filter(Boolean),
+    tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((s) => s.trim()).filter(Boolean), doi: doi || '', arxiv: arxiv || extractArxivId(url || ''), abstract: abstract || '',
     status: 'todo', star: false, progress: {}, added: today(), last_read: '', summary: '',
   };
   await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta));
@@ -2259,6 +2350,9 @@ app.patch('/api/papers/:slug', wrap(async (req, res) => {
     }
   }
   if (typeof b.url === 'string') patch.url = b.url.trim();
+  if (typeof b.doi === 'string') patch.doi = extractDoi(b.doi);
+  if (typeof b.arxiv === 'string') patch.arxiv = extractArxivId(b.arxiv);
+  if (typeof b.abstract === 'string') patch.abstract = b.abstract.slice(0, 20000);
   if (typeof b.venue === 'string') patch.venue = b.venue.trim();
   if (b.year !== undefined && Number.isFinite(+b.year)) patch.year = +b.year;
   await updateMeta(req.params.slug, patch);
@@ -2690,11 +2784,7 @@ app.get('/api/activity', wrap(async (req, res) => {
 }));
 
 app.get('/api/chats', wrap(async (req, res) => {
-  const files = (await fsp.readdir(CHATS)).filter((f) => f.endsWith('.json'));
-  const list = [];
-  for (const f of files) {
-    try { list.push(JSON.parse(await fsp.readFile(path.join(CHATS, f), 'utf8'))); } catch {}
-  }
+  const list = await visibleChats(req.user);
   list.sort((a, b) => b.updated.localeCompare(a.updated));
   res.json(list.slice(0, 400).map((c) => ({ ...c, running: running.has(c.id) })));
 }));

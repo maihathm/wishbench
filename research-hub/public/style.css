@@ -82,6 +82,9 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .agentline { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-2); font-size: 13px; color: var(--muted); margin-bottom: 14px; }
 .list { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .prow { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto 64px; gap: 12px; align-items: center; padding: 11px 14px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.prow:has(.pcheck) { grid-template-columns: 18px 28px minmax(0, 1fr) auto 64px; }
+#trashList .grow { min-width: 0; overflow-wrap: anywhere; }
+#trashList pre { flex-basis: 100%; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .prow:last-child { border-bottom: 0; }
 .prow:hover { background: var(--surface-2); }
 .ptitle { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -130,6 +133,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
   .paper, .chatwrap { grid-template-columns: 1fr; }
   .sticky { position: static; }
   .prow { grid-template-columns: 24px minmax(0, 1fr) auto; }
+  .prow:has(.pcheck) { grid-template-columns: 18px 24px minmax(0, 1fr) auto; gap: 8px; }
   .prow .ncount { display: none; }
   .act { grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 2px; }
   .act > span:nth-child(3) { grid-column: 1 / -1; }

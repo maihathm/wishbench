@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeEntries, extractArxivId, extractDoi, findDuplicate, writeBibtex } from '../core/citations.mjs';
+
+test('BibTeX parser handles nested braces, macros and multiple entries', () => {
+  const rows = normalizeEntries(String.raw`@string{jmlr = {Journal of ML Research}}
+@article{one, title = {A {Nested} Title}, author = {Garc\'ia, Ana and Doe, Bob}, year = 2024, journal = jmlr, doi = {10.1000/xyz}}
+% comment
+@inproceedings{two, title = "Unicode café", author = {Lee, Kim}, year = {2023}}`);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].title, 'A Nested Title');
+  assert.equal(rows[0].venue, 'Journal of ML Research');
+  assert.equal(rows[1].title, 'Unicode café');
+});
+
+test('citation identifiers and duplicate precedence', () => {
+  assert.equal(extractArxivId('https://arxiv.org/abs/2312.00752v2'), '2312.00752');
+  assert.equal(extractDoi('https://doi.org/10.1000/ABC.'), '10.1000/ABC');
+  const d = findDuplicate({ title: 'Other', arxiv: '2312.00752' }, [{ slug: 'p', title: 'X', arxiv: '2312.00752' }]);
+  assert.equal(d.slug, 'p');
+});
+
+test('BibTeX writer creates stable unique keys', () => {
+  const out = writeBibtex([{ title: 'A', authors: ['Jane Doe'], year: 2024 }, { title: 'B', authors: ['Jane Doe'], year: 2024 }]);
+  assert.match(out, /@article{doe2024,/);
+  assert.match(out, /@article{doe20242,/);
+});
+
+test('citation requests stay on the two approved HTTPS origins and refuse redirects', async () => {
+  const { fetchCitation } = await import('../core/citations.mjs');
+  let calls = 0;
+  const fetchImpl = async (url, options) => {
+    calls++;
+    assert.equal(options.redirect, 'manual');
+    return new Response(null, { status: 302, headers: { location: 'https://fixture.invalid/moved' } });
+  };
+  for (const url of ['https://fixture.invalid/', 'http://api.crossref.org/', 'https://api.crossref.org:444/']) {
+    await assert.rejects(fetchCitation(url, { fetchImpl }));
+    assert.equal(calls, 0);
+  }
+  for (const host of ['api.crossref.org', 'export.arxiv.org']) {
+    await assert.rejects(fetchCitation('https://' + host, { fetchImpl }), /chuyển hướng/);
+  }
+  assert.equal(calls, 2);
+});
+
+test('citation streams preserve non-Latin text across chunk boundaries', async () => {
+  const { fetchCitation } = await import('../core/citations.mjs');
+  const data = new TextEncoder().encode('光');
+  const fetchImpl = () => new Response(new ReadableStream({ start(c) {
+    c.enqueue(data.slice(0, 1)); c.enqueue(data.slice(1)); c.close();
+  } }));
+  assert.equal(await fetchCitation('https://api.crossref.org/', { fetchImpl }), '光');
+});
+
+test('Crossref JATS abstracts retain paragraphs, inline text and XML characters', async () => {
+  const { abstractText } = await import('../core/citations.mjs');
+  assert.equal(abstractText('<jats:p>A <jats:italic>猫</jats:italic> &amp; B</jats:p><jats:p>x&#x2082; &lt; y</jats:p>'), 'A 猫 & B\nx₂ < y');
+  assert.equal(findDuplicate({ title: '研究 B' }, [{ title: '方法 B' }]), null);
+});

@@ -1,5 +1,6 @@
 import { localizePlugin, pluginReviewUI, pluginApiPath } from './plugin-review.js';
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
+import { validWikiTarget, backlinkHref } from './wiki.js';
 import { mountSecurity } from './security.js';
 
 // ---------------- Ngôn ngữ ----------------
@@ -199,6 +200,17 @@ function renderMd(src, { shift = 0, headings = null } = {}) {
       codes.push(`<code>${esc(c)}</code>`);
       return `\u0000c${codes.length - 1}\u0000`;
     });
+    s = s.replace(/\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (_, target, label) => {
+      const name = target.trim(), text = (label || name).trim();
+      const paper = /^\d{4}-[a-z0-9-]+$/i.test(name) || /^paper:/i.test(name);
+      const clean = name.replace(/^paper:/i, '');
+      if (!validWikiTarget(clean)) {
+        links.push(esc(_));
+        return `\u0000l${links.length - 1}\u0000`;
+      }
+      links.push(`<a class="wikilink" data-wiki="${esc(clean)}" href="${paper ? `#/p/${encodeURIComponent(clean)}` : `#/files/notes/${encodeURIComponent(clean)}.md`}">${fmtText(text)}</a>`);
+      return `\u0000l${links.length - 1}\u0000`;
+    });
     s = s.replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|#\/)[^)\s]+)\)/g, (_, label, url) => {
       const ext = /^https?:\/\//.test(url);
       links.push(`<a href="${esc(url)}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${fmtText(label)}</a>`);
@@ -347,6 +359,19 @@ const mdDoc = (src) => renderMd(src, { shift: 1 });
 
 // Bắt sự kiện Chép / Gói dòng cho mọi khối code Markdown trên toàn Hub.
 document.addEventListener('click', (e) => {
+  const wiki = e.target.closest('[data-wiki]');
+  if (wiki) {
+    e.preventDefault();
+    const target = wiki.dataset.wiki;
+    api(`/api/wiki/resolve?target=${encodeURIComponent(target)}`).then(async x => {
+      if (!x.exists) {
+        if (!confirm(__("Chưa có ghi chú này. Tạo file mới?"))) return;
+        await api('/api/file', { method: 'PUT', json: { path: `notes/${target}.md`, text: `# ${target}\n`, create: true } });
+      }
+      location.hash = x.href;
+    }).catch(err => toast(err.message || __("Không mở được liên kết")));
+    return;
+  }
   const cp = e.target.closest('[data-copycode]');
   if (cp) {
     const code = cp.closest('.codeblk')?.querySelector('pre code')?.textContent ?? '';
@@ -1487,6 +1512,8 @@ async function renderLibrary() {
   const libAgents = availableAgents();
   let st = { f: 'all', sort: 'added', q: '' };
   try { st = { ...st, ...JSON.parse(localStorage.getItem('lib') || '{}') }; } catch {}
+  const hashQuery = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (hashQuery.get('f')) st.f = hashQuery.get('f'); if (hashQuery.get('q') != null) st.q = hashQuery.get('q'); if (hashQuery.get('sort')) st.sort = hashQuery.get('sort');
   // Link từ trang Tổng quan: #/library?tag=nlp
   const qtag = new URLSearchParams(location.hash.split('?')[1] || '').get('tag');
   if (qtag) { st.f = 'tag:' + qtag; st.q = ''; }
@@ -1498,6 +1525,7 @@ async function renderLibrary() {
         <option value="year">${__("Năm")}</option><option value="title">${__("Tên A–Z")}</option>
       </select>
       <button class="primary" id="addBtn">${__("+ Thêm paper")}</button>
+      <button id="exportBib">${__("Xuất .bib")}</button>
     </div>
     <div class="card" id="addForm" hidden style="margin-bottom:12px">
       <div class="row agentpick small" style="margin-bottom:8px">
@@ -1510,6 +1538,11 @@ async function renderLibrary() {
         <input id="addUrl" class="grow" placeholder="${esc(__("Dán link arXiv, DOI hoặc PDF, agent sẽ tự điền thông tin"))}">
         <button id="addByUrl">${__("Nhờ agent thêm")}</button>
       </div>
+      <div class="row" style="margin-top:8px;align-items:flex-start">
+        <textarea id="addCitation" class="grow" rows="4" placeholder="${esc(__("Hoặc dán BibTeX (một hoặc nhiều mục)"))}"></textarea>
+        <button id="previewCitation">${__("Xem trước")}</button>
+      </div>
+      <div id="citationPreview" class="small" hidden></div>
       <div class="muted small" style="margin:10px 0 6px">${__("Hoặc nhập tay")}</div>
       <div class="row">
         <input id="addTitle" class="grow" placeholder="${esc(__("Tiêu đề"))}">
@@ -1526,10 +1559,14 @@ async function renderLibrary() {
       <div class="err" id="addErr"></div>
     </div>
     <div class="row" id="chips" style="margin-bottom:10px"></div>
+    <div class="card row" id="bulk" hidden style="margin-bottom:10px"><b>${__("Đã chọn")}</b> <span id="bulkN">0</span><select id="bulkStatus"><option value="">${__("Đổi trạng thái…")}</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><input id="bulkTag" placeholder="${esc(__("Thêm tag"))}"><button class="small primary" id="bulkApply">${__("Áp dụng")}</button></div>
     <div class="list" id="list"><div class="empty">${__("Đang tải…")}</div></div>`;
   $('#sort').value = st.sort;
 
   let papers = [];
+  let visibleSlugs = [];
+  const selectedSlugs = new Set();
+  const syncUrl = () => { const q = new URLSearchParams(); if (st.f !== 'all') q.set('f', st.f); if (st.q) q.set('q', st.q); if (st.sort !== 'added') q.set('sort', st.sort); history.replaceState(null, '', `#/library${q.toString() ? `?${q}` : ''}`); };
   const save = () => { try { localStorage.setItem('lib', JSON.stringify(st)); } catch {} };
   const LIB_PAGE = 60;
   let libShown = LIB_PAGE, allTags = false;
@@ -1560,9 +1597,11 @@ async function renderLibrary() {
     }[st.sort];
     L.sort(by);
     const total = L.length;
+    visibleSlugs = L.map((p) => p.slug);
     L = L.slice(0, libShown);
     $('#list').innerHTML = L.length ? L.map((p) => `
-      <div class="prow" data-slug="${esc(p.slug)}">
+      <div class="prow" data-slug="${esc(p.slug)}" tabindex="0">
+        <input type="checkbox" class="pcheck" data-check="${esc(p.slug)}" ${selectedSlugs.has(p.slug) ? 'checked' : ''} aria-label="${esc(__("Chọn paper"))}">
         <button class="star ${p.star ? 'on' : ''}" data-star="${esc(p.slug)}" aria-label="${esc(__("Đánh dấu"))}">${p.star ? '★' : '☆'}</button>
         <div style="min-width:0">
           <div class="ptitle">${esc(p.title)}</div>
@@ -1580,14 +1619,15 @@ async function renderLibrary() {
     try { papers = await api('/api/papers'); draw(); } catch (e) { $('#list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
 
-  $('#q').oninput = (e) => { st.q = e.target.value; libShown = LIB_PAGE; save(); draw(); };
-  $('#sort').onchange = (e) => { st.sort = e.target.value; libShown = LIB_PAGE; save(); draw(); };
+  $('#q').oninput = (e) => { st.q = e.target.value; libShown = LIB_PAGE; save(); syncUrl(); draw(); };
+  $('#sort').onchange = (e) => { st.sort = e.target.value; libShown = LIB_PAGE; save(); syncUrl(); draw(); };
   $('#chips').onclick = (e) => {
     const at = e.target.closest('[data-alltags]');
     if (at) { allTags = at.dataset.alltags === '1'; draw(); return; }
-    const b = e.target.closest('[data-f]'); if (b) { st.f = b.dataset.f; libShown = LIB_PAGE; save(); draw(); }
+    const b = e.target.closest('[data-f]'); if (b) { st.f = b.dataset.f; libShown = LIB_PAGE; save(); syncUrl(); draw(); }
   };
   $('#addBtn').onclick = () => { $('#addForm').hidden = !$('#addForm').hidden; };
+  $('#exportBib').onclick = () => { if (!visibleSlugs.length) return toast(__("Không có paper để xuất")); location.href = `/api/papers/export.bib?slugs=${encodeURIComponent(visibleSlugs.join(','))}`; };
   $('#list').onclick = async (e) => {
     if (e.target.closest('#libMore')) { libShown += LIB_PAGE; draw(); return; }
     const s = e.target.closest('[data-star]');
@@ -1598,9 +1638,13 @@ async function renderLibrary() {
       try { await api(`/api/papers/${p.slug}`, { method: 'PATCH', json: { star: p.star } }); } catch (err) { toast(err.message); }
       return;
     }
+    const c = e.target.closest('[data-check]');
+    if (c) { c.checked ? selectedSlugs.add(c.dataset.check) : selectedSlugs.delete(c.dataset.check); $('#bulk').hidden = !selectedSlugs.size; $('#bulkN').textContent = selectedSlugs.size; return; }
     const r = e.target.closest('.prow');
     if (r) location.hash = `#/p/${r.dataset.slug}`;
   };
+  $('#list').onkeydown = (e) => { const rows = [...$('#list').querySelectorAll('.prow')], cur = document.activeElement?.closest('.prow'), i = rows.indexOf(cur); if (e.key === 'j' || e.key === 'k') { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'j' ? 1 : -1)))]?.focus(); } if (e.key === 'Enter' && cur) location.hash = `#/p/${cur.dataset.slug}`; if (e.key === 'x' && cur) { e.preventDefault(); cur.querySelector('[data-check]').click(); } };
+  $('#bulkApply').onclick = async () => { const next = $('#bulkStatus').value, tag = $('#bulkTag').value.trim(); if (!next && !tag) return; try { await Promise.all([...selectedSlugs].map((slug) => { const p = papers.find((x) => x.slug === slug); return api(`/api/papers/${slug}`, { method: 'PATCH', json: { ...(next ? { status: next } : {}), ...(tag ? { tags: [...new Set([...(p?.tags || []), tag])] } : {}) } }); })); toast(__("Đã cập nhật")); selectedSlugs.clear(); $('#bulk').hidden = true; await load(); } catch (e) { toast(e.message); } };
   const err = (m) => { $('#addErr').textContent = m; };
   const libPick = bindModelPicker($('#libModel'), $('#libEffort'));
   const initLibAgent = preferredAgent(libAgents);
@@ -1608,7 +1652,7 @@ async function renderLibrary() {
   $('#libAgent').onchange = () => libPick.load($('#libAgent').value);
   $('#addByUrl').onclick = async () => {
     const url = $('#addUrl').value.trim();
-    if (!/^https?:\/\//i.test(url)) return err(__("Dán link bắt đầu bằng http:// hoặc https://"));
+    if (!/^https?:\/\//i.test(url) || /arxiv\.org\//i.test(url) || /^10\.\d{4,9}\//i.test(url) || /doi\.org\//i.test(url)) { $('#addCitation').value = url; return $('#previewCitation').click(); }
     const pick = { agent: $('#libAgent').value, ...libPick.value() };
     saveAgentPick(pick);
     try { const r = await api('/api/papers', { method: 'POST', json: { url, ...pick } }); $('#addUrl').value = ''; err(''); toast(__("Đã giao cho agent. Theo dõi ở mục Chat.")); location.hash = `#/chat/${r.task}`; } catch (e) { err(e.message); }
@@ -1634,6 +1678,20 @@ async function renderLibrary() {
     try { const r = await api('/api/inbox/process', { method: 'POST', json: pick }); location.hash = `#/chat/${r.task}`; } catch (e) { err(e.message); }
   };
   $('#addUrl').oninput = $('#addTitle').oninput = () => err('');
+  let citationItems = [];
+  $('#previewCitation').onclick = async () => {
+    const source = $('#addCitation').value.trim(); if (!source) return err(__("Dán BibTeX hoặc mã trích dẫn trước"));
+    try {
+      const r = await api('/api/citations/preview', { method: 'POST', json: { source } }); citationItems = r.items;
+      $('#citationPreview').hidden = false;
+      $('#citationPreview').innerHTML = r.items.map((x, i) => `<div class="card" style="margin-top:6px"><b>${esc(x.title || __("Không có tiêu đề"))}</b><div>${esc((x.authors || []).join(', '))} · ${esc(x.year || '')} · ${esc(x.venue || '')}</div>${x.abstract ? `<p>${esc(x.abstract)}</p>` : ''}${x.duplicate ? `<div class="errtext">${__("Đã có trong thư viện")}: <a href="#/p/${esc(x.duplicate.slug)}">${esc(x.duplicate.title)}</a></div>` : `<label><input type="checkbox" data-cite="${i}" checked> ${__("Tạo paper")}</label>`}</div>`).join('');
+      $('#citationPreview').insertAdjacentHTML('beforeend', `<div class="row" style="margin-top:8px"><button class="primary" id="createCitations">${__("Tạo paper")}</button></div>`);
+      $('#createCitations').onclick = async () => {
+        const chosen = citationItems.filter((x, i) => $(`[data-cite="${i}"]`)?.checked);
+        try { const made = await api('/api/citations/create', { method: 'POST', json: { items: chosen } }); toast(__("Đã thêm paper")); if (made.created[0]) location.hash = `#/p/${made.created[0].slug}`; else await load(); } catch (e) { err(e.message); }
+      };
+    } catch (e) { err(e.message); }
+  };
 
   await load();
   const t = every(load, 30000);
@@ -1677,6 +1735,7 @@ async function renderPaper(slug) {
             ${p.hasPdf ? `<a href="${base}paper.pdf" target="_blank" rel="noopener"><button>${__("Mở PDF")}</button></a>` : ''}
             <label><button type="button" id="pdfBtn">${p.hasPdf ? 'Thay PDF' : __("Tải PDF lên")}</button><input type="file" id="pdfFile" accept="application/pdf" hidden></label>
             ${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px">${esc(p.url)}</a>` : ''}
+            <button type="button" class="small" id="copyBib">${__("Copy BibTeX")}</button>
           </div>
         </div>
 
@@ -1698,6 +1757,7 @@ async function renderPaper(slug) {
             <div class="err" id="noteErr"></div>
           </div>
         </div>
+        <div class="card" style="margin-top:12px" id="backlinks"><div class="muted small">${__("Liên kết từ")}</div><div class="small muted">${__("Đang tải…")}</div></div>
       </div>
       <div class="sticky"><div class="card" id="chatBox"></div></div>
     </div>`;
@@ -1711,6 +1771,7 @@ async function renderPaper(slug) {
       </div>`).join('') : __("<div class=\"muted small\">Chưa có ghi chú. Thêm ghi chú đầu tiên bên dưới.</div>");
   };
   drawTimeline(p.notes);
+  fetch(`/api/wiki/backlinks?target=${encodeURIComponent(slug)}`, { headers: { 'x-hub': '1' } }).then((r) => r.json()).then((x) => { $('#backlinks').innerHTML = `<div class="muted small">${__("Liên kết từ")}</div>${x.links.length ? x.links.map((h) => `<a class="small line" href="${esc(backlinkHref(h.path))}">${esc(h.path)}:${h.line} · ${esc(h.text)}</a>`).join('') : `<div class="small muted">${__("Không có liên kết ngược")}</div>`}`; }).catch(() => {});
 
   const patch = async (json) => { try { p = { ...p, ...(await api(`/api/papers/${slug}`, { method: 'PATCH', json })) }; toast(__("Đã lưu")); } catch (e) { toast(e.message); } };
   $('#star').onclick = () => { p.star = !p.star; $('#star').className = `star ${p.star ? 'on' : ''}`; $('#star').textContent = p.star ? '★' : '☆'; patch({ star: p.star }); };
@@ -1723,6 +1784,7 @@ async function renderPaper(slug) {
   $('#timeline').onclick = (e) => { if (e.target.tagName === 'IMG') lightbox(e.target.src); };
 
   $('#pdfBtn').onclick = () => $('#pdfFile').click();
+  $('#copyBib').onclick = async () => { try { const r = await fetch(`/api/papers/${encodeURIComponent(slug)}/bibtex`); await navigator.clipboard.writeText(await r.text()); toast(__("Đã chép BibTeX")); } catch (e) { toast(e.message); } };
   $('#pdfFile').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -3407,6 +3469,32 @@ const fileHash = (p) => `#/files/${encodeURIComponent(p)}`;
 const viewUrl = (p) => `/fsview/${String(p).split('/').map(encodeURIComponent).join('/')}`;
 
 let fxSelect = null; // mục cần chọn sau khi tải lại thư mục (đổi tên, tải lên)
+async function renderTrash() {
+  const live = alive(); view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
+  let rows; try { rows = await api('/api/trash'); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!live()) return;
+  view.innerHTML = `<section class="rhead"><div class="grow"><h1>${__("Thùng rác")}</h1><p class="muted small">${__("Không xóa vĩnh viễn. Khôi phục sẽ chọn tên mới nếu tên cũ đã tồn tại.")}</p></div><a class="small" href="#/files">${__("← Tệp")}</a></section><div class="list" id="trashList">${rows.length ? rows.map((x) => `<article class="card row" data-trash="${esc(x.path)}"><div class="grow"><b>${esc(x.origin)}</b><div class="small muted">${esc(x.area)} · ${esc(fmtTime(x.date || x.mtime))} · ${fbytes(x.size)}</div></div><button class="small" data-trash-preview ${x.directory ? 'hidden' : ''}>${__("Xem")}</button><button class="small primary" data-trash-restore>${__("Khôi phục")}</button><pre class="small" data-trash-body hidden></pre></article>`).join('') : `<div class="empty">${__("Thùng rác trống")}</div>`}</div>`;
+  $('#trashList').onclick = async e => {
+    const row = e.target.closest('[data-trash]');
+    if (!row) return;
+    try {
+      if (e.target.closest('[data-trash-restore]')) {
+        const r = await api('/api/trash/restore', { method: 'POST', json: { path: row.dataset.trash } });
+        row.querySelector('[data-trash-restore]').disabled = true;
+        row.querySelector('[data-trash-preview]').hidden = true;
+        row.querySelector('[data-trash-body]').hidden = true;
+        row.querySelector('.grow').insertAdjacentHTML('beforeend', `<div class="small">${esc(r.path)}</div>`);
+        toast(__("Đã khôi phục"));
+      }
+      if (e.target.closest('[data-trash-preview]')) {
+        const body = row.querySelector('[data-trash-body]');
+        if (body.hidden) body.textContent = await api(`/api/trash/content?path=${encodeURIComponent(row.dataset.trash)}`, { pluginText: true });
+        body.hidden = !body.hidden;
+      }
+    } catch (err) { toast(err.message); }
+  };
+}
+
 async function renderFiles(rel) {
   const live = alive();
   let ui = { view: 'grid', q: '' };
@@ -3435,7 +3523,7 @@ async function renderFiles(rel) {
       ${canCreate ? `<button id="fnew" class="small">${icon('plus')} ${__("Tạo file")}</button><button id="fmkdir" class="small">${icon('folder')} ${__("Thư mục mới")}</button><button id="fup2" class="small">${__("Tải lên")}</button><input type="file" id="fupin" multiple hidden>` : dir ? __("<span class=\"small muted\" title=\"research/ do server khác đẩy sang; memory/ duyệt ở trang Memory\">Chỉ đọc</span>") : ''}
     </div>
     <div class="wbody">
-      <aside class="wside"><div class="small muted wsh">${__("Truy cập nhanh")}</div>
+      <aside class="wside"><div class="small muted wsh">${__("Truy cập nhanh")}</div><a href="#/files/__trash__">🗑 <span>${__("Thùng rác")}</span></a>
         ${d.roots.map(([k, t]) => `<a href="${fileHash(k)}" class="${dir.split('/')[0] === k ? 'on' : ''}">${ficon({ dir: true }, false)}<span>${esc(t)}</span></a>`).join('')}
       </aside>
       <section class="wmain" id="wmain" tabindex="0"></section><div class="dropzone" id="dropz" hidden>${__("Thả file để tải lên {0}/", [esc(dir)])}</div>
@@ -3617,6 +3705,9 @@ async function renderFiles(rel) {
         const cleanMd = t.replace(/^---\n[\s\S]*?\n---\n/, '');
         if ($('#preader')) $('#preader').onclick = () => openMdReader(cleanMd, p);
         if (!pane.hidden) $('#pbody').innerHTML = /^(md|markdown)$/.test(ext) ? `<div class="doc">${mdDoc(cleanMd)}</div>` : `<pre class="codeprev"><code>${highlightCode(t, ext)}</code></pre>`;
+        if (/^notes\/[^/]+\.md$/i.test(p) && validWikiTarget(p.slice(6, -3))) {
+          fetch(`/api/wiki/backlinks?target=${encodeURIComponent(p.replace(/^notes\//, '').replace(/\.md$/i, ''))}`, { headers: { 'x-hub': '1' } }).then((x) => x.json()).then((b) => { if (!pane.hidden && b.links.length) $('#pbody').insertAdjacentHTML('beforeend', `<div class="small" style="margin-top:12px"><b>${__("Liên kết từ")}</b><br>${b.links.map((h) => `<a class="line" href="${esc(backlinkHref(h.path))}">${esc(h.path)}:${h.line}</a>`).join('<br>')}</div>`); }).catch(() => {});
+        }
       } catch (err) { $('#pbody').textContent = err.message; }
     }
   }
@@ -3669,7 +3760,12 @@ async function renderFiles(rel) {
     </div>`;
     const ta = $('#ftext'), fv = $('#fview');
     if (!ta) return; // đã chuyển trang trong lúc tải file
-    ta.value = cur.text;
+    const draftKey = `hub.draft.${cur.path}`;
+    let draft = null;
+    try { draft = JSON.parse(localStorage.getItem(draftKey) || 'null'); } catch {}
+    const restoreDraft = draft && typeof draft.text === 'string' && draft.text !== cur.text && confirm(__("Khôi phục nháp chưa lưu?"));
+    ta.value = restoreDraft ? draft.text : cur.text;
+    if (!restoreDraft && draft) { try { localStorage.removeItem(draftKey); } catch {} }
     ta.focus();
     const count = () => {
       const t = ta.value, before = t.slice(0, ta.selectionStart).split('\n');
@@ -3694,7 +3790,7 @@ async function renderFiles(rel) {
     setMode(isMd || isHtml ? mode : 'edit');
     count();
     const mark = (v) => { dirty = v; $('#fsave').disabled = !v; $('#fstate').textContent = v ? __("Chưa lưu") : __("Đã lưu"); };
-    ta.oninput = () => { mark(true); count(); clearTimeout(rt); rt = setTimeout(render, 250); };
+    ta.oninput = () => { mark(true); count(); try { localStorage.setItem(draftKey, JSON.stringify({ text: ta.value, mtime: cur.mtime })); } catch {} clearTimeout(rt); rt = setTimeout(render, 250); };
     ta.onkeyup = ta.onclick = count;
     // Cuộn khung xem trước theo khung soạn khi chia đôi.
     ta.onscroll = () => { if (mode === 'split' && isMd) fv.scrollTop = (ta.scrollTop / Math.max(1, ta.scrollHeight - ta.clientHeight)) * (fv.scrollHeight - fv.clientHeight); };
@@ -3702,7 +3798,7 @@ async function renderFiles(rel) {
       if (!dirty) return;
       try {
         const r = await api('/api/file', { method: 'PUT', json: { path: cur.path, text: ta.value, mtime: cur.mtime } });
-        cur.mtime = r.mtime; cur.text = ta.value; mark(false); toast(__("Đã lưu"));
+        cur.mtime = r.mtime; cur.text = ta.value; mark(false); try { localStorage.removeItem(draftKey); } catch {} toast(__("Đã lưu"));
         if (!$('#ehist').hidden) history_();
       } catch (e) { toast(e.message); $('#fstate').textContent = e.message; }
     };
@@ -4201,7 +4297,7 @@ async function openPalette() {
   const go = (it) => { close(); if (it.href) location.hash = it.href; };
   const draw = () => {
     sel = Math.min(sel, Math.max(0, items.length - 1));
-    list.innerHTML = items.length ? items.map((it, i) => `<button type="button" class="palit ${i === sel ? 'on' : ''}" data-i="${i}"><span class="palk">${esc(it.kind)}</span><span class="grow ellipsis">${esc(it.title)}</span>${it.sub ? `<span class="small muted ellipsis palsub">${esc(it.sub)}</span>` : ''}</button>`).join('') : __("<div class=\"muted small\" style=\"padding:12px\">Không thấy gì.</div>");
+    list.innerHTML = items.length ? items.map((it, i) => `<button type="button" class="palit ${i === sel ? 'on' : ''}" data-i="${i}"><span class="palk">${esc(it.kind)}</span><span class="grow ellipsis">${esc(it.title)}</span>${it.sub ? `<span class="small muted ellipsis palsub">${it.mark || esc(it.sub)}</span>` : ''}</button>`).join('') : __("<div class=\"muted small\" style=\"padding:12px\">Không thấy gì.</div>");
     list.querySelector('.palit.on')?.scrollIntoView({ block: 'nearest' });
   };
   const local = (s) => {
@@ -4223,7 +4319,12 @@ async function openPalette() {
       try {
         const r = await api(`/api/search?q=${encodeURIComponent(s)}`);
         if (q.value.trim() !== s) return;
-        items = [...local(s), ...r.hits.map((h) => ({ kind: h.kind === 'name' ? __("Tệp") : __("Nội dung"), title: h.title || h.path.split('/').pop(), sub: h.kind === 'text' ? `${h.path}:${h.line} · ${h.text}` : h.path, href: `#/files/${h.path.split('/').map(encodeURIComponent).join('/')}` }))];
+        items = [...local(s), ...r.hits.map((h) => {
+          const cm = /^chats\/([^/]+)\.(?:jsonl|json)$/.exec(h.path);
+          const raw = h.kind === 'text' ? `${h.path}:${h.line} · ${h.text}` : h.path;
+          const mark = h.kind === 'text' ? String(s).split(/\s+/).filter(Boolean).reduce((v, term) => { const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'); return v.replace(re, (m) => `<mark>${esc(m)}</mark>`); }, esc(raw)) : '';
+          return { kind: cm ? __("Chat") : h.kind === 'name' ? __("Tệp") : __("Nội dung"), title: h.title || h.path.split('/').pop(), sub: raw, mark, href: cm ? `#/chat/${cm[1]}` : `#/files/${h.path.split('/').map(encodeURIComponent).join('/')}` };
+        })];
         draw();
       } catch {}
     }, 220);
@@ -4265,6 +4366,7 @@ async function route() {
   if (parts[0] === 'publish') return renderPublish();
   if (parts[0] === 'library') return renderLibrary();
   if (parts[0] === 'memory') return renderMemory();
+  if (parts[0] === 'files' && parts[1] === '__trash__') return renderTrash();
   if (parts[0] === 'files') return renderFiles(parts[1] ? decodeURIComponent(parts.slice(1).join('/')) : null);
   if (parts[0] === 'plugins') return parts[1] ? renderPluginPage(decodeURIComponent(parts[1])) : renderPlugins();
   if (parts[0] === 'research') return renderResearch(parts[1] ? decodeURIComponent(parts[1]) : null);

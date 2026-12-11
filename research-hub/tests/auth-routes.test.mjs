@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import net from 'node:net';
 import { once } from 'node:events';
@@ -24,7 +25,14 @@ test('security and account settings', async t => {
   await once(listener, 'listening');
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
-  const child = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname, '..'), stdio: 'ignore',
+  const citationFixture = path.join(dir, 'crossref-fixture.mjs');
+  await fs.writeFile(citationFixture, `
+    const localFetch = globalThis.fetch;
+    globalThis.fetch = (url, options) => String(url) === 'https://api.crossref.org/works/10.1234%2Ffixture'
+      ? Promise.resolve(Response.json({ message: { title: ['Crossref fixture'], abstract: '<jats:p>A &amp; B</jats:p>' } }))
+      : localFetch(url, options);
+  `);
+  const child = spawn(process.execPath, ['--import', pathToFileURL(citationFixture).href, 'server.js'], { cwd: path.resolve(import.meta.dirname, '..'), stdio: 'ignore',
     env: { ...process.env, HOME: dir, USERPROFILE: dir, HUB_AUTH: 'password', HOST: '127.0.0.1', PORT: String(port),
       HUB_ROOT: root, HUB_USERS: users.file, HUB_SESSIONS: path.join(config, 'sessions.json'), HUB_SECRETS: secrets,
       HUB_MODE: 'dev', HUB_PLUGIN_MARKETS: 'off', SHADOW_GIT: path.join(dir, 'shadow.git') } });
@@ -45,6 +53,59 @@ test('security and account settings', async t => {
   };
   const current = await login();
   const checks = async () => (await (await request('security', current)).json()).checks;
+
+  await t.test('search, backlinks and chat discovery use the signed-in account', async () => {
+    const target = 'paired-note';
+    const members = [];
+    for (const who of ['alice', 'bob']) {
+      await users.add({ name: who, password, role: 'member' });
+      const cookie = (await request('auth/login', '', { name: who, password })).headers.get('set-cookie').split(';')[0];
+      const chat = await (await request('chats', cookie, { title: 'fixture chat' })).json();
+      await fs.writeFile(path.join(root, 'chats', chat.id + '.jsonl'), JSON.stringify({ t: 'text', text: 'see [[' + target + ']]' }));
+      members.push({ cookie, id: chat.id });
+    }
+    for (const folder of ['private', '.share', '.trash', '.tmp', 'config']) {
+      await fs.mkdir(path.join(root, folder), { recursive: true });
+      await fs.writeFile(path.join(root, folder, target + '.md'), '[[' + target + ']]');
+    }
+    for (const { cookie, id } of members) {
+      const other = members.find(m => m.id !== id).id;
+      const get = async url => (await request(url, cookie)).json();
+      assert.deepEqual((await get('search?q=' + target)).hits.map(h => h.path), ['chats/' + id + '.jsonl']);
+      assert.deepEqual((await get('wiki/backlinks?target=' + target)).links.map(h => h.path), ['chats/' + id + '.jsonl']);
+      assert.deepEqual((await get('chats')).map(chat => chat.id), [id]);
+      assert.deepEqual((await get('search?q=' + other)).hits, []);
+      assert.equal((await request('chats/' + other, cookie)).status, 404);
+      assert.equal((await request('chats/' + id, cookie)).status, 200);
+    }
+  });
+  await t.test('wiki endpoints reject invalid target names', async () => {
+    for (const target of ['a..b', 'nested/note', 'topic#section', 'a"b', "a'b", '<b>text</b>']) {
+      for (const route of ['resolve', 'backlinks']) {
+        assert.equal((await request('wiki/' + route + '?target=' + encodeURIComponent(target), current)).status, 400);
+      }
+    }
+  });
+  await t.test('DOI preview and saved metadata contain plain abstract text', async () => {
+    const preview = await (await request('citations/preview', current, { source: '10.1234/fixture' })).json();
+    assert.equal(preview.items[0].abstract, 'A & B');
+    const created = await (await request('citations/create', current, { items: preview.items })).json();
+    const meta = await fs.readFile(path.join(root, 'papers', created.created[0].slug, 'meta.yaml'), 'utf8');
+    assert.ok(meta.includes('A & B') && !meta.includes('jats:'));
+  });
+  await t.test('concurrent non-Latin citations reserve valid, distinct paper directories', async () => {
+    const titles = ['光の研究', '星の研究', '水の研究', '海の研究'];
+    const result = await Promise.all(titles.map(async title => {
+      const response = await request('citations/create', current, { items: [{ title, authors: ['李明'], year: 2024 }] });
+      assert.equal(response.status, 201);
+      return (await response.json()).created[0].slug;
+    }));
+    assert.equal(new Set(result).size, titles.length);
+    for (const [i, slug] of result.entries()) {
+      assert.match(slug, /^[a-z0-9][a-z0-9-]{0,80}$/);
+      assert.equal((await (await request('papers/' + slug, current)).json()).title, titles[i]);
+    }
+  });
 
   await t.test('DEV mode appears in the live check-up', async () => {
     assert.deepEqual((await checks()).find(c => c.id === 'dev'), { id: 'dev', level: 'warn' });

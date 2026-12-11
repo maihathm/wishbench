@@ -350,6 +350,22 @@ try {
     await shot('01-thu-vien');
   });
 
+  await step('Library bulk selection keeps row controls aligned on desktop and mobile', async () => {
+    const viewport = page.viewportSize(), row = page.locator('.prow').first();
+    try {
+      for (const size of [viewport, { width: 390, height: 844 }]) {
+        await page.setViewportSize(size);
+        const aligned = await row.evaluate(el => {
+          const boxes = [...el.children].filter(c => c.getClientRects().length).map(c => c.getBoundingClientRect());
+          return Math.max(...boxes.map(b => b.top)) < Math.min(...boxes.map(b => b.bottom));
+        });
+        assert(aligned, 'paper row wraps its controls onto another line');
+        await row.focus(); await row.press('x');
+        assert(await row.locator('[data-check]').isChecked(), 'keyboard selection failed');
+        await row.press('x');
+      }
+    } finally { await page.setViewportSize(viewport); }
+  });
   await step('Lọc theo trạng thái, tag và tìm kiếm', async () => {
     await page.locator('.chip', { hasText: 'Chưa đọc' }).click();
     await page.getByText('Không có paper khớp bộ lọc.').waitFor();
@@ -1022,6 +1038,32 @@ try {
   });
 
   console.log('Sửa file');
+  await step('Wiki links show create errors, keep unsafe targets inert and find exact backlinks', async () => {
+    const name = 'wiki-review';
+    const note = path.join(ROOT, 'notes', name + '.md'), ref = path.join(ROOT, 'notes', 'wiki-reference.md');
+    const created = path.join(ROOT, 'notes/missing-review-note.md');
+    try {
+      fs.writeFileSync(note, '[[missing-review-note]] [[a..b]] [[a/b]] [[a#b]] [[a"b]] [[<b>bad</b>]]');
+      fs.writeFileSync(ref, 'wiki-review mentioned first\n[[wiki-review-extra]]\n[[wiki-review|Reference]]');
+      await page.goto(HUB + '/#/files/notes');
+      await page.locator('[data-path="notes/wiki-review.md"]').click();
+      const body = page.locator('#pbody');
+      await body.locator('a[href*="wiki-reference"]').waitFor();
+      assert(await body.locator('[data-wiki]').count() === 1 && await body.locator('b', { hasText: /^bad$/ }).count() === 0, 'unsafe wiki target became markup');
+      await page.route('**/api/file', route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'fixture conflict' }) }));
+      try {
+        await body.locator('[data-wiki]').click();
+        await page.locator('#toast', { hasText: 'fixture conflict' }).waitFor();
+        assert(!page.url().includes('missing-review-note') && !fs.existsSync(path.join(ROOT, 'notes/missing-review-note.md')), 'failed create navigated');
+      } finally { await page.unroute('**/api/file'); }
+      await body.locator('[data-wiki]').click();
+      await page.waitForURL('**/#/files/notes/missing-review-note.md');
+      assert(fs.existsSync(path.join(ROOT, 'notes/missing-review-note.md')), 'wiki note missing');
+      await page.locator('#ftext').waitFor();
+    } finally {
+      for (const file of [note, ref, created]) fs.rmSync(file, { force: true });
+    }
+  });
   await step('Sửa ghi chú trên web: lưu, giữ bản cũ, chặn ghi đè khi file đổi ở nơi khác', async () => {
     await page.goto(HUB + '/#/files/notes');
     await page.locator('.fitem[data-path="notes/y-tuong.md"]').dblclick();
@@ -1307,7 +1349,7 @@ try {
     await page.waitForURL((u) => !u.hash.endsWith(c.id) && u.hash.startsWith('#/chat/'));
     await page.locator('.chg', { hasText: `đã hoàn tác ${hadMoi ? 1 : 2} file` }).waitFor();
     await page.locator('.msg.ai', { hasText: 'câu trả lời thử' }).first().waitFor();
-    assert(await page.locator('#inp').inputValue() === 'SỬA_FILE theo nhánh cũ', 'chưa điền sẵn tin nhắn');
+    await page.waitForFunction(() => document.querySelector('#inp')?.value === 'SỬA_FILE theo nhánh cũ');
     assert(await page.locator('.msg.me', { hasText: 'SỬA_FILE' }).count() === 0, 'nhánh còn tin nhắn đã bỏ');
     assert(fs.readFileSync(note, 'utf8') === orig && fs.existsSync(moi) === hadMoi, 'tua lại không hoàn tác file');
     await shot('28-chat-re-nhanh');
