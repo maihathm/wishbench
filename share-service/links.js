@@ -18,8 +18,10 @@ export function shareStore(root) {
   if (!fs.existsSync(SECRET)) fs.writeFileSync(SECRET, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
   const secret = fs.readFileSync(SECRET, 'utf8').trim();
 
+  // Chưa có file thì là danh sách rỗng; file hỏng thì báo lỗi, không coi là rỗng (ghi đè sẽ mất hết link và việc thu hồi).
+  const parseLinks = (text) => { const a = JSON.parse(text); if (!Array.isArray(a)) throw new Error('links.json không phải danh sách'); return a; };
   async function load() {
-    try { return JSON.parse(await fsp.readFile(LINKS, 'utf8')); } catch { return []; }
+    try { return parseLinks(await fsp.readFile(LINKS, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
   }
   async function save(links) {
     const tmp = `${LINKS}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -30,7 +32,7 @@ export function shareStore(root) {
   // cùng ghi file này; làm đồng bộ để lượt xem không ghi đè mất việc thu hồi link vừa xảy ra.
   function mutate(fn) {
     let links = [];
-    try { links = JSON.parse(fs.readFileSync(LINKS, 'utf8')); } catch {}
+    try { links = parseLinks(fs.readFileSync(LINKS, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     const out = fn(links);
     const tmp = `${LINKS}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(links, null, 2), { mode: 0o600 });
@@ -44,6 +46,21 @@ export function shareStore(root) {
     if (!p.startsWith(SHARES + path.sep)) return null;
     if (path.basename(p).startsWith('.')) return null;
     return p;
+  }
+
+  // File thật để phục vụ, hoặc null. Không đi qua symlink ra ngoài artifact, không phục vụ file/thư mục ẩn:
+  // agent ghi được vào shares/, nên một symlink trỏ tới private/ không được thành link công khai.
+  async function servable(artifact, rel = '') {
+    const base = resolveArtifact(artifact);
+    if (!base) return null;
+    const file = rel ? path.resolve(base, rel) : base;
+    if (file !== base && !file.startsWith(base + path.sep)) return null;
+    try {
+      const [root, realBase, real] = await Promise.all([SHARES, base, file].map((p) => fsp.realpath(p)));
+      if (!realBase.startsWith(root + path.sep) || (real !== realBase && !real.startsWith(realBase + path.sep))) return null;
+      if ([path.relative(SHARES, file), path.relative(root, real)].some((r) => r.split(path.sep).some((s) => s.startsWith('.')))) return null;
+      return real;
+    } catch { return null; }
   }
 
   async function listArtifacts() {
@@ -176,5 +193,5 @@ export function shareStore(root) {
     } catch { return []; }
   }
 
-  return { SHARES, load, save, resolveArtifact, listArtifacts, createLink, revokeLink, linkState, countView, checkPassword, rawKey, checkRawKey, authCookie, checkAuthCookie, logAccess, readAccess };
+  return { SHARES, load, save, resolveArtifact, servable, listArtifacts, createLink, revokeLink, linkState, countView, checkPassword, rawKey, checkRawKey, authCookie, checkAuthCookie, logAccess, readAccess };
 }

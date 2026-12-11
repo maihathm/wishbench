@@ -95,7 +95,7 @@ async function auth(req) {
   if (!m) return null;
   const key = crypto.createHmac('sha256', CACHE_KEY).update(hdr).digest('hex');
   const c = okCache.get(key);
-  if (c && c.until > Date.now() && readUsers()[c.name]) return c.name;
+  if (c && c.until > Date.now() && readUsers()[c.name]?.hash === c.hash) return c.name; // đổi mật khẩu là hết hiệu lực ngay
   const s = Buffer.from(m[1], 'base64').toString('utf8');
   const i = s.indexOf(':');
   if (i < 1) return null;
@@ -110,7 +110,7 @@ async function auth(req) {
   const want = Buffer.from(u?.hash || '00'.repeat(32), 'hex');
   if (!(u && crypto.timingSafeEqual(got, want))) return null;
   if (okCache.size > 100) okCache.clear();
-  okCache.set(key, { name, until: Date.now() + 10 * 60e3 });
+  okCache.set(key, { name, hash: u.hash, until: Date.now() + 10 * 60e3 });
   return name;
 }
 

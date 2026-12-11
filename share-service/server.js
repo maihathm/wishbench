@@ -135,19 +135,18 @@ async function handle(req, res) {
   if (parts[2] === 'r') {
     if (state !== 'active' && !(state === 'used-up' && store.checkRawKey(token, parts[3]))) return gone(res, state);
     if (!store.checkRawKey(token, parts[3])) return send(res, 403, 'Phiên xem đã hết, hãy mở lại link.', { 'Content-Type': 'text/plain; charset=utf-8' });
-    const base = store.resolveArtifact(link.artifact);
-    let file = base;
-    const st = await fsp.stat(base).catch(() => null);
+    let file = await store.servable(link.artifact);
+    const st = file && await fsp.stat(file).catch(() => null);
     if (!st) return gone(res, 'missing');
     if (st.isDirectory()) {
-      const rel = parts.slice(4).map(decodeURIComponent).join('/') || 'index.html';
-      file = path.resolve(base, rel);
-      if (!file.startsWith(base + path.sep)) return send(res, 400, 'Bad path');
+      let rel;
+      try { rel = parts.slice(4).map(decodeURIComponent).join('/') || 'index.html'; } catch { return send(res, 400, 'Bad path'); }
+      file = await store.servable(link.artifact, rel);
     } else if (parts.length > 4) {
       return send(res, 404, 'Not found');
     }
+    if (!file || !(await fsp.stat(file).catch(() => null))?.isFile()) return send(res, 404, 'Not found');
     const ext = path.extname(file).toLowerCase();
-    if (!(await fsp.stat(file).catch(() => null))?.isFile()) return send(res, 404, 'Not found');
     const headers = { 'Content-Security-Policy': ARTIFACT_CSP };
     if (ext === '.md') return send(res, 200, mdToHtml(await fsp.readFile(file, 'utf8'), link.title), { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
     // PDF: trình xem PDF của trình duyệt không chạy trong sandbox, nên PDF đi riêng (không script của mình, chỉ cho nhúng cùng origin).
@@ -198,7 +197,8 @@ async function handle(req, res) {
   const editPage = ['edit', 'save', 'restore'].includes(parts[2]) && parts.length === 3 || (parts[2] === 'v' && /^\d{1,5}$/.test(parts[3] || '') && parts.length === 4);
   if (editPage) {
     if (!link.editable || !link.password || !store.checkAuthCookie(token, readCookie(req, cookieName(token)))) return send(res, 303, '', { Location: `/s/${token}` });
-    const file = store.resolveArtifact(link.artifact);
+    const file = await store.servable(link.artifact);
+    if (!file) return gone(res, 'missing');
     // Xem một phiên bản cũ: nội dung và thay đổi so với bản hiện tại, có nút khôi phục.
     if (parts[2] === 'v') {
       const v = Number(parts[3]);
@@ -252,7 +252,8 @@ async function handle(req, res) {
   // Góp ý cạnh từng đoạn (chỉ link bật góp ý, có mật khẩu, file .md). Trang không có script: form HTML thuần.
   if (parts[2] === 'c' && parts.length === 3) {
     if (!link.comments || !link.password || !store.checkAuthCookie(token, readCookie(req, cookieName(token)))) return send(res, 303, '', { Location: `/s/${token}` });
-    const file = store.resolveArtifact(link.artifact);
+    const file = await store.servable(link.artifact);
+    if (!file) return gone(res, 'missing');
     const src = await fsp.readFile(file, 'utf8').catch(() => null);
     if (src === null) return gone(res, 'missing');
     const blocks = mdBlocks(src);

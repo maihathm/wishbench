@@ -8,7 +8,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
-import { spawn, execFileSync, execSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { hasCmd, spawnable, badSegment } from './core/platform.mjs';
 import { shareStore } from '../share-service/links.js';
 import { mdToHtml } from '../share-service/render.js';
@@ -45,7 +45,7 @@ const PORT = Number(process.env.PORT || 8787);
 const OWNER = (process.env.HUB_OWNER || '').toLowerCase(); // Tailscale login được phép, để trống = không kiểm tra
 const OWNER_NAME = String(process.env.HUB_OWNER_NAME || '').trim().slice(0, 60); // tên hiện trong lời chào, để trống = không gọi tên
 const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$|^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(:\d+)?$/;
-const HUB_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+const HUB_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 const EXTRA_HOSTS = (process.env.HUB_HOSTS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
 const PAPERS = path.join(ROOT, 'papers');
 const CHATS = path.join(ROOT, 'chats');
@@ -307,8 +307,14 @@ function agyGuardOk() {
   try {
     const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, '.agents', 'hooks.json'), 'utf8'));
     const command = hooks['mynas-hub-guard'].PreToolUse[0].hooks[0].command;
+    // hooks.json nằm trong workspace (agent có thể ghi được): chỉ chạy đúng "node <agy-guard.mjs của Hub>", không qua shell.
+    // Vẫn chạy bằng đúng node ghi ở đó: node sai đường dẫn thì hook thật của agy cũng hỏng.
+    const m = /^\s*(?:"([^"]+)"|([^\s"]+))\s+(?:"([^"]+)"|([^\s"]+))\s*$/.exec(command);
+    const node = m && (m[1] || m[2]), guard = m && path.resolve(ROOT, '.agents', m[3] || m[4]);
+    if (!m || !/^node(\.exe)?$/i.test(path.basename(node)) || (node !== path.basename(node) && (!path.isAbsolute(node) || path.resolve(node).startsWith(ROOT + path.sep)))) return false;
+    if (fs.realpathSync(guard) !== fs.realpathSync(path.join(import.meta.dirname, '../tools/agy-guard.mjs'))) return false;
     const input = JSON.stringify({ toolCall: { name: 'read_file', args: { Path: path.join(ROOT, 'private', 'x') } }, cwd: ROOT });
-    const out = execSync(command, { input, env: { ...process.env, MYNAS_HUB: '1' }, cwd: path.join(ROOT, '.agents'), timeout: 10000, windowsHide: true });
+    const out = execFileSync(node, [guard], { input, env: { ...process.env, MYNAS_HUB: '1' }, cwd: path.join(ROOT, '.agents'), timeout: 10000, windowsHide: true });
     return JSON.parse(out.toString()).decision === 'deny';
   } catch { return false; }
 }
@@ -2506,11 +2512,10 @@ app.get('/api/shares/access', wrap(async (req, res) => {
 // Xem trước artifact cho chính chủ (qua Tailscale), luôn bị sandbox như khi chia sẻ.
 app.get('/preview/shares/*rest', wrap(async (req, res) => {
   const rel = [].concat(req.params.rest).join('/');
-  const file = shares.resolveArtifact(rel);
-  if (!file) throw httpError(400, 'Đường dẫn không hợp lệ');
-  const st = await fsp.stat(file).catch(() => null);
-  const target = st?.isDirectory() ? path.join(file, 'index.html') : file;
-  if (!(await exists(target))) throw httpError(404, 'Không tìm thấy');
+  if (!shares.resolveArtifact(rel)) throw httpError(400, 'Đường dẫn không hợp lệ');
+  const file = await shares.servable(rel);
+  const target = file && (await fsp.stat(file)).isDirectory() ? await shares.servable(rel, 'index.html') : file;
+  if (!target) throw httpError(404, 'Không tìm thấy');
   if (target.endsWith('.pdf')) { res.type('application/pdf'); res.set('X-Content-Type-Options', 'nosniff'); return res.sendFile(target); }
   res.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'none'; sandbox allow-scripts allow-popups allow-modals");
   if (target.endsWith('.md')) { res.type('text/html; charset=utf-8'); return res.send(mdToHtml(await fsp.readFile(target, 'utf8'), path.basename(target))); }
