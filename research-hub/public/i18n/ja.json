@@ -1445,5 +1445,7 @@
 "Đã cài {0} → đề xuất {1}": "インストール済み {0} → 確認対象 {1}",
 "Phạm vi mạng: {0} → {1}": "接続範囲：{0} → {1}",
 "Truy cập internet qua rào mạng trong tiến trình": "インターネット接続（プロセス内で制限）",
-"Khởi chạy agent mà không cần Hub hỏi lại": "Hub の確認なしでエージェントを起動"
+"Khởi chạy agent mà không cần Hub hỏi lại": "Hub の確認なしでエージェントを起動",
+"Xác thực hai bước đã bật": "2 段階認証はすでに有効です",
+"Thông tin đăng nhập đã thay đổi. Hãy thử lại.": "ログイン情報が変更されました。もう一度お試しください。"
 }

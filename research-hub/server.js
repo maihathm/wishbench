@@ -8,6 +8,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import { isIP } from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { hasCmd, spawnable, badSegment } from './core/platform.mjs';
 import { shareStore } from '../share-service/links.js';
@@ -459,7 +460,7 @@ function parseAgentLine(agent, obj, job) {
 
 // ---------- chats ----------
 const running = new Map(); // chatId -> { proc, listeners:Set, session }
-const listeners = new Map(); // chatId -> Set(res)
+const listeners = new Map(); // chatId -> Set(send)
 
 const chatMetaPath = (id) => inside(CHATS, `${id}.json`);
 const chatEventsPath = (id) => inside(CHATS, `${id}.jsonl`);
@@ -518,7 +519,7 @@ async function pushEvent(id, ev) {
   eventSeq.set(id, ev.n + 1);
   ev.ts = ev.ts || new Date().toISOString();
   await fsp.appendFile(chatEventsPath(id), JSON.stringify(ev) + '\n');
-  for (const res of listeners.get(id) || []) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+  for (const send of listeners.get(id) || []) send(`data: ${JSON.stringify(ev)}\n\n`);
 }
 
 async function createChat({ agent = 'claude', context = '', title = '', kind = 'chat', user = null, model = null, effort = null }) {
@@ -601,7 +602,7 @@ function queueState(chat) {
 }
 async function queueChanged(id) {
   const st = queueState(await readChat(id));
-  for (const res of listeners.get(id) || []) res.write(`event: queue\ndata: ${JSON.stringify(st)}\n\n`);
+  for (const send of listeners.get(id) || []) send(`event: queue\ndata: ${JSON.stringify(st)}\n\n`);
   return st;
 }
 // Kiểm tra và dựng prompt cho một tin người dùng (dùng chung cho gửi ngay và gửi từ hàng đợi).
@@ -860,14 +861,24 @@ async function ensureSetupCode() {
 function clientIp(req) {
   const ra = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   const xff = String(req.get('x-forwarded-for') || '');
-  if (xff && LOOPBACK_HOST.test(ra)) return xff.split(',').map((x) => x.trim()).filter(Boolean).pop() || ra;
+  if (xff && LOOPBACK_HOST.test(ra)) {
+    const forwarded = xff.split(',').at(-1).trim();
+    if (isIP(forwarded)) return forwarded;
+  }
   return ra;
 }
 const isHttps = (req) => req.secure || String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase() === 'https';
 function setSessionCookie(req, res, token, maxAgeSec = SESSION_IDLE_MS / 1000) {
   res.append('Set-Cookie', `hub_s=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAgeSec)}${isHttps(req) ? '; Secure' : ''}`);
 }
-const newSession = async (req, res, name) => setSessionCookie(req, res, await sessions.create(name, { ua: req.get('user-agent'), ip: clientIp(req) }));
+async function newSession(req, res, name, version) {
+  const token = await sessions.create(name, { ua: req.get('user-agent'), ip: clientIp(req) });
+  if (version !== undefined && !(await users.isCurrent(name, version))) {
+    await sessions.destroy(token);
+    throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu');
+  }
+  setSessionCookie(req, res, token);
+}
 const sessionToken = (req) => parseCookies(req.get('cookie')).hub_s || '';
 
 app.use(wrap(async (req, res, next) => {
@@ -903,22 +914,30 @@ app.post('/api/auth/login', wrap(async (req, res) => {
   const name = String(req.body?.name || '').trim().toLowerCase().slice(0, 64);
   const password = String(req.body?.password ?? '').slice(0, 1024);
   const ip = clientIp(req), ipKey = `ip:${ip}`;
-  const bad = (event) => { loginFails.fail(ipKey); nameFails.fail(name); return audit.add(event, { who: name, ip }); };
-  if (loginFails.locked(ipKey) || (nameFails.locked(name) && !(await sessions.knows(name, ip)))) { await audit.add('login-locked', { who: name, ip }); throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.'); }
-  const u = name && password ? await users.verify(name, password) : (await users.verify('', 'x'), null);
-  if (!u) { await bad('login-failed'); throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu'); }
-  let how = '';
-  if (u.totp) {
-    const code = String(req.body?.code || '').slice(0, 40);
-    if (!code) return res.status(401).json({ error: 'Nhập mã xác thực hai bước', totp: true });
-    how = await users.checkTotp(u.name, code);
-    if (!how) { await bad('login-code-failed'); return res.status(401).json({ error: 'Mã xác thực không đúng hoặc đã dùng', totp: true }); }
-  }
-  nameFails.reset(name);
-  await newSession(req, res, u.name);
-  await audit.add(how === 'recovery' ? 'login-recovery' : 'login', { who: u.name, ip });
-  await appendLog('hub', `${u.name} đăng nhập`);
-  res.json({ user: u });
+  const logFailure = async event => audit.add(event, { who: (await users.get(name))?.name, ip });
+  const bad = (event) => { loginFails.fail(ipKey); nameFails.fail(name); return logFailure(event); };
+  const locked = async () => { await logFailure('login-locked'); throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.'); };
+  const releaseIp = loginFails.reserve(ipKey);
+  if (!releaseIp) return locked();
+  const releaseName = nameFails.reserve(name);
+  try {
+    if (!releaseName && !(await sessions.knows(name, ip))) return await locked();
+    const credential = await users.verifyCredential(name, password);
+    if (!credential) { await bad('login-failed'); throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu'); }
+    const { user: u, version } = credential;
+    let how = '';
+    if (u.totp) {
+      const code = String(req.body?.code || '').slice(0, 40);
+      if (!code) return res.status(401).json({ error: 'Nhập mã xác thực hai bước', totp: true });
+      how = await users.checkTotp(u.name, code);
+      if (!how) { await bad('login-code-failed'); return res.status(401).json({ error: 'Mã xác thực không đúng hoặc đã dùng', totp: true }); }
+    }
+    await newSession(req, res, u.name, version);
+    nameFails.reset(name);
+    await audit.add(how === 'recovery' ? 'login-recovery' : 'login', { who: u.name, ip });
+    await appendLog('hub', `${u.name} đăng nhập`);
+    res.json({ user: u });
+  } finally { releaseName?.(); releaseIp(); }
 }));
 app.post('/api/auth/setup', wrap(async (req, res) => {
   needPassword();
@@ -943,8 +962,8 @@ app.post('/api/auth/logout', wrap(async (req, res) => {
 }));
 app.post('/api/auth/password', wrap(async (req, res) => {
   needPassword();
-  await confirmPassword(req, req.body?.old);
-  await users.setPassword(req.user.name, req.body?.password);
+  const credential = await confirmPassword(req, req.body?.old);
+  await users.setPassword(req.user.name, req.body?.password, credential.version);
   // Đăng xuất mọi phiên khác của người này, giữ phiên đang dùng.
   await sessions.destroyUser(req.user.name, sessionToken(req));
   await audit.add('password-change', { who: req.user.name, ip: clientIp(req) });
@@ -956,35 +975,41 @@ async function confirmPassword(req, password) {
   needPassword();
   const key = `ip:${clientIp(req)}`;
   if (loginFails.locked(key)) throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.');
-  if (!(await users.verify(req.user.name, String(password ?? '').slice(0, 1024)))) { loginFails.fail(key); throw httpError(403, 'Mật khẩu hiện tại không đúng'); }
+  const credential = await users.verifyCredential(req.user.name, String(password ?? '').slice(0, 1024));
+  if (!credential) { loginFails.fail(key); throw httpError(403, 'Mật khẩu hiện tại không đúng'); }
+  return credential;
 }
 
 // Xác thực hai bước: start (sinh khóa, chưa bật) → enable (nhập đúng một mã mới bật) → disable.
-const totpPending = new Map(); // tên -> {secret, until}
+const totpPending = new Map(); // session digest -> enrollment
+const enrollmentKey = (req) => crypto.createHash('sha256').update(sessionToken(req)).digest('hex');
 app.post('/api/auth/totp/start', wrap(async (req, res) => {
-  await confirmPassword(req, req.body?.password);
+  const credential = await confirmPassword(req, req.body?.password);
+  if (credential.user.totp) throw httpError(409, 'Xác thực hai bước đã bật');
+  for (const [key, pending] of totpPending) if (pending.until <= Date.now()) totpPending.delete(key);
   const secret = newSecret();
-  totpPending.set(req.user.name, { secret, until: Date.now() + 15 * 60e3 });
+  totpPending.set(enrollmentKey(req), { secret, credential, until: Date.now() + 15 * 60e3 });
   res.json({ secret, uri: otpauth(secret, req.user.name) });
 }));
 app.post('/api/auth/totp/enable', wrap(async (req, res) => {
   needPassword();
-  const p = totpPending.get(req.user.name);
-  if (!p || p.until < Date.now()) throw httpError(400, 'Hết thời gian thiết lập, hãy bắt đầu lại');
+  const key = enrollmentKey(req), p = totpPending.get(key);
+  if (!p || p.until <= Date.now()) throw httpError(400, 'Hết thời gian thiết lập, hãy bắt đầu lại');
   const step = matchStep(p.secret, req.body?.code);
   if (step === null) throw httpError(400, 'Mã chưa đúng. Kiểm tra giờ trên điện thoại rồi thử mã mới.');
-  totpPending.delete(req.user.name);
+  totpPending.delete(key);
   const recovery = newRecoveryCodes();
-  await users.setTotp(req.user.name, { secret: p.secret, last: step, recovery: recovery.map(recoveryHash), at: new Date().toISOString() });
+  await users.setTotp(req.user.name, { secret: p.secret, last: step, recovery: recovery.map(recoveryHash), at: new Date().toISOString() }, p.credential.version);
   // Phiên cũ ở máy khác chưa qua bước hai: đăng xuất.
   await sessions.destroyUser(req.user.name, sessionToken(req));
   await audit.add('totp-on', { who: req.user.name, ip: clientIp(req) });
   res.json({ recovery });
 }));
 app.post('/api/auth/totp/disable', wrap(async (req, res) => {
-  await confirmPassword(req, req.body?.password);
+  const credential = await confirmPassword(req, req.body?.password);
   if (!(await users.checkTotp(req.user.name, req.body?.code))) { loginFails.fail(`ip:${clientIp(req)}`); throw httpError(403, 'Mã xác thực không đúng hoặc đã dùng'); }
-  await users.setTotp(req.user.name, null);
+  await users.setTotp(req.user.name, null, credential.version);
+  await sessions.destroyUser(req.user.name, sessionToken(req));
   await audit.add('totp-off', { who: req.user.name, ip: clientIp(req) });
   res.json({ ok: true });
 }));
@@ -1005,9 +1030,9 @@ app.get('/api/security', ownerOnly, wrap(async (req, res) => {
   const local = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(String(req.get('host') || ''));
   res.json({
     checks: securityChecks({
-      authMode: AUTH_MODE, loopback, https: isHttps(req) || local || !!req.get('tailscale-user-login'), totp: !!req.user.totp, devMode: currentMode() === 'dev',
+      authMode: AUTH_MODE, loopback, https: isHttps(req) || local || !!req.get('tailscale-user-login'), totp: !!req.user.totp, devMode: currentMode().value === 'dev',
       links: (await shares.load()).map((l) => ({ ...l, state: shares.linkState(l) })), plugins: await plug.list(),
-      files: [users?.file, sessions?.file, audit.file].filter(Boolean),
+      files: [users?.file, sessions?.file, secrets.file, audit.file].filter(Boolean),
     }),
     log: await audit.list(100),
   });
@@ -2842,12 +2867,24 @@ app.get('/api/chats/:id/stream', wrap(async (req, res) => {
   res.flushHeaders();
   const set = listeners.get(chat.id) || new Set();
   listeners.set(chat.id, set);
-  set.add(res);
+  // A stream can outlive its sign-in. Check before each live delivery, including external CLI revocations.
+  const token = sessionToken(req);
+  let pending = Promise.resolve();
+  const send = chunk => {
+    if (!sessions) { res.write(chunk); return; }
+    pending = pending.then(async () => {
+      if (res.destroyed || res.writableEnded) return;
+      if (await sessions.lookup(token, '', { touch: false })) res.write(chunk);
+      else res.end();
+    }).catch(() => res.end());
+  };
+  set.add(send);
+  const ping = setInterval(() => send(': ping\n\n'), 25000);
+  res.on('close', () => { clearInterval(ping); set.delete(send); });
   const past = await readEvents(chat.id);
+  if (sessions && !(await sessions.lookup(token, '', { touch: false }))) { res.end(); return; }
   for (let i = after; i < past.length; i++) res.write(`data: ${JSON.stringify({ ...past[i], n: past[i].n ?? i })}\n\n`);
-  res.write(`event: sync\ndata: ${JSON.stringify({ running: running.has(chat.id), ...queueState(await readChat(chat.id)) })}\n\n`);
-  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-  req.on('close', () => { clearInterval(ping); set.delete(res); });
+  send(`event: sync\ndata: ${JSON.stringify({ running: running.has(chat.id), ...queueState(await readChat(chat.id)) })}\n\n`);
 }));
 
 // File tĩnh: nén gzip một lần rồi giữ trong bộ nhớ (theo mtime), cả từ điển i18n.

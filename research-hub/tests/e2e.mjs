@@ -2181,6 +2181,7 @@ try {
     await page.locator('.brand .devbadge').waitFor();
     assert((await api('/api/mode')).value === 'dev', 'UI không bật được DEV');
     assert((fs.statSync(path.join(TMP, 'mode.json')).mode & 0o777) === 0o600, 'mode.json phải quyền 600');
+    await page.locator('#secChecks li', { hasText: 'Đang ở chế độ DEV' }).waitFor();
     await shot('37-che-do-dev');
     const d = await run('Chế độ dev');
     assert(/Bash\(node:\*\)/.test(d) && /Bash\(git -C apps diff:\*\)/.test(d) && !/--allowedTools [^ ]*git -C apps (commit|push|add)/.test(d), `tool DEV sai: ${d}`);
@@ -2341,7 +2342,7 @@ try {
     // Phiên đăng nhập: xem và đăng xuất từng máy; không thấy được phiên của người khác.
     const ses = async () => (await req('/api/auth/sessions', { cookie: bobC })).json.sessions;
     const list = await ses();
-    assert(list.length >= 3 && list.filter((s) => s.current).length === 1 && list.every((s) => /^[0-9a-f]{16}$/.test(s.id)), `danh sách phiên sai: ${JSON.stringify(list)}`);
+    assert(list.length === 2 && list.filter((s) => s.current).length === 1 && list.every((s) => /^[0-9a-f]{16}$/.test(s.id)), `danh sách phiên sai: ${JSON.stringify(list)}`);
     assert((await req('/api/auth/sessions/revoke', { method: 'POST', cookie: owner, body: { id: list[0].id } })).status === 404, 'đăng xuất được phiên của người khác');
     assert((await B('/sessions/revoke', { others: true })).status === 200 && (await ses()).length === 1, 'đăng xuất mọi máy khác lỗi');
     // Nhật ký và kiểm tra bảo mật: chỉ chủ, không chứa mật khẩu hay mã.
@@ -2390,6 +2391,50 @@ try {
     const lo = await req('/api/auth/logout', { method: 'POST', cookie: owner });
     assert(lo.status === 200 && /Max-Age=0/.test(lo.setCookie), 'đăng xuất không xóa cookie');
     assert((await req('/api/status', { cookie: owner })).status === 401, 'đăng xuất mà phiên vẫn sống');
+  });
+
+  await step('Two-step settings, recovery sign-in and device list on mobile', async () => {
+    const pwHub = `http://127.0.0.1:${PB + 3}`;
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en' });
+    try {
+      await context.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+      const device = await context.newPage();
+      const signIn = async p => {
+        await p.goto(pwHub + '/#/settings');
+        await p.locator('#aName').fill('dave');
+        await p.locator('#aPw').fill('dave-mat-khau-1');
+        await p.locator('#aGo').click();
+      };
+      await signIn(device);
+      await device.locator('[data-totp="on"]').click();
+      await device.locator('#dlg-pw').fill('dave-mat-khau-1');
+      await device.locator('#dlgOk').click();
+      const secret = (await device.locator('.totpkey').textContent()).replace(/\s/g, '');
+      const { codeAt } = await import('../core/totp.mjs');
+      await device.locator('#totpCode').fill(codeAt(secret, Math.floor(Date.now() / 30000)));
+      await device.locator('#totpSetup form button').click();
+      const codes = (await device.locator('.totpcodes').textContent()).split('\n');
+      assert(codes.length === 8 && await device.locator('#totpCopy').isHidden() && await device.locator('#totpSave').isVisible(), 'recovery codes and download on HTTP');
+      const other = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en' });
+      try {
+        const p = await other.newPage();
+        await signIn(p);
+        const input = p.locator('#aTotp');
+        await input.waitFor();
+        assert(await input.getAttribute('inputmode') !== 'numeric', 'recovery code needs letters on mobile');
+        await input.fill(codes[0]);
+        await p.locator('#aGo').click();
+        await p.locator('[data-totp="off"]').waitFor();
+        await device.reload();
+        await device.locator('[data-sess="others"]').waitFor();
+        await device.locator('[data-totp="off"]').click();
+        await device.locator('#dlg-pw').fill('dave-mat-khau-1');
+        await device.locator('#dlg-code').fill(codes[1]);
+        await device.locator('#dlgOk').click();
+        await device.locator('[data-totp="on"]').waitFor();
+        await device.locator('[data-sess="others"]').waitFor({ state: 'hidden' });
+      } finally { await other.close(); }
+    } finally { await context.close(); }
   });
 
   await step('Chế độ mật khẩu: giao diện riêng từng người, ảnh nền cần đăng nhập, thành viên không nhập được tài khoản agent', async () => {

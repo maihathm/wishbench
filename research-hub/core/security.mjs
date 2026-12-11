@@ -7,37 +7,59 @@ import { fileMode, CONFIG_DIR } from './secure-json.mjs';
 
 const MAX = 1024 * 1024;
 export function auditStore(file = path.join(path.dirname(usersFile()), 'security.jsonl')) {
+  let queue = Promise.resolve();
+  function serialized(fn) {
+    const result = queue.then(fn);
+    queue = result.catch(() => {});
+    return result;
+  }
+  const readLog = async name => {
+    try { return (await fsp.readFile(name, 'utf8')).trimEnd().split('\n').reverse(); }
+    catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  };
   return {
     file,
-    async add(event, { who = '', ip = '', detail = '' } = {}) {
-      await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      const st = await fsp.stat(file).catch(() => null);
-      if (st?.size > MAX) await fsp.rename(file, `${file}.1`);
-      const cut = (s) => String(s ?? '').slice(0, 120);
-      await fsp.appendFile(file, JSON.stringify({ ts: new Date().toISOString(), event, who: cut(who), ip: cut(ip), detail: cut(detail) }) + '\n', { mode: 0o600 });
+    add(event, { who = '', ip = '', detail = '' } = {}) {
+      return serialized(async () => {
+        await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+        const st = await fsp.stat(file).catch(() => null);
+        if (st?.size > MAX) await fsp.rename(file, `${file}.1`);
+        const cut = (s) => String(s ?? '').slice(0, 120);
+        await fsp.appendFile(file, JSON.stringify({ ts: new Date().toISOString(), event, who: cut(who), ip: cut(ip), detail: cut(detail) }) + '\n', { mode: 0o600 });
+      });
     },
-    async list(limit = 100) {
-      const text = await fsp.readFile(file, 'utf8').catch(() => '');
-      return text.split('\n').filter(Boolean).slice(-limit).reverse().flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+    list(limit = 100) {
+      if (limit <= 0) return Promise.resolve([]);
+      return serialized(async () => {
+        const records = [];
+        for (const name of [file, file + '.1']) {
+          for (const line of await readLog(name)) {
+            if (!line) continue;
+            try { records.push(JSON.parse(line)); } catch { continue; }
+            if (records.length >= limit) return records;
+          }
+        }
+        return records;
+      });
     },
   };
 }
 
 // Việc nhạy cảm cần ghi lại khi thành công. Nhóm bắt đầu tiên của mẫu là đối tượng (tên plugin, người dùng…).
 const AUDITED = [
-  [/^POST \/api\/plugins\/([^/]+)\/approve$/, 'plugin-approve'],
-  [/^POST \/api\/market\/install$/, 'plugin-download', (b) => b.id],
-  [/^POST \/api\/users$/, 'user-add', (b) => b.name],
-  [/^POST \/api\/users\/([^/]+)\/(?:password|remove)$/, 'user-change'],
-  [/^POST \/api\/shares\/links$/, 'share-create', (b) => b.artifact],
-  [/^POST \/api\/shares\/links\/([^/]+)\/revoke$/, 'share-revoke', null, (x) => `${x.slice(0, 6)}…`],
-  [/^(?:POST|PUT) \/api\/mode$/, 'mode-change', (b) => b.mode],
-  [/^(?:POST|PUT) \/api\/providers(?:\/([^/]+))?(?:\/remove)?$/, 'provider-change', (b) => b.id],
-  [/^POST \/api\/connections\/.*accounts/, 'account-change'],
-  [/^POST \/api\/publish\/apply$/, 'publish'],
+  [/^POST \/api\/plugins\/([^/]+)\/approve$/i, 'plugin-approve'],
+  [/^POST \/api\/market\/install$/i, 'plugin-download', (b) => b.id],
+  [/^POST \/api\/users$/i, 'user-add', (b) => b.name],
+  [/^POST \/api\/users\/([^/]+)\/(?:password|remove)$/i, 'user-change'],
+  [/^POST \/api\/shares\/links$/i, 'share-create', (b) => b.artifact],
+  [/^POST \/api\/shares\/links\/([^/]+)\/revoke$/i, 'share-revoke', null, (x) => `${x.slice(0, 6)}…`],
+  [/^(?:POST|PUT) \/api\/mode$/i, 'mode-change', (b) => b.mode],
+  [/^(?:POST|PUT) \/api\/providers(?:\/([^/]+))?(?:\/remove)?$/i, 'provider-change', (b) => b.id],
+  [/^POST \/api\/connections\/.*accounts/i, 'account-change'],
+  [/^POST \/api\/publish\/apply$/i, 'publish'],
 ];
 export const auditMiddleware = (audit, clientIp) => (req, res, next) => {
-  const key = `${req.method} ${req.path}`;
+  const key = `${req.method} ${req.path.replace(/\/$/, '')}`;
   for (const [re, event, fromBody, show = (x) => x] of req.method === 'GET' ? [] : AUDITED) {
     const m = re.exec(key);
     if (m) res.on('finish', () => { if (res.statusCode < 400) audit.add(event, { who: req.user?.name, ip: clientIp(req), detail: m[1] ? show(decodeURIComponent(m[1])) : fromBody?.(req.body || {}) }).catch(() => {}); });

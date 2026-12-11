@@ -1586,5 +1586,7 @@
 "Đã cài {0} → đề xuất {1}": "Instalado {0} → propuesto {1}",
 "Phạm vi mạng: {0} → {1}": "Alcance de red: {0} → {1}",
 "Truy cập internet qua rào mạng trong tiến trình": "Acceso a Internet con control dentro del proceso",
-"Khởi chạy agent mà không cần Hub hỏi lại": "Iniciar un agente sin confirmación de Hub"
+"Khởi chạy agent mà không cần Hub hỏi lại": "Iniciar un agente sin confirmación de Hub",
+"Xác thực hai bước đã bật": "La verificación en dos pasos ya está activada",
+"Thông tin đăng nhập đã thay đổi. Hãy thử lại.": "Tus datos de acceso han cambiado. Vuelve a intentarlo."
 }

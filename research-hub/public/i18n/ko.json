@@ -1445,5 +1445,7 @@
 "Đã cài {0} → đề xuất {1}": "설치됨 {0} → 제안됨 {1}",
 "Phạm vi mạng: {0} → {1}": "네트워크 범위: {0} → {1}",
 "Truy cập internet qua rào mạng trong tiến trình": "인터넷 접근(프로세스 내 제한)",
-"Khởi chạy agent mà không cần Hub hỏi lại": "Hub 확인 없이 에이전트 시작"
+"Khởi chạy agent mà không cần Hub hỏi lại": "Hub 확인 없이 에이전트 시작",
+"Xác thực hai bước đã bật": "2단계 인증이 이미 켜져 있습니다",
+"Thông tin đăng nhập đã thay đổi. Hãy thử lại.": "로그인 정보가 변경되었습니다. 다시 시도하세요."
 }

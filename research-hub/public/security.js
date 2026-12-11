@@ -73,6 +73,7 @@ export function mountSecurity(box, { __, api, esc, toast, icon, ago, fmtTime, fo
         drawTotp();
         const text = recovery.join('\n');
         $('#totpSetup').innerHTML = `<div class="callout"><b>${__("Cất 8 mã dự phòng này ngay, chỉ hiện một lần")}</b><p class="small">${__("Mất điện thoại thì dùng một mã thay cho mã 6 số. Mỗi mã dùng một lần.")}</p><pre class="code totpcodes">${esc(text)}</pre><div class="row"><button type="button" class="small" id="totpCopy">${__("Chép")}</button><button type="button" class="small" id="totpSave">${__("Tải file .txt")}</button></div></div>`;
+        $('#totpCopy').hidden = !navigator.clipboard?.writeText;
         $('#totpCopy').onclick = () => navigator.clipboard.writeText(text).then(() => toast(__("Đã chép")), () => toast(__("Không chép được")));
         $('#totpSave').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`Wishbench · ${auth.user.name}\n\n${text}\n`], { type: 'text/plain' })); a.download = 'wishbench-recovery-codes.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
         if (isOwner) loadChecks();
@@ -98,14 +99,17 @@ export function mountSecurity(box, { __, api, esc, toast, icon, ago, fmtTime, fo
       await api('/api/auth/totp/disable', { method: 'POST', json: { password: v.pw, code: v.code } });
       auth.user.totp = false;
       drawTotp(); toast(__("Đã tắt xác thực hai bước"));
+      loadSessions();
       if (isOwner) loadChecks();
     }, __("Tắt"));
     if (s) {
       s.disabled = true;
       try { await api('/api/auth/sessions/revoke', { method: 'POST', json: s.dataset.sess === 'others' ? { others: true } : { id: s.dataset.sess } }); toast(__("Đã đăng xuất")); } catch (x) { toast(x.message); }
       loadSessions();
+      if (isOwner) loadChecks();
     }
   };
   if (isOwner) loadChecks();
   if (account) { drawTotp(); loadSessions(); }
+  return { loadChecks, loadSessions };
 }

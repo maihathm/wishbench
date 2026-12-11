@@ -1583,5 +1583,7 @@
 "Đã cài {0} → đề xuất {1}": "Installed {0} → proposed {1}",
 "Phạm vi mạng: {0} → {1}": "Network scope: {0} → {1}",
 "Truy cập internet qua rào mạng trong tiến trình": "Internet access with an in-process guard",
-"Khởi chạy agent mà không cần Hub hỏi lại": "Start an agent without Hub confirmation"
+"Khởi chạy agent mà không cần Hub hỏi lại": "Start an agent without Hub confirmation",
+"Xác thực hai bước đã bật": "Two-step verification is already on",
+"Thông tin đăng nhập đã thay đổi. Hãy thử lại.": "Your sign-in details have changed. Please try again."
 }

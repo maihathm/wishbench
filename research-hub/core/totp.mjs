@@ -30,8 +30,13 @@ export function matchStep(secret, code, { now = Date.now(), after = -1 } = {}) {
   const got = String(code).replace(/\s/g, '');
   if (!/^\d{6}$/.test(got)) return null;
   const cur = Math.floor(now / 30000);
-  for (const step of [cur, cur - 1, cur + 1]) if (step > after && crypto.timingSafeEqual(Buffer.from(codeAt(secret, step)), Buffer.from(got))) return step;
-  return null;
+  let matched = null;
+  for (const step of [cur - 1, cur, cur + 1]) {
+    if (step < 0 || !crypto.timingSafeEqual(Buffer.from(codeAt(secret, step)), Buffer.from(got))) continue;
+    if (step <= after) return null;
+    matched = step;
+  }
+  return matched;
 }
 
 // Mã dự phòng: dùng một lần khi mất điện thoại. 50 bit ngẫu nhiên nên chỉ cần lưu sha256.

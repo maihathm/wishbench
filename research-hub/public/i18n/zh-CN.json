@@ -1445,5 +1445,7 @@
 "Đã cài {0} → đề xuất {1}": "已安装 {0} → 待审查 {1}",
 "Phạm vi mạng: {0} → {1}": "网络范围：{0} → {1}",
 "Truy cập internet qua rào mạng trong tiến trình": "访问互联网（进程内限制）",
-"Khởi chạy agent mà không cần Hub hỏi lại": "无需 Hub 确认即可启动智能体"
+"Khởi chạy agent mà không cần Hub hỏi lại": "无需 Hub 确认即可启动智能体",
+"Xác thực hai bước đã bật": "两步验证已开启",
+"Thông tin đăng nhập đã thay đổi. Hãy thử lại.": "登录信息已更改。请重试。"
 }

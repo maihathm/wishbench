@@ -4287,7 +4287,7 @@ function authScreen(setup) {
     <label class="afield"><span>${__("Tên đăng nhập")}</span><input id="aName" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
     <label class="afield"><span>${__("Mật khẩu")}</span><input id="aPw" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}"></label>
     ${setup ? __("<label class=\"afield\"><span>Nhập lại mật khẩu</span><input id=\"aPw2\" type=\"password\" autocomplete=\"new-password\"></label>") : ''}
-    <label class="afield" id="aCodeWrap" hidden><span>${__("Mã xác thực 6 số (hoặc mã dự phòng)")}</span><input id="aTotp" class="mono" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="12"></label>
+    <label class="afield" id="aCodeWrap" hidden><span>${__("Mã xác thực 6 số (hoặc mã dự phòng)")}</span><input id="aTotp" class="mono" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" maxlength="12"></label>
     <div class="err" id="aErr" role="alert"></div>
     <button class="primary authgo" id="aGo" type="submit">${setup ? __("Tạo tài khoản") : __("Đăng nhập")}</button>
     ${setup ? __("<p class=\"small faint authfoot\">Hoặc chạy trên máy chủ: <code>node apps/tools/hub-user.mjs add &lt;tên&gt; --owner</code></p>") : ''}
@@ -4332,7 +4332,7 @@ function renderUserMenu() {
   pop.onclick = async (e) => {
     const b = e.target.closest('[data-u]'); if (!b) return;
     toggle(false);
-    if (b.dataset.u === 'pw') passwordDialog();
+    if (b.dataset.u === 'pw') { const button = $('#sPw'); if (button) button.click(); else passwordDialog(); }
     if (b.dataset.u === 'settings') location.hash = '#/settings';
     if (b.dataset.u === 'logout') { try { await api('/api/auth/logout', { method: 'POST' }); } catch {} window.hubSavePrefsCache?.(null); location.hash = '#/'; location.reload(); }
   };
@@ -4356,11 +4356,12 @@ function formDialog(title, fields, onOk, okLabel = __("Lưu")) {
     try { await onOk(v); close(); } catch (x) { $('#dlgErr').textContent = x.message; $('#dlgOk').disabled = false; }
   };
 }
-function passwordDialog() {
+function passwordDialog(onChanged) {
   formDialog(__("Đổi mật khẩu"), [{ id: 'old', label: __("Mật khẩu hiện tại"), type: 'password', ac: 'current-password' }, { id: 'pw', label: __("Mật khẩu mới (ít nhất 8 ký tự)"), type: 'password', ac: 'new-password' }, { id: 'pw2', label: __("Nhập lại mật khẩu mới"), type: 'password', ac: 'new-password' }], async (v) => {
     if (v.pw !== v.pw2) throw new Error(__("Hai mật khẩu mới không khớp"));
     await api('/api/auth/password', { method: 'POST', json: { old: v.old, password: v.pw } });
     toast(__("Đã đổi mật khẩu. Các phiên đăng nhập khác đã bị đăng xuất."));
+    onChanged?.();
   });
 }
 
@@ -4523,7 +4524,7 @@ function modeCard() {
     ${m.value === 'dev' || can ? `<p class="small muted" style="margin:4px 0">${MODE_T.risk}</p>` : ''}
     ${m.locked ? `<p class="small muted">${MODE_T.locked}</p>` : !isOwner() ? `<p class="small muted">${MODE_T.ownerOnly}</p>` : ''}</div>`;
 }
-function mountModeCard() {
+function mountModeCard(refreshChecks) {
   const seg = $('#modeSeg');
   if (!seg) return;
   seg.onclick = async (e) => {
@@ -4535,7 +4536,7 @@ function mountModeCard() {
       status.hubMode = await api('/api/mode', { method: 'PUT', json: { mode } });
       toast(mode === 'dev' ? MODE_T.toDev : MODE_T.toUser);
       $('#modeCard').outerHTML = modeCard();
-      mountModeCard(); devBadge();
+      mountModeCard(refreshChecks); devBadge(); refreshChecks();
     } catch (x) { toast(x.message); }
   };
 }
@@ -4554,9 +4555,12 @@ async function renderSettings() {
     ${modeCard()}
     <div id="secBox"></div>
     <div id="usersBox"></div>`;
-  mountModeCard();
-  mountSecurity($('#secBox'), { __, api, esc, toast, icon, ago, fmtTime, formDialog, auth, isOwner: isOwner() || auth.mode !== 'password', trServer });
-  $('#sPw')?.addEventListener('click', passwordDialog);
+  const security = mountSecurity($('#secBox'), { __, api, esc, toast, icon, ago, fmtTime, formDialog, auth, isOwner: isOwner() || auth.mode !== 'password', trServer });
+  mountModeCard(security.loadChecks);
+  $('#sPw')?.addEventListener('click', () => passwordDialog(() => {
+    security.loadSessions();
+    if (isOwner()) security.loadChecks();
+  }));
   mountAppearance();
   cleanup.push(() => { const a = $('#appear'); if (a) a.onclick = null; });
   if (auth.mode !== 'password' || !isOwner()) return;

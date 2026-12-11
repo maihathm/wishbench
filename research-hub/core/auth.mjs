@@ -52,6 +52,10 @@ export async function verifyPassword(pw, hash) {
 // ---------- người dùng ----------
 export function userStore(file = usersFile()) {
   const db = secureJson(file, { users: [], removed: [] });
+  const version = (u) => crypto.createHash('sha256').update(u.hash).update('\0').update(u.totp?.secret || '').digest('hex');
+  const requireVersion = (u, expected) => {
+    if (expected !== undefined && version(u) !== expected) throw Object.assign(new Error('Thông tin đăng nhập đã thay đổi. Hãy thử lại.'), { status: 409 });
+  };
   const pub = (u) => ({ name: u.name, role: u.role, created: u.created || null, totp: !!u.totp });
   return {
     file,
@@ -82,11 +86,12 @@ export function userStore(file = usersFile()) {
         return pub(u);
       });
     },
-    async setPassword(name, password) {
+    async setPassword(name, password, expected) {
       const hash = await hashPassword(checkPassword(password));
       return db.update((d) => {
         const u = d.users.find((x) => x.name === name);
         if (!u) throw Object.assign(new Error('Không có người dùng này'), { status: 404 });
+        requireVersion(u, expected);
         u.hash = hash; u.changed = new Date().toISOString();
       });
     },
@@ -102,10 +107,12 @@ export function userStore(file = usersFile()) {
       });
     },
     // Xác thực hai bước. recovery: mã băm của các mã dự phòng dùng một lần.
-    async setTotp(name, totp) {
+    async setTotp(name, totp, expected) {
       return db.update((d) => {
         const u = d.users.find((x) => x.name === name);
         if (!u) throw Object.assign(new Error('Không có người dùng này'), { status: 404 });
+        if (totp && u.totp) throw Object.assign(new Error('Xác thực hai bước đã bật'), { status: 409 });
+        requireVersion(u, expected);
         if (totp) u.totp = totp; else delete u.totp;
       });
     },
@@ -122,11 +129,16 @@ export function userStore(file = usersFile()) {
         return 'recovery';
       });
     },
-    // Trả về người dùng nếu đúng mật khẩu, ngược lại null. Luôn chạy scrypt.
-    async verify(name, password) {
+    // Bind a multi-step operation to the password and authenticator that were checked.
+    async verifyCredential(name, password) {
       const u = (await db.read()).users.find((x) => x.name === String(name || '').trim().toLowerCase());
       const ok = await verifyPassword(String(password ?? ''), u?.hash);
-      return ok && u ? pub(u) : null;
+      return ok && u ? { user: pub(u), version: version(u) } : null;
+    },
+    async verify(name, password) { return (await this.verifyCredential(name, password))?.user || null; },
+    async isCurrent(name, expected) {
+      const u = (await db.read()).users.find(x => x.name === name);
+      return !!u && version(u) === expected;
     },
   };
 }
@@ -145,13 +157,13 @@ export function sessionStore(file = sessionsFile()) {
       await db.update((d) => { d.sessions = d.sessions.filter((s) => alive(s, now)); d.sessions.push({ id: sha(token), user, created: iso, seen: iso, ua: String(ua).slice(0, 200), ip }); });
       return token;
     },
-    async lookup(token, ip = '') {
+    async lookup(token, ip = '', { touch = true } = {}) {
       if (!token || typeof token !== 'string' || token.length > 100) return null;
       const id = sha(token), now = Date.now();
       const s = (await db.read()).sessions.find((x) => x.id === id);
       if (!s || !alive(s, now)) return null;
       // Gia hạn trượt, ghi tối đa mỗi giờ một lần.
-      if (now - Date.parse(s.seen) > 3600e3) db.update((d) => { const x = d.sessions.find((y) => y.id === id); if (x) { x.seen = new Date(now).toISOString(); if (ip) x.ip = ip; } }).catch(() => {});
+      if (touch && now - Date.parse(s.seen) > 3600e3) db.update((d) => { const x = d.sessions.find((y) => y.id === id); if (x) { x.seen = new Date(now).toISOString(); if (ip) x.ip = ip; } }).catch(() => {});
       return { user: s.user, created: s.created };
     },
     // Danh sách phiên của một người; id rút gọn của mã băm, không đăng nhập được bằng nó.
@@ -176,8 +188,18 @@ export function sessionStore(file = sessionsFile()) {
 // ---------- giới hạn thử sai (trong bộ nhớ) ----------
 export function failLimiter({ max = 5, lockMs = 15 * 60e3 } = {}) {
   const m = new Map(); // key -> { n, until, last }
+  const pending = new Map();
   const get = (k) => { const x = m.get(k); if (x && x.until && Date.now() > x.until) { m.delete(k); return null; } if (x && !x.until && Date.now() - x.last > lockMs) { m.delete(k); return null; } return x; };
   return {
+    reserve(key) {
+      const failed = get(key), checking = pending.get(key) || 0;
+      if (failed?.until > Date.now() || (failed?.n || 0) + checking >= max) return null;
+      pending.set(key, checking + 1);
+      return () => {
+        const remaining = pending.get(key) - 1;
+        if (remaining) pending.set(key, remaining); else pending.delete(key);
+      };
+    },
     locked: (...keys) => keys.some((k) => get(k)?.until > Date.now()),
     fail: (...keys) => { for (const k of keys) { const x = get(k) || { n: 0, until: 0, last: 0 }; x.n++; x.last = Date.now(); if (x.n >= max) x.until = Date.now() + lockMs; m.set(k, x); if (m.size > 10000) m.delete(m.keys().next().value); } },
     reset: (...keys) => { for (const k of keys) m.delete(k); },

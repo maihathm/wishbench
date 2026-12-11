@@ -24,7 +24,7 @@ Non-goals: containing a fully malicious agent running as your OS user; protectin
 
 | Mode | Use when | How it works |
 |---|---|---|
-| `password` (default when `HUB_OWNER` is not set) | Any setup without Tailscale identity | Users in `~/.config/mynas-hub/users.json` (scrypt, N=16384, r=8, 32-byte salt). While no owner exists, a one-time 8-character setup code is printed in the server log; creating the owner needs it. Sessions: random 32-byte token in an `HttpOnly; SameSite=Strict` cookie (`Secure` over HTTPS); only its SHA-256 is stored (`sessions.json`), 30-day sliding expiry, 90 days max. 5 failed logins lock the IP and the user name for 15 minutes. Manage users in the Hub or with `node apps/tools/hub-user.mjs list|add|passwd|remove`. |
+| `password` (default when `HUB_OWNER` is not set) | Any setup without Tailscale identity | Users in `~/.config/mynas-hub/users.json` (scrypt, N=16384, r=8, 32-byte salt). While no owner exists, a one-time 8-character setup code is printed in the server log; creating the owner needs it. Sessions: random 32-byte token in an `HttpOnly; SameSite=Strict` cookie (`Secure` over HTTPS); only its SHA-256 is stored (`sessions.json`), 30-day sliding expiry, 90 days max. 5 failures from one IP or 20 for one account trigger a 15-minute lock. The account lock still allows sign-in from an IP with a live session for that account. The IP lock still applies. Manage users in the Hub or with `node apps/tools/hub-user.mjs list|add|passwd|remove`. |
 | `tailscale` (default when `HUB_OWNER` is set) | The Hub sits behind `tailscale serve` | The `Tailscale-User-Login` header from Tailscale Serve must equal `HUB_OWNER`; proxied requests without an identity are rejected. Every allowed user is an owner. Do not use this mode if anything other than Tailscale Serve can reach the port. |
 | `none` | Local development only | No login; the server warns loudly if it listens on a non-loopback address. |
 
@@ -73,13 +73,15 @@ How it is enforced:
 
 | What | Where | Protection |
 |---|---|---|
-| Users, sessions | `~/.config/mynas-hub/users.json`, `sessions.json` | mode 600, dir 700, atomic writes; hashes only |
+| Users, sessions | `~/.config/mynas-hub/users.json`, `sessions.json` | mode 600, dir 700, atomic writes. Passwords, recovery codes and session tokens are hashed. An enrolled user's TOTP secret is stored in `users.json`. |
 | API keys | `~/.config/mynas-hub/secrets.json` (`HUB_SECRETS`) | mode 600; used server-side only, never returned to the browser, never given to agents |
 | Extra Claude accounts | `~/.config/mynas-hub/claude-accounts/<name>/` (`CLAUDE_ACCOUNTS_DIR`) | outside the workspace; credential files mode 600, dirs 700 |
 | Extra Codex accounts | `~/.config/mynas-hub/codex-accounts/<name>/auth.json` (`CODEX_ACCOUNTS_DIR`) | same; run with that dir as `CODEX_HOME`, host `OPENAI_API_KEY` removed |
 | Appearance settings, background images | `~/.config/mynas-hub/prefs/` (`HUB_PREFS_DIR`) | mode 600; image served only to its owner after login, `Cache-Control: private` |
 | Approval registries, snapshots | `~/.config/mynas-hub/` | outside the workspace, so agents cannot approve their own proposals |
 | Share links, passwords | `<workspace>/.share/` | agents are told not to read it; the Hub never serves it |
+
+If you lose your authenticator, sign in with a saved recovery code. If you also lose the codes, a local administrator can run `node apps/tools/hub-user.mjs 2fa-off <name>` on the Hub machine. This signs out that account’s devices. Sign in with your password and enroll the new authenticator.
 
 Back up `~/.config/mynas-hub` as a secret.
 

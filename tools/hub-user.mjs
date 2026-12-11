@@ -10,6 +10,7 @@
 //
 // File: HUB_USERS (mặc định ~/.config/mynas-hub/users.json), HUB_SESSIONS (sessions.json), quyền 600.
 import fs from 'node:fs';
+import { auditStore } from '../research-hub/core/security.mjs';
 import { userStore, sessionStore, checkName, MIN_PASSWORD } from '../research-hub/core/auth.mjs';
 
 const [cmd, rawName, ...flags] = process.argv.slice(2);
@@ -69,6 +70,8 @@ try {
   } else if (cmd === '2fa-off') {
     const name = checkName(rawName);
     await users.setTotp(name, null);
+    await sessions.destroyUser(name);
+    await auditStore().add('totp-off', { who: 'hub-user', detail: name });
     console.log(`Đã tắt xác thực hai bước của ${name}.`);
   } else die('lệnh: list | add <tên> [--owner] | passwd <tên> | 2fa-off <tên> | remove <tên>');
 } catch (e) { die(e.message); }
