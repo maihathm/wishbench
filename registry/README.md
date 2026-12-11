@@ -31,13 +31,15 @@
 - `permissions` must match `plugin.json` exactly, or the Hub refuses to download it.
 - No npm dependencies, no symlinks, at most 200 files and 2 MB.
 
+Generate a registry from a local commit with `node research-hub/tools/registry.mjs <checkout> <commit> [owner/repo]`. It emits an optional package `sha256`; the Hub verifies it before staging the proposal. Source labels identify the publisher. Only downloads of `maihathm/wishbench-plugins` from the default market and GitHub tarball service receive the maintainer label. Updating requires a new owner review.
+
 ## What the Hub checks when downloading
 
 - Downloads `https://codeload.github.com/<repo>/tar.gz/<commit>`: the exact pinned commit, never a branch.
 - Rejects symlinks, odd paths, more than 200 files or 2 MB, an invalid `plugin.json`, an `id` that does not match, or permissions that differ from this list.
 - Skips dot-files and any `data/` folder.
 
-Then the normal approval flow applies: the plugin runs in a child process under the Node permission model (only the declared folders, no child processes, 128 MB), its UI in a sandboxed iframe. Without `net` the plugin cannot open connections; with `net` it can reach the public internet but not your machine or LAN. A plugin that can read your data **and** use the network could still send that data elsewhere, so the Hub marks that combination as high risk.
+After owner approval, server code runs in a Node permission child with a 128 MiB V8 old-space limit. The UI runs in a sandboxed iframe. On Node 22, network checks run inside the plugin process. The guard restricts socket connections to public destinations for plugins with `net`, optionally to exact `hosts`. A plugin with workspace access and internet access can transmit the data it reads. Review the code before enabling it.
 
 ## Removing a plugin from the market
 

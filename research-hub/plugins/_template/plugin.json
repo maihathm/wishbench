@@ -3,6 +3,10 @@
   "name": "Plugin mới",
   "version": "0.1.0",
   "description": "Mô tả ngắn plugin làm gì.",
+  "i18n": {
+    "en": { "description": "Describe what this plugin does." },
+    "vi": { "description": "Mô tả ngắn plugin làm gì." }
+  },
   "icon": "grid",
   "permissions": ["read:papers"],
   "server": "server.mjs",

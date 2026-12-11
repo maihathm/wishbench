@@ -11,6 +11,7 @@ const MAX = 20000;
 const err = (status, message) => Object.assign(new Error(message), { status });
 
 export function parseSkill(text) {
+  text = text.replace(/\r\n/g, '\n');
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
   const meta = {};
   if (m) for (const line of m[1].split('\n')) {

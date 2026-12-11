@@ -5,35 +5,10 @@
 .it h4{margin:0 0 4px;font-size:15px}.sc{font:600 12px var(--mono);background:var(--accent-bg);color:var(--accent-text);border-radius:6px;padding:1px 6px;margin-right:6px}
 .it p{margin:6px 0;font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.it p.open{display:block}
 .tabs button[aria-pressed=true]{background:var(--accent-bg);color:var(--accent-text)}
-details{margin-bottom:10px}textarea{width:100%;box-sizing:border-box}
+details{margin-bottom:10px}textarea,input{width:100%;box-sizing:border-box}
 </style>
 <body>
 <div class="top"><div class="tabs" id="tabs"><button data-s="new" aria-pressed="true">Mới</button> <button data-s="saved">Đã lưu</button> <button data-s="dismissed">Đã bỏ</button></div><span class="grow muted" id="last"></span><button id="fetch">Lấy bài mới</button></div>
 <details><summary class="muted">Từ khóa và chuyên mục</summary><p class="muted">Mỗi dòng một từ khóa. Chuyên mục arXiv cách nhau dấu phẩy (cs.LG, cs.SD, eess.AS…).</p><textarea id="kw" rows="5"></textarea><input id="cat" style="width:100%;margin-top:6px"><button id="savecfg" style="margin-top:6px">Lưu</button></details>
 <div id="list" class="muted">Đang tải…</div>
-<script>
-const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let st = 'new';
-async function load() {
-  const d = await mynas.api(`/items?state=${st}`);
-  $('#kw').value = d.config.keywords.join('\n'); $('#cat').value = d.config.categories.join(', ');
-  $('#last').textContent = d.last ? `Lần lấy gần nhất: ${new Date(d.last.at).toLocaleString('vi-VN')} · ${d.last.added} bài mới` : 'Chưa lấy lần nào';
-  $('#list').innerHTML = d.items.length ? d.items.map((x) => `<div class="it"><h4><span class="sc">${x.score}</span><a href="https://arxiv.org/abs/${esc(x.id)}" target="_blank" rel="noopener">${esc(x.title)}</a></h4>
-    <div class="muted">${esc(x.authors.slice(0, 4).join(', '))}${x.authors.length > 4 ? '…' : ''} · ${esc(x.published.slice(0, 10))} · khớp: ${esc(x.hit.join(', ') || '-')}</div>
-    <p>${esc(x.summary)}</p>
-    <div>${x.state !== 'saved' ? `<button data-save="${esc(x.id)}">Lưu vào inbox</button> ` : `<span class="muted">Đã lưu: ${esc(x.inbox || '')}</span> `}${x.state === 'new' ? `<button data-dis="${esc(x.id)}">Bỏ qua</button>` : ''}</div></div>`).join('') : '<p class="muted">Không có bài nào ở mục này.</p>';
-}
-$('#tabs').onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; st = b.dataset.s; document.querySelectorAll('[data-s]').forEach((x) => x.setAttribute('aria-pressed', x === b)); load(); };
-$('#fetch').onclick = async () => { $('#fetch').disabled = true; try { const r = await mynas.api('/fetch', { method: 'POST' }); mynas.toast(`${r.added} bài mới`); await load(); } catch (e) { mynas.toast(e.message); } $('#fetch').disabled = false; };
-$('#savecfg').onclick = async () => { await mynas.api('/config', { method: 'POST', json: { keywords: $('#kw').value.split('\n'), categories: $('#cat').value.split(',').map((s) => s.trim()).filter(Boolean) } }); mynas.toast('Đã lưu từ khóa'); };
-$('#list').onclick = async (e) => {
-  const p = e.target.closest('p'); if (p) p.classList.toggle('open');
-  const b = e.target.closest('button'); if (!b) return;
-  const id = b.dataset.save || b.dataset.dis;
-  await mynas.api(`/items/${encodeURIComponent(id)}/state`, { method: 'POST', json: { state: b.dataset.save ? 'saved' : 'dismissed' } });
-  if (b.dataset.save) mynas.toast('Đã lưu vào inbox/. Agent có thể thêm vào thư viện.');
-  load();
-};
-load().catch((e) => { $('#list').textContent = e.message; });
-</script></body></html>
+<script src="radar.js"></script></body></html>

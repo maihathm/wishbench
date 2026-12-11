@@ -11,7 +11,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { ID_RE, PERM_LABEL, validateManifest } from './plugins.mjs';
+import { ID_RE, PERM_LABEL, validateManifest, hashDir } from './plugins.mjs';
 
 export const DEFAULT_MARKET = 'https://raw.githubusercontent.com/maihathm/wishbench/main/registry/plugins.json';
 const MAX_INDEX = 1024 * 1024, MAX_TGZ = 5 * 1024 * 1024, MAX_TAR = 20 * 1024 * 1024;
@@ -32,14 +32,14 @@ function okUrl(u) {
     return x.protocol === 'https:' || (x.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(x.hostname));
   } catch { return false; }
 }
-const safeRel = (p) => typeof p === 'string' && !p.startsWith('/') && !p.split('/').some((s) => s === '..' || s === '.' || s === '' || /[\\:\0]/.test(s)) && p.length < 200;
+export const safeRel = (p) => typeof p === 'string' && !p.startsWith('/') && !p.split('/').some((s) => s === '..' || s === '.' || s === '' || /[\\:\0]/.test(s)) && p.length < 200;
 
 async function fetchCapped(url, max, fetchImpl, timeoutMs = 15000) {
   if (!okUrl(url)) throw err(400, 'Nguồn chợ phải là https');
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const r = await fetchImpl(url, { signal: ctl.signal, redirect: 'follow', headers: { 'user-agent': 'wishbench-market' } });
+    const r = await fetchImpl(url, { signal: ctl.signal, redirect: 'error', headers: { 'user-agent': 'wishbench-market' } });
     if (!r.ok) throw err(502, `Chợ trả về HTTP ${r.status}`);
     const len = Number(r.headers.get('content-length') || 0);
     if (len > max) throw err(413, 'Tệp từ chợ quá lớn');
@@ -60,14 +60,16 @@ async function fetchCapped(url, max, fetchImpl, timeoutMs = 15000) {
 
 export function normalizeEntry(x) {
   if (!x || typeof x !== 'object') return null;
-  if (!ID_RE.test(x.id || '') || !REPO_RE.test(x.repo || '') || !SHA_RE.test(x.commit || '')) return null;
+  if (typeof x.id !== 'string' || !ID_RE.test(x.id) || typeof x.repo !== 'string' || !REPO_RE.test(x.repo) || typeof x.commit !== 'string' || !SHA_RE.test(x.commit)) return null;
   if (x.path !== undefined && x.path !== '' && !safeRel(x.path)) return null;
-  const perms = Array.isArray(x.permissions) ? x.permissions.filter((p) => typeof p === 'string') : [];
+  if (x.permissions !== undefined && (!Array.isArray(x.permissions) || !x.permissions.every(p => typeof p === 'string'))) return null;
+  if (x.sha256 !== undefined && (typeof x.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(x.sha256))) return null;
+  const perms = x.permissions || [];
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
   return {
     id: x.id, name: str(x.name, 80) || x.id, description: str(x.description, 400), author: str(x.author, 80),
     repo: x.repo, commit: x.commit, path: x.path || '', version: str(x.version, 30), permissions: perms,
-    unknownPermissions: perms.filter((p) => !PERM_LABEL[p]),
+    sha256: x.sha256 || null, i18n: x.i18n, unknownPermissions: perms.filter((p) => !Object.hasOwn(PERM_LABEL, p)),
   };
 }
 
@@ -80,6 +82,7 @@ export function parseTar(buf) {
     const h = buf.subarray(off, off + 512);
     if (h.every((b) => b === 0)) break;
     const size = parseInt(str(h.subarray(124, 136)).trim() || '0', 8);
+    if (!Number.isSafeInteger(size) || size < 0 || off + 512 + size > buf.length) throw err(400, 'Gói tar không hợp lệ');
     const type = String.fromCharCode(h[156] || 48);
     const prefix = str(h.subarray(345, 500));
     let name = str(h.subarray(0, 100));
@@ -101,6 +104,7 @@ export function parseTar(buf) {
 export function createMarket({ proposedDir, installedDir, appendLog = async () => {}, fetchImpl = fetch,
   sourcesFile = process.env.PLUGIN_SOURCES || path.join(os.homedir(), '.config/mynas-hub/plugin-sources.json'),
   tarballBase = process.env.HUB_MARKET_TARBALL_BASE || 'https://codeload.github.com' } = {}) {
+  const tier = e => e.market === DEFAULT_MARKET && e.repo === 'maihathm/wishbench-plugins' && tarballBase === 'https://codeload.github.com' ? 'maintainer' : 'community';
   let cache = null; // {at, data}
   const readSources = () => { try { return JSON.parse(fs.readFileSync(sourcesFile, 'utf8')); } catch { return {}; } };
   const writeSources = (s) => {
@@ -119,7 +123,7 @@ export function createMarket({ proposedDir, installedDir, appendLog = async () =
         const items = Array.isArray(j?.plugins) ? j.plugins : [];
         for (const raw of items) {
           const e = normalizeEntry(raw);
-          if (e && !plugins.some((p) => p.id === e.id)) plugins.push({ ...e, market: url });
+          if (e && !plugins.some((p) => p.id === e.id)) plugins.push({ ...e, market: url, tier: tier({ ...e, market: url }) });
         }
       } catch (e) { errors.push({ market: url, error: e.message }); }
     }
@@ -128,11 +132,12 @@ export function createMarket({ proposedDir, installedDir, appendLog = async () =
     return data;
   }
 
-  async function install({ market, id }, by = '') {
+  async function install({ market, id, commit }, by = '') {
     if (!ID_RE.test(String(id || ''))) throw err(400, 'id không hợp lệ');
     const { plugins } = await list();
     const e = plugins.find((p) => p.id === id && (!market || p.market === market));
     if (!e) throw err(404, 'Chợ không có plugin này');
+    if (commit && commit !== e.commit) throw err(409, 'Plugin vừa bị sửa, hãy xem lại');
     if (e.unknownPermissions.length) throw err(400, `Plugin xin quyền không hỗ trợ: ${e.unknownPermissions.join(', ')}`);
     const dest = path.join(proposedDir, id);
     if (fs.existsSync(dest)) throw err(409, 'Đã có đề xuất cùng id trong Chờ duyệt');
@@ -166,7 +171,8 @@ export function createMarket({ proposedDir, installedDir, appendLog = async () =
     if (!mf) throw err(400, 'Không thấy plugin.json ở thư mục đã khai');
     let m;
     try { m = JSON.parse(mf.data.toString('utf8')); } catch (x) { throw err(400, `plugin.json lỗi: ${x.message}`); }
-    const problems = validateManifest(m, id);
+    if (new Set(files.map(f => f.rel.toLowerCase())).size !== files.length) throw err(400, 'Đường dẫn trùng trong gói');
+    const problems = validateManifest(m, id, files.map(f => f.rel));
     if (problems.length) throw err(400, `Plugin chưa hợp lệ: ${problems.join('; ')}`);
     const declared = [...e.permissions].sort().join(',');
     const actual = [...(m.permissions || [])].sort().join(',');
@@ -174,31 +180,44 @@ export function createMarket({ proposedDir, installedDir, appendLog = async () =
 
     // Ghi vào thư mục tạm rồi đổi tên một lần, để Chờ duyệt không bao giờ thấy bản dở dang.
     await fsp.mkdir(proposedDir, { recursive: true });
-    const tmp = path.join(proposedDir, `.market-${id}-${process.pid}-${Date.now()}`);
+    const tmp = await fsp.mkdtemp(path.join(proposedDir, '.market-'));
     try {
       for (const f of files) {
         const p = path.join(tmp, f.rel);
         if (!p.startsWith(tmp + path.sep)) throw err(400, `Đường dẫn lạ trong gói: ${f.rel}`);
         await fsp.mkdir(path.dirname(p), { recursive: true });
-        await fsp.writeFile(p, f.data, { mode: 0o644 });
+        await fsp.writeFile(p, f.data, { flag: 'wx', mode: 0o644 });
       }
+      const sha = await hashDir(tmp);
+      if (e.sha256 && e.sha256 !== sha) throw err(400, 'SHA-256 không khớp với chợ');
+      const record = { pending: { sha, tier: e.tier, market: e.market, repo: e.repo, commit: e.commit, path: e.path, version: m.version || '', author: e.author, at: new Date().toISOString(), by } };
       await fsp.rename(tmp, dest);
-    } catch (x) {
-      await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
-      throw x;
-    }
-    const s = readSources();
-    s[id] = { market: e.market, repo: e.repo, commit: e.commit, path: e.path, version: e.version, author: e.author, at: new Date().toISOString(), by };
-    writeSources(s);
+      try {
+        const sources = readSources();
+        sources[id] = sources[id]?.market ? { ...sources[id], ...record } : record;
+        writeSources(sources);
+      }
+      catch (error) { await fsp.rename(dest, tmp); throw error; }
+    } finally { await fsp.rm(tmp, { recursive: true, force: true }); }
     await appendLog(by || 'Bạn', `Tải plugin ${id} từ chợ (${e.repo}@${e.commit.slice(0, 7)}, chưa kiểm duyệt) vào Chờ duyệt`);
     return { id, files: files.length };
   }
 
-  // Nguồn gốc chỉ còn ý nghĩa khi plugin còn trên đĩa (đã cài hoặc đang chờ duyệt).
-  function sources() {
-    const s = readSources();
-    return Object.fromEntries(Object.entries(s).filter(([id]) => fs.existsSync(path.join(proposedDir, id)) || fs.existsSync(path.join(installedDir, id))));
+  function pendingSource(id, sha) {
+    const receipt = readSources()[id]?.pending;
+    return receipt && receipt.sha === sha ? receipt : null;
   }
-
-  return { list, install, sources };
+  function clearPending(id, promoted = false) {
+    const sources = readSources();
+    if (!Object.hasOwn(sources, id)) return;
+    if (!promoted && sources[id].market) delete sources[id].pending;
+    else delete sources[id];
+    writeSources(sources);
+  }
+  // Before digest receipts, a single record could refer to either version. Offer a fresh review.
+  function legacyListing(id, listing) {
+    const old = readSources()[id];
+    return old?.market === listing.market && old.repo === listing.repo && old.path === listing.path;
+  }
+  return { list, install, pendingSource, clearPending, legacyListing };
 }
