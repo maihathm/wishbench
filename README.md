@@ -235,6 +235,8 @@ HUB_ROOT=~/wishbench node server.js                                # http://127.
 
 Optional: `pdftotext` (poppler-utils), `nvidia-smi`, Tailscale, and the agent CLIs you want (`claude`, `codex`, `agy`), installed and signed in on the host.
 
+After installation, `wishbench doctor` checks the local setup. `wishbench demo` starts a disposable sample Hub. Use `wishbench backup file.tar.gz` and `wishbench restore file.tar.gz NEW_FOLDER` for safe workspace archives. `--with-config` includes secrets and should be treated as a password-equivalent archive.
+
 <details>
 <summary><b>systemd units, Tailscale, share service, CLI on PATH</b></summary>
 

@@ -36,6 +36,8 @@ HUB_ROOT=~/wishbench HUB_OWNER_NAME="Alex" node ~/wishbench/apps/research-hub/se
 
 The Hub listens on `http://127.0.0.1:8787`. For a permanent setup use the systemd unit in the [README](../README.md#quick-start) or [Docker](../docker/README.md) (the Docker image installs the Claude Code and Codex CLIs by default; build with `--build-arg INSTALL_AGENTS=0` to leave them out, and sign in after the container starts. Antigravity is not included).
 
+The installed `wishbench` command adds quick checks and safe archives. Run `wishbench doctor` before first sign-in, `wishbench demo` for a disposable local tour, and `wishbench backup workspace.tar.gz` to archive the workspace. Add `--with-config` only when the archive must include login sessions and keys. Restore into a new empty folder with `wishbench restore workspace.tar.gz ~/wishbench-restored`.
+
 ## 4. First sign-in
 
 With the default `HUB_AUTH=password` (used whenever `HUB_OWNER` is not set):

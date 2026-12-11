@@ -34,7 +34,7 @@ export async function search(root, query, { roots = SEARCH_ROOTS, limit = 30, bu
   const hits = [];
   let scanned = 0, truncated = false;
   for (const top of roots) {
-    if (!SEARCH_ROOTS.includes(top)) continue;
+    if (!SEARCH_ROOTS.includes(top) || !(await fsp.lstat(path.join(root, top)).catch(() => null))?.isDirectory()) continue;
     for await (const rel of walk(root, top)) {
       if (Date.now() - t0 > budgetMs || hits.length >= limit * 4) { truncated = true; break; }
       const fp = fold(rel);

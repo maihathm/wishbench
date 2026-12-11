@@ -20,6 +20,7 @@ const PORT = 18000 + Math.floor(Math.random() * 2000), SPORT = PORT + 1;
 const HUB = `http://127.0.0.1:${PORT}`;
 
 fs.cpSync(path.join(APPS, 'examples', 'workspace'), ROOT, { recursive: true });
+fs.cpSync(path.join(HUB_DIR, 'plugins', 'radar'), path.join(ROOT, 'plugins', 'radar'), { recursive: true });
 fs.mkdirSync(path.join(ROOT, 'private'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, 'private', 'secret.txt'), 'TOP-SECRET');
 fs.mkdirSync(HOME, { recursive: true });
@@ -140,6 +141,10 @@ try {
   await step('mynas CLI lists papers', async () => {
     const out = execFileSync(process.execPath, [path.join(HUB_DIR, 'bin', 'mynas.mjs'), 'papers'], { env, encoding: 'utf8', timeout: 20000 });
     assert(out.trim().length > 0, 'empty output');
+  });
+  await step('mynas CLI checks the bundled radar plugin', async () => {
+    const out = execFileSync(process.execPath, [path.join(HUB_DIR, 'bin', 'mynas.mjs'), 'plugin', 'check', 'radar'], { env, encoding: 'utf8', timeout: 20000 });
+    assert(/ĐẠT/.test(out), `plugin check failed: ${out}`);
   });
 } catch (e) {
   fail++; console.log(`  ✗ setup\n      ${e.message}`);

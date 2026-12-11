@@ -37,6 +37,7 @@ export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(o
         ...BIN_EXT.map((e) => `*.${e}`), ...BIN_EXT.map((e) => `*.${e.toUpperCase()}`)].join('\n') + '\n';
       await fsp.mkdir(path.join(gitDir, 'info'), { recursive: true });
       await fsp.writeFile(path.join(gitDir, 'info/exclude'), ex);
+      await git(['rm', '-rq', '--cached', '--ignore-unmatch', '--', '.tmp']);
     })().catch((e) => { ready = null; throw e; });
     return ready;
   }
@@ -48,7 +49,7 @@ export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(o
   function snap(label) {
     return serial(async () => {
       await init();
-      await git(['add', '-A']);
+      await git(['add', '-A', '--', '.', ':(top,glob,exclude)**/.tmp/**']);
       await git(['commit', '-q', '--allow-empty', '--no-verify', '-m', String(label).slice(0, 200)]);
       return (await git(['rev-parse', 'HEAD'])).trim();
     });
