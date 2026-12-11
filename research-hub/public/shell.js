@@ -18,17 +18,46 @@ export function firstMessage(api) {
   };
 }
 
+// Keep optimistic patches in submission order. A failed write only rolls back its own patch.
+export function preferenceWrites(initial, changed) {
+  let saved = initial, queue = Promise.resolve();
+  const pending = [];
+  const value = () => pending.reduce((p, patch) => ({ ...p, ...patch, bg: { ...p.bg, ...patch.bg } }), saved);
+  function write(patch, request) {
+    pending.push(patch);
+    changed(value(), true);
+    const result = queue.then(request);
+    queue = result.then((data) => { saved = data; }, () => {}).then(() => {
+      pending.shift();
+      changed(value(), pending.length > 0, saved);
+    });
+    return queue.then(() => result);
+  }
+  return { value, write };
+}
+
 export function mountDialog(dialog) {
   const opener = document.activeElement;
+  const focusable = () => [...dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')];
   document.body.append(dialog);
   dialog.addEventListener('close', () => {
     dialog.remove();
-    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    if (document.activeElement === document.body && opener?.isConnected) opener.focus({ preventScroll: true });
   }, { once: true });
   dialog.addEventListener('click', (event) => {
     if (event.target !== dialog) return;
     const r = dialog.getBoundingClientRect();
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+  });
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return;
+    const nodes = focusable();
+    if (!nodes.length) { event.preventDefault(); return; }
+    const first = nodes[0], last = nodes.at(-1);
+    if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
   });
   dialog.showModal();
   return dialog;
@@ -55,12 +84,13 @@ export function shellUI(__, esc) {
 
 export const goKeys = { o: '#/', l: '#/library', f: '#/files', c: '#/chat', t: '#/tasks', p: '#/plugins', s: '#/settings' };
 
-export function keyboardNav({ __, esc, palette, pages }) {
+export function keyboardNav({ __, esc, palette }) {
   function help() {
     const d = document.createElement('dialog');
     d.className = 'shell-dialog';
     d.setAttribute('aria-labelledby', 'shortcut-title');
-    const rows = [['Ctrl / ⌘ + K', __("Tìm nhanh")], ['?', __("Phím tắt")], ...Object.entries(goKeys).map(([k, h]) => ['g ' + k, pages().find(([href]) => h === href)?.[1]])];
+    const names = { o: __("Tổng quan"), l: __("Thư viện"), f: __("Tệp"), c: __("Chat mới"), t: __("Việc agent"), p: __("Tiện ích"), s: __("Cài đặt") };
+    const rows = [['Ctrl / ⌘ + K', __("Tìm nhanh")], ['?', __("Phím tắt")], ...Object.keys(goKeys).map((k) => ['g ' + k, names[k]])];
     d.innerHTML = `<h2 id="shortcut-title">${__("Phím tắt")}</h2><dl class="shortcut-list">${rows.map(([k, v]) => `<div><dt><kbd>${k}</kbd></dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
       <form method="dialog" class="dialog-actions"><button autofocus>${__("Đóng")}</button></form>`;
     mountDialog(d);
@@ -70,7 +100,7 @@ export function keyboardNav({ __, esc, palette, pages }) {
   window.addEventListener('blur', () => { prefixUntil = 0; });
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.isComposing || e.repeat || document.body.classList.contains('authmode')) return;
-    const k = e.key.toLowerCase(), modal = document.querySelector('dialog[open], .dlgwrap, [role="dialog"]:not([hidden])');
+    const k = e.key.toLowerCase(), modal = document.querySelector('dialog[open], [role="dialog"]:not([hidden])');
     if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'k') {
       if (modal && modal.id !== 'pal') return;
       e.preventDefault(); modal ? modal.close() : palette(); return;

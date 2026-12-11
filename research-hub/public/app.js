@@ -1,6 +1,6 @@
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
 
-import { firstMessage, shellUI, mountDialog, keyboardNav, goKeys } from './shell.js';
+import { firstMessage, preferenceWrites, shellUI, mountDialog, keyboardNav, goKeys } from './shell.js';
 
 // ---------------- Ngôn ngữ ----------------
 // Chuỗi nguồn trong mã là tiếng Việt; public/i18n/<lang>.json ánh xạ chuỗi nguồn -> bản dịch.
@@ -57,7 +57,7 @@ async function setLang(l) {
   try { await fetch('/api/prefs', { method: 'PUT', headers: { 'x-hub': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: l }) }); } catch {}
   location.reload();
 }
-const langSelect = (id) => `<select id="${id}" aria-label="Language">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === LANG ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+const langSelect = (id) => `<select id="${id}" aria-label="${__("Ngôn ngữ")}">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === LANG ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
 // Chữ có sẵn trong index.html.
 function i18nStatic() {
   document.getElementById('skip').textContent = __("Đến nội dung chính");
@@ -855,32 +855,69 @@ function navIcons() {
 
 async function renderOverview() {
   const live = alive();
-  view.innerHTML = ui.loading();
+  view.innerHTML = `<section class="hero"><div class="hero-loading" aria-hidden="true"></div><div class="hero-meta-loading" aria-hidden="true"></div></section>
+    <div id="ovAsk">${ui.loading()}</div><div id="ovAttention"></div>
+    <div id="ovMetrics" aria-hidden="true"><section class="kpis">${'<div class="tile kpi kpi-loading"></div>'.repeat(4)}</section></div>`;
   const send = firstMessage(api);
-  let generation = 0;
+  const attBox = $('#ovAttention');
+  let generation = 0, reviewGeneration = 0, draft = '';
+  let reviewHtml = attentionTile(ovLast.att?.items.length ? ovLast.att.items : undefined);
+  attBox.innerHTML = reviewHtml;
+  const reviews = async () => {
+    const seq = ++reviewGeneration;
+    let result;
+    try {
+      result = await api('/api/attention');
+      for (const it of result.items) { it.title = trServer(it.title); it.sub = trServer(it.sub); }
+    } catch { result = null; }
+    if (!live() || seq !== reviewGeneration) return;
+    if (result) ovLast.att = { ...result, checked: Date.now() };
+    const cached = ovLast.att;
+    const warning = result ? '' : ui.empty(__("Không kiểm tra được việc đang chờ.") + (cached ? ' ' + __("Cập nhật lần cuối: {0}", [fmtTime(cached.checked)]) : ''),
+      `<button class="small" data-att-retry>${__("Thử lại")}</button>`);
+    const html = warning + (result || cached?.items.length ? attentionTile(cached.items) : '');
+    if (html === reviewHtml) return;
+    reviewHtml = html;
+    const focused = attBox.contains(document.activeElement) && document.activeElement;
+    attBox.innerHTML = html;
+    if (focused) {
+      const actions = [...attBox.querySelectorAll('a,button')];
+      const next = actions.find((el) => el.outerHTML === focused.outerHTML) || actions[0] || attBox;
+      next.focus({ preventScroll: true });
+    }
+  };
+  attBox.tabIndex = -1;
+  attBox.onclick = async (e) => {
+    if (e.target.closest('[data-att-retry]')) { reviews(); return; }
+    if (!e.target.closest('[data-att-inbox]')) return;
+    const pick = await agentPickDialog({ title: MODEL_T.processInbox, okLabel: MODEL_T.runAgent });
+    if (!pick || !live()) return;
+    try { const r = await api('/api/inbox/process', { method: 'POST', json: pick }); if (live()) location.hash = `#/chat/${r.task}`; } catch (err) { toast(err.message); }
+  };
   const draw = async () => {
     const seq = ++generation;
     const current = () => live() && seq === generation;
-    const attP = api('/api/attention').then((a) => {
-      for (const it of a.items) { it.title = trServer(it.title); it.sub = trServer(it.sub); }
-      return { ...a, checked: Date.now() };
-    }).catch(() => null);
+    reviews();
     const useP = api('/api/usage').catch(() => null);
     let o;
     try { o = await api('/api/overview'); }
-    catch (err) { if (current() && !$('#ovMetrics')) view.innerHTML = ui.empty(err.message); return; }
+    catch (err) {
+      if (current() && !$('#ovMetrics .kh')) {
+        $('#ovAsk').innerHTML = ui.empty(err.message, `<button class="small">${__("Thử lại")}</button>`);
+        $('#ovAsk button').onclick = draw;
+        $('#ovMetrics').replaceChildren();
+      }
+      return;
+    }
     if (!current()) return;
-    const att = ovLast.att, use = ovLast.use;
+    const use = ovLast.use;
     const P = o.papers;
     const agentsOn = o.agents.filter((a) => a.available);
     const runningJobs = o.agents.reduce((n, a) => n + a.running, 0);
     const days = Math.floor(o.uptime / 86400);
     const cpu = pct(o.load, o.cores);
-    if (!$('#ovMetrics')) {
-      view.innerHTML = `<section class="hero"><h1>${greeting()}${o.ownerName ? `, ${esc(o.ownerName)}` : ''}.</h1>
-        <p class="muted">${esc(new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(o.host)} · ${__("{0} ngày hoạt động", [days])}</p></section>
-        <div id="ovAsk"></div><div id="ovAttention"></div><div id="ovMetrics"></div>`;
-    }
+    const hero = $('.hero');
+    hero.innerHTML = `<h1>${esc(greeting() + (o.ownerName ? ', ' + o.ownerName : '') + '.')}</h1><p class="muted">${esc([new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }), o.host, __("{0} ngày hoạt động", [days])].join(' · '))}</p>`;
     const dashboard = `
       <section class="kpis">
         <a class="tile kpi" href="#/library"><div class="kh">${icon('book')}${__("Thư viện")}</div>${__("<b>{0} paper</b>{1}<small>{2} đã đọc · {3} đang đọc · {4} chưa đọc</small>", [P.total, bar(pct(P.done, P.total), 101), P.done, P.reading, P.todo])}</a>
@@ -948,38 +985,18 @@ async function renderOverview() {
       </section>
     `;
     const metrics = $('#ovMetrics');
+    metrics.removeAttribute('aria-hidden');
     if (!metrics.contains(document.activeElement)) metrics.innerHTML = dashboard;
-    $('#ovAttention').onclick = async (e) => {
-      if (e.target.closest('[data-att-retry]')) { draw(); return; }
-      if (!e.target.closest('[data-att-inbox]')) return;
-      const pick = await agentPickDialog({ title: MODEL_T.processInbox, okLabel: MODEL_T.runAgent });
-      if (!pick) return;
-      try { const r = await api('/api/inbox/process', { method: 'POST', json: pick }); location.hash = `#/chat/${r.task}`; } catch (err) { toast(err.message); }
-    };
-    const attBox = $('#ovAttention');
-    if (!attBox.firstChild) attBox.innerHTML = attentionTile(att?.items);
-    attP.then((result) => {
-      if (!current()) return;
-      if (result) ovLast.att = result;
-      const warning = result ? '' : ui.empty(__("Không kiểm tra được việc đang chờ.") + (att ? ' ' + __("Cập nhật lần cuối: {0}", [fmtTime(att.checked)]) : ''),
-        `<button class="small" data-att-retry>${__("Thử lại")}</button>`);
-      const html = warning + (result || att ? attentionTile((result || att).items) : '');
-      if (attBox.dataset.html !== html) {
-        const focused = attBox.contains(document.activeElement) ? document.activeElement : null;
-        attBox.innerHTML = html;
-        attBox.dataset.html = html;
-        if (focused) ([...attBox.querySelectorAll('a,button')].find((el) => el.outerHTML === focused.outerHTML) || attBox.querySelector('a,button'))?.focus({ preventScroll: true });
-      }
-    });
     useP.then((result) => {
-      if (!current() || !result) return;
-      ovLast.use = result;
+      if (!current()) return;
+      if (result) ovLast.use = result;
       const tile = $('#usage');
-      if (tile && !tile.contains(document.activeElement)) tile.outerHTML = usageTile(result);
+      if (tile && !tile.contains(document.activeElement)) tile.outerHTML = usageTile(result || ovLast.use || null);
     });
     const askBox = $('#ovAsk');
     if (!agentsOn.length) {
-      if (!askBox.querySelector('.shell-empty')) askBox.innerHTML = ui.empty(__("Chưa có agent sẵn sàng."), `<a href="#/connections">${__("Kết nối agent")}</a><a href="#/library?add=1">${__("Thêm paper")}</a>`);
+      if ($('#askText')) draft = $('#askText').value;
+      if (!askBox.querySelector('a[href="#/connections"]')) askBox.innerHTML = ui.empty(__("Chưa có agent sẵn sàng."), `<a href="#/connections">${__("Kết nối agent")}</a><a href="#/library?add=1">${__("Thêm paper")}</a>`);
       return;
     }
     if (askBox.querySelector('form')) {
@@ -991,7 +1008,7 @@ async function renderOverview() {
       }
       return;
     }
-    askBox.innerHTML = `      <form id="ask" class="ask askbar">
+    askBox.innerHTML = `<form id="ask" class="ask askbar">
         ${icon('bot')}
         <input id="askText" aria-label="${esc(__("Nhờ agent"))}" placeholder="${esc(__("Nhờ agent"))}…" autocomplete="off">
         <select id="askAgent" class="small" aria-label="${esc(__("Chọn agent"))}">${agentsOn.map((a) => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join('')}</select>
@@ -1001,13 +1018,22 @@ async function renderOverview() {
         <select id="askEffort" class="small modelsel" aria-label="${MODEL_T.effort}" hidden></select></div>
         <button type="submit" class="primary" aria-label="${esc(__("Gửi"))}">${icon('send')}</button>
       </form>`;
+    $('#askText').value = draft;
     const options = $('#askOptions');
     options.onclick = () => options.setAttribute('aria-expanded', String(options.getAttribute('aria-expanded') !== 'true'));
     const initAskAgent = preferredAgent(agentsOn.map((a) => [a.id, a]));
     $('#askAgent').value = initAskAgent;
     const askPick = bindModelPicker($('#askModel'), $('#askEffort'));
-    askPick.load(initAskAgent, preferredModelFor(initAskAgent));
-    $('#askAgent').onchange = () => askPick.load($('#askAgent').value);
+    const agentSelect = $('#askAgent'), submit = $('#ask [type=submit]');
+    let submitting = false;
+    const loadPick = async () => {
+      submit.disabled = true;
+      const agent = agentSelect.value;
+      await askPick.load(agent, preferredModelFor(agent));
+      if (agent === agentSelect.value) submit.disabled = submitting;
+    };
+    agentSelect.onchange = loadPick;
+    loadPick();
     $('#ask').onsubmit = async (e) => {
       e.preventDefault();
       const text = $('#askText').value.trim();
@@ -1015,13 +1041,12 @@ async function renderOverview() {
       try {
         const pick = { agent: $('#askAgent').value, ...askPick.value() };
         saveAgentPick(pick);
-        const button = e.target.querySelector('[type=submit]');
-        if (button.disabled) return;
-        button.disabled = true;
+        if (submit.disabled) return;
+        submitting = submit.disabled = true;
         try {
           const id = await send(pick, text);
           if (id && live()) location.hash = `#/chat/${id}`;
-        } finally { button.disabled = false; }
+        } finally { submitting = false; submit.disabled = $('#askModel')?.disabled || false; }
       } catch (err) { toast(err.message); }
     };
   };
@@ -1089,7 +1114,7 @@ document.addEventListener('click', async (e) => {
 });
 function usageTile(use) {
   if (use === undefined) return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} Quota agent</h3><p class="small muted">${__("Đang tải…")}</p></div>`;
-  if (!use?.agents?.length) return '';
+  if (!use?.agents?.length) return '<div id="usage" hidden></div>';
   const meter = (label, w) => {
     if (!w) return '';
     const r = leftPct(w);
@@ -1859,7 +1884,9 @@ function bindModelPicker(modelSel, effortSel, { onChange } = {}) {
   };
   modelSel.onchange = async () => {
     if (modelSel.value === '__other') {
+      const generation = seq;
       const v = (await ui.ask(MODEL_T.ask, { initial: '', label: __("Chọn") }) || '').trim();
+      if (generation !== seq || !modelSel.isConnected) return;
       if (!v) { modelSel.value = last.model; return; }
       if (!MODEL_OK.test(v)) { toast(MODEL_T.bad); modelSel.value = last.model; return; }
       if (![...modelSel.options].some((o) => o.value === v)) modelSel.querySelector('option[value="__other"]').insertAdjacentHTML('beforebegin', `<option value="${esc(v)}">${esc(v)}</option>`);
@@ -1904,8 +1931,12 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
   if (!avail.length) { toast(__("Agent chưa sẵn sàng")); return null; }
   const initAgent = preferredAgent(avail, agent);
   const initModel = preferredModelFor(initAgent, { model: model || undefined, effort: effort || undefined });
-  document.querySelector('#agentPickDlg')?.remove();
-  document.body.insertAdjacentHTML('beforeend', `<div class="dlgwrap" id="agentPickDlg"><form class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  if ($('#agentPickDlg')) return null;
+  const wrap = document.createElement('dialog');
+  wrap.id = 'agentPickDlg';
+  wrap.className = 'shell-dialog';
+  wrap.setAttribute('aria-label', title);
+  wrap.innerHTML = `<form class="dlg">
     <h3>${esc(title)}</h3>
     ${subtitle ? `<p class="small muted dlgsub">${esc(subtitle)}</p>` : ''}
     ${prompt ? `<details class="small" open><summary>${__("Nội dung sẽ gửi cho agent")}</summary><pre class="code dlgprompt">${esc(prompt)}</pre></details>` : ''}
@@ -1913,8 +1944,8 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
     <label class="afield" id="dlgModelWrap"><span>${MODEL_T.model}</span><select id="dlgModel"></select></label>
     <label class="afield" id="dlgEffortWrap" hidden><span>${MODEL_T.effort}</span><select id="dlgEffort"></select></label>
     <div class="row" style="justify-content:flex-end"><button type="button" class="ghost" id="dlgNo">${__("Hủy")}</button><button class="primary" id="dlgOk" type="submit">${esc(okLabel)}</button></div>
-  </form></div>`);
-  const wrap = $('#agentPickDlg');
+  </form>`;
+  mountDialog(wrap);
   const aSel = $('#dlgAgent', wrap), mSel = $('#dlgModel', wrap), eSel = $('#dlgEffort', wrap);
   const mWrap = $('#dlgModelWrap', wrap), eWrap = $('#dlgEffortWrap', wrap);
   aSel.value = initAgent;
@@ -1922,7 +1953,7 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
   const syncLoad = async (a, cur) => {
     $('#dlgOk', wrap).disabled = true;
     await picker.load(a, cur);
-    if (!wrap.isConnected) return;
+    if (!wrap.isConnected || aSel.value !== a) return;
     mWrap.hidden = mSel.hidden;
     eWrap.hidden = eSel.hidden;
     $('#dlgOk', wrap).disabled = false;
@@ -1931,15 +1962,15 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
   aSel.onchange = () => syncLoad(aSel.value, preferredModelFor(aSel.value));
   aSel.focus();
   return new Promise((resolve) => {
-    const done = (v) => { wrap.remove(); resolve(v); };
-    $('#dlgNo', wrap).onclick = () => done(null);
-    wrap.onclick = (e) => { if (e.target === wrap) done(null); };
-    wrap.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); done(null); } };
+    let result = null;
+    wrap.addEventListener('close', () => resolve(result), { once: true });
+    $('#dlgNo', wrap).onclick = () => wrap.close();
     $('.dlg', wrap).onsubmit = (e) => {
       e.preventDefault();
       const pick = { agent: aSel.value, ...picker.value() };
       saveAgentPick(pick);
-      done(pick);
+      result = pick;
+      wrap.close();
     };
   });
 }
@@ -3920,6 +3951,7 @@ function devBadge() {
   const b = document.querySelector('.brand');
   if (!b) return;
   b.querySelector('.devbadge')?.remove();
+  $('#navToggle').classList.toggle('dev-mode', status.hubMode?.value === 'dev');
   if (status.hubMode?.value === 'dev') b.insertAdjacentHTML('beforeend', __("<span class=\"devbadge\" title=\"Chế độ DEV: agent được sửa mã trong apps/ và chạy test, không được commit hay push\">DEV</span>"));
 }
 async function refreshStatus() {
@@ -4226,6 +4258,8 @@ async function openPalette() {
     list.querySelector('.palit.on')?.scrollIntoView({ block: 'nearest' });
   };
   const local = (s) => {
+    const chord = pages().find(([href]) => shortcutFor[href] === fold(s));
+    if (chord) return [{ kind: __("Trang"), title: chord[1], href: chord[0], sub: shortcutFor[chord[0]] }];
     const f = fold(s).split(/\s+/).filter(Boolean);
     const has = (x) => f.every((w) => fold(x).includes(w));
     const plugs = (pluginCache?.installed || []).filter((p) => p.status === 'ok' && p.ui).map((p) => ({ kind: __("Tiện ích"), title: p.name, href: `#/plugins/${p.id}` }));
@@ -4236,10 +4270,11 @@ async function openPalette() {
     ];
   };
   const run = async () => {
+    if (!dialog.open) return;
     const s = q.value.trim();
     items = local(s); draw();
     clearTimeout(t);
-    if (s.length < 2 || !dialog.open) return;
+    if (s.length < 2) return;
     t = setTimeout(async () => {
       try {
         const r = await api(`/api/search?q=${encodeURIComponent(s)}`);
@@ -4251,7 +4286,7 @@ async function openPalette() {
   };
   q.oninput = () => { sel = 0; run(); };
   q.onkeydown = (e) => {
-    if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); draw(); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { sel = Math.max(0, Math.min(items.length - 1, sel + 1)); draw(); e.preventDefault(); }
     if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
     if (e.key === 'Enter' && items[sel]) { e.preventDefault(); go(items[sel]); }
   };
@@ -4269,7 +4304,7 @@ function selectNav(nav) {
     a.classList.toggle('on', on);
     if (on) {
       a.setAttribute('aria-current', 'page');
-      toggle.textContent = a.textContent.trim();
+      toggle.textContent = [...a.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim();
       toggle.setAttribute('aria-label', __("Chuyển trang") + " · " + toggle.textContent);
     } else a.removeAttribute('aria-current');
   });
@@ -4281,10 +4316,11 @@ let routeSeq = 0;
 const alive = () => { const s = routeSeq; return () => s === routeSeq; };
 async function route() {
   routeSeq++;
+  document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
   cleanup.forEach((f) => f()); cleanup = [];
   const parts = (location.hash.replace(/^#\/?/, '').split('?')[0] || '').split('/');
   const nav = parts[0] === 'plugins' && parts[1] ? `plugin-${decodeURIComponent(parts[1])}` : ['chat', 'tasks', 'gpu', 'library', 'research', 'files', 'memory', 'plugins', 'connections', 'settings'].includes(parts[0]) ? parts[0] : ['shares', 'publish', 'activity'].includes(parts[0]) ? 'shares' : parts[0] === 'p' ? 'library' : 'home';
-  selectNav(nav);
+  selectNav(nav.startsWith('plugin-') && !$('[data-nav="' + CSS.escape(nav) + '"]') ? 'plugins' : nav);
   navIcons();
   window.scrollTo(0, 0);
   if (parts[0] === 'p' && parts[1]) return renderPaper(decodeURIComponent(parts[1]));
@@ -4350,11 +4386,22 @@ function renderUserMenu() {
     <div class="upop" id="uPop" role="menu" hidden><button type="button" role="menuitem" data-u="pw">${icon('key')} ${__("Đổi mật khẩu")}</button><button type="button" role="menuitem" data-u="settings">${icon('gear')} ${__("Cài đặt")}</button><button type="button" role="menuitem" data-u="logout" class="errtext">${__("Đăng xuất")}</button></div>`;
   const pop = $('#uPop'), btn = $('#uBtn');
   const toggle = (on) => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
-  btn.onclick = (e) => { e.stopPropagation(); toggle(pop.hidden); };
+  btn.onclick = () => { toggle(pop.hidden); if (!pop.hidden) pop.firstElementChild.focus(); };
+  box.onfocusout = (e) => { if (!box.contains(e.relatedTarget)) toggle(false); };
+  box.onkeydown = (e) => {
+    if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); toggle(false); btn.focus(); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const buttons = [...pop.querySelectorAll('button')], i = buttons.indexOf(document.activeElement);
+    toggle(true);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
+      : e.key === 'ArrowDown' ? (i + 1) % buttons.length : (Math.max(i, 0) + buttons.length - 1) % buttons.length;
+    buttons[next].focus();
+  };
   document.addEventListener('click', (e) => { if (!box.contains(e.target)) toggle(false); });
   pop.onclick = async (e) => {
     const b = e.target.closest('[data-u]'); if (!b) return;
-    toggle(false);
+    toggle(false); btn.focus();
     if (b.dataset.u === 'pw') passwordDialog();
     if (b.dataset.u === 'settings') location.hash = '#/settings';
     if (b.dataset.u === 'logout') { try { await api('/api/auth/logout', { method: 'POST' }); } catch {} window.hubSavePrefsCache?.(null); location.hash = '#/'; location.reload(); }
@@ -4363,6 +4410,7 @@ function renderUserMenu() {
 
 // Hộp thoại nhỏ (đổi mật khẩu, đặt lại mật khẩu…): fields [{id, label, type}], onOk(values) trả Promise.
 function formDialog(title, fields, onOk, okLabel = __("Lưu")) {
+  const opener = document.activeElement;
   const wrap = document.createElement('dialog');
   wrap.className = 'shell-dialog';
   wrap.setAttribute('aria-label', title);
@@ -4372,12 +4420,22 @@ function formDialog(title, fields, onOk, okLabel = __("Lưu")) {
   mountDialog(wrap);
   const close = () => wrap.close();
   $('#dlgNo', wrap).onclick = close;
-  $(`#dlg-${fields[0].id}`).focus();
+  $(`#dlg-${fields[0].id}`, wrap).focus();
   $('.dlg', wrap).onsubmit = async (e) => {
     e.preventDefault();
-    const v = Object.fromEntries(fields.map((f) => [f.id, $(`#dlg-${f.id}`).value]));
-    $('#dlgOk').disabled = true;
-    try { await onOk(v); close(); } catch (x) { if (!wrap.open) return; $('#dlgErr').textContent = x.message; $('#dlgOk').disabled = false; }
+    const submit = $('#dlgOk', wrap);
+    if (submit.disabled) return;
+    const v = Object.fromEntries(fields.map((f) => [f.id, $(`#dlg-${f.id}`, wrap).value]));
+    submit.disabled = true;
+    try {
+      await onOk(v);
+      if (!wrap.open) return;
+      close();
+      // The setup code field was inert while the password dialog was open.
+      if (opener?.matches('[data-totp="on"]')) $('#totpCode')?.focus();
+    } catch (x) {
+      if (wrap.open) { $('#dlgErr', wrap).textContent = x.message; submit.disabled = false; }
+    }
   };
 }
 function passwordDialog() {
@@ -4401,17 +4459,31 @@ const APPEAR_T = {
   note: __("Khi có nền, thẻ và khung nội dung dùng lớp kính mờ và chữ phụ đậm hơn để giữ tương phản WCAG AA."),
 };
 const ACCENT_SWATCH = { blue: '#3d6fd1', violet: '#6d4fd8', green: '#1f8a5b', orange: '#c45a12', pink: '#c2367b', teal: '#0f7f8a' };
-let prefsCur = null;
 const cachedPrefs = () => { try { return JSON.parse(localStorage.getItem('hub-prefs') || 'null'); } catch { return null; } };
+let appearance, paintAppearance;
 async function loadPrefs() {
-  try { prefsCur = await api('/api/prefs'); window.hubApplyPrefs?.(prefsCur); window.hubSavePrefsCache?.(prefsCur); } catch {}
-  // Ngôn ngữ đã lưu theo tài khoản (máy khác, trình duyệt khác): áp dụng nếu khác máy này.
-  if (prefsCur?.lang && LANGS[prefsCur.lang] && prefsCur.lang !== LANG) {
+  const defaults = { theme: 'system', accent: 'blue', density: 'comfortable', bg: { kind: 'none', preset: 'aurora', dim: 50, blur: 8, image: null } };
+  let saved = cachedPrefs();
+  try { saved = await api('/api/prefs'); window.hubSavePrefsCache?.(saved); } catch {}
+  appearance = preferenceWrites({ ...defaults, ...saved, bg: { ...defaults.bg, ...saved?.bg } }, (p, pending, confirmed) => {
+    window.hubApplyPrefs?.(p);
+    if (confirmed) window.hubSavePrefsCache?.(confirmed);
+    paintAppearance?.(p, pending ? APPEAR_T.saving : APPEAR_T.saved);
+  });
+  window.hubApplyPrefs?.(appearance.value());
+  if (saved?.lang && LANGS[saved.lang] && saved.lang !== LANG) {
     let ok = false;
-    try { localStorage.setItem('hub.lang', prefsCur.lang); ok = localStorage.getItem('hub.lang') === prefsCur.lang; } catch {}
+    try { localStorage.setItem('hub.lang', saved.lang); ok = localStorage.getItem('hub.lang') === saved.lang; } catch {}
     if (ok) location.reload();
   }
-  return prefsCur;
+}
+async function saveAppearance(patch, request = () => api('/api/prefs', { method: 'PUT', json: patch })) {
+  try { await appearance.write(patch, request); return true; }
+  catch (e) {
+    if (paintAppearance) paintAppearance(appearance.value(), e.message);
+    else toast(e.message);
+    return false;
+  }
 }
 const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
 // Nút sáng/tối cạnh tên app: đổi qua lại giữa Sáng và Tối (Cài đặt → Giao diện vẫn có "Theo hệ thống").
@@ -4426,14 +4498,8 @@ async function toggleTheme() {
   const theme = isDark() ? 'light' : 'dark';
   const btn = $('#themeBtn');
   btn.disabled = true;
-  const previous = prefsCur || cachedPrefs() || {};
-  const p = { ...previous, theme };
-  window.hubApplyPrefs?.(p);
-  try { prefsCur = await api('/api/prefs', { method: 'PUT', json: { theme } }); window.hubSavePrefsCache?.(prefsCur); }
-  catch (e) { window.hubApplyPrefs?.(previous); toast(e.message); }
+  try { await saveAppearance({ theme }); }
   finally { btn.disabled = false; }
-  if ($('#appear')) route();
-
 }
 // Cập nhật biểu tượng mỗi khi chế độ đổi (nút này, trang Cài đặt, máy chủ, hay hệ điều hành).
 new MutationObserver(themeBtn).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -4471,8 +4537,7 @@ function mountAppearance() {
   const box = $('#appear');
   if (!box) return;
   const T = APPEAR_T;
-  let p = structuredClone(prefsCur || cachedPrefs() || { theme: 'system', accent: 'blue', density: 'comfortable', bg: { kind: 'none', preset: 'aurora', dim: 50, blur: 8, image: null } });
-  const state = (s) => { box.querySelector('#apState').textContent = s; };
+  let p = appearance.value();
   const draw = () => {
     box.querySelectorAll('[data-theme-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeOpt === p.theme)));
     box.querySelectorAll('[data-density-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.densityOpt === p.density)));
@@ -4488,42 +4553,30 @@ function mountAppearance() {
     $('#apDim').value = p.bg.dim; $('#apDimV').textContent = `${p.bg.dim}%`;
     $('#apBlur').value = p.bg.blur; $('#apBlurV').textContent = `${p.bg.blur}px`;
   };
-  const apply = () => { window.hubApplyPrefs?.(p); window.hubSavePrefsCache?.(p); draw(); };
-  let saved = structuredClone(p), seq = 0, queue = Promise.resolve();
-  const save = (patch) => {
-    const my = ++seq;
-    state(T.saving);
-    queue = queue.then(async () => {
-      try {
-        saved = await api('/api/prefs', { method: 'PUT', json: patch });
-        prefsCur = saved;
-        if (my === seq && box.isConnected) { p = structuredClone(saved); apply(); state(T.saved); }
-      } catch (e) {
-        if (my === seq && box.isConnected) { p = structuredClone(saved); apply(); state(e.message); }
-      }
-    });
+  paintAppearance = (value, message) => {
+    p = value;
+    draw();
+    $('#apState', box).textContent = message;
   };
-  box.onclick = (e) => {
+  cleanup.push(() => { paintAppearance = null; });
+  box.onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.themeOpt) { p.theme = b.dataset.themeOpt; apply(); save({ theme: p.theme }); }
-    if (b.dataset.densityOpt) { p.density = b.dataset.densityOpt; apply(); save({ density: p.density }); }
-    if (b.dataset.accentOpt) { p.accent = b.dataset.accentOpt; apply(); save({ accent: p.accent }); }
-    if (b.dataset.bgOpt) {
-      p.bg.kind = b.dataset.bgOpt; if (b.dataset.bgp) p.bg.preset = b.dataset.bgp;
-      apply(); save({ bg: { kind: p.bg.kind, ...(b.dataset.bgp ? { preset: b.dataset.bgp } : {}) } });
-    }
-    if (b.id === 'apImgRm') api('/api/prefs/background/remove', { method: 'POST' }).then((r) => { p = r; prefsCur = r; apply(); toast(T.removed); }, (x) => toast(x.message));
+    if (b.dataset.themeOpt) saveAppearance({ theme: b.dataset.themeOpt });
+    if (b.dataset.densityOpt) saveAppearance({ density: b.dataset.densityOpt });
+    if (b.dataset.accentOpt) saveAppearance({ accent: b.dataset.accentOpt });
+    if (b.dataset.bgOpt) saveAppearance({ bg: { kind: b.dataset.bgOpt, ...(b.dataset.bgp ? { preset: b.dataset.bgp } : {}) } });
+    if (b.id === 'apImgRm' && await saveAppearance({}, () => api('/api/prefs/background/remove', { method: 'POST' }))) toast(T.removed);
   };
-  $('#apHex').oninput = (e) => { p.accent = e.target.value.toLowerCase(); apply(); };
-  $('#apHex').onchange = (e) => save({ accent: e.target.value.toLowerCase() });
+  $('#apHex').oninput = (e) => window.hubApplyPrefs?.({ ...p, accent: e.target.value });
+  $('#apHex').onchange = (e) => saveAppearance({ accent: e.target.value.toLowerCase() });
   $('#apHexText').onchange = (e) => {
     const v = e.target.value.trim().toLowerCase();
     if (!/^#[0-9a-f]{6}$/.test(v)) { toast(T.badHex); return; }
-    p.accent = v; apply(); save({ accent: v });
+    saveAppearance({ accent: v });
   };
   for (const [id, k, unit] of [['#apDim', 'dim', '%'], ['#apBlur', 'blur', 'px']]) {
-    $(id).oninput = (e) => { p.bg[k] = +e.target.value; window.hubApplyPrefs?.(p); $(`${id}V`).textContent = `${p.bg[k]}${unit}`; };
-    $(id).onchange = (e) => save({ bg: { [k]: +e.target.value } });
+    $(id).oninput = (e) => { window.hubApplyPrefs?.({ ...p, bg: { ...p.bg, [k]: +e.target.value } }); $(`${id}V`).textContent = `${e.target.value}${unit}`; };
+    $(id).onchange = (e) => saveAppearance({ bg: { [k]: +e.target.value } });
   }
   $('#apUpload').onclick = () => $('#apImg').click();
   $('#apImg').onchange = async (e) => {
@@ -4531,11 +4584,9 @@ function mountAppearance() {
     if (!f) return;
     if (f.size > 5 * 1024 * 1024) { toast(T.tooBig); return; }
     const fd = new FormData(); fd.append('image', f);
-    state(T.saving);
-    try { p = await api('/api/prefs/background', { method: 'POST', form: fd }); prefsCur = p; apply(); state(T.saved); toast(T.uploaded); } catch (x) { state(''); toast(x.message); }
+    if (await saveAppearance({}, () => api('/api/prefs/background', { method: 'POST', form: fd }))) toast(T.uploaded);
   };
   draw();
-  if (!prefsCur) loadPrefs().then((r) => { if (r) { p = structuredClone(r); draw(); } });
 }
 
 // ---------------- Cài đặt: tài khoản, người dùng ----------------
@@ -4568,11 +4619,15 @@ function mountModeCard() {
     if (!b || b.disabled || b.getAttribute('aria-checked') === 'true') return;
     const mode = b.dataset.mode;
     if (mode === 'dev' && !await ui.ask(MODE_T.confirm, { label: MODE_T.dev })) return;
+    if (!seg.isConnected) return;
     try {
       status.hubMode = await api('/api/mode', { method: 'PUT', json: { mode } });
       toast(mode === 'dev' ? MODE_T.toDev : MODE_T.toUser);
+      devBadge();
+      if (!seg.isConnected) return;
       $('#modeCard').outerHTML = modeCard();
-      mountModeCard(); devBadge();
+      mountModeCard();
+      $('#modeSeg [aria-checked=true]')?.focus();
     } catch (x) { toast(x.message); }
   };
 }
@@ -4670,7 +4725,7 @@ const ACC_T = {
 };
 // Kéo thả / chọn nhiều file → kiểm tra thử (dry) → sửa tên từng dòng → nhập → kết quả từng file.
 let credLast = null; // kết quả lần nhập gần nhất, hiện lại sau khi trang vẽ lại
-function mountCredImport() {
+function mountCredImport(refresh) {
   const zone = $('#accDrop'), out = $('#accImport');
   if (!zone) return;
   const A = ACC_T;
@@ -4698,6 +4753,7 @@ function mountCredImport() {
     out.innerHTML = `<p class="small muted">${A.checking}</p>`;
     try {
       rows = (await send(true)).results;
+      if (!out.isConnected) return;
       const ok = rows.filter((r) => r.status === 'ready').length;
       out.innerHTML = `${table(rows, true)}<div class="row" style="margin-top:8px"><span class="err grow" id="credErr"></span><button type="button" class="ghost" id="credCancel">${A.cancel}</button><button type="button" class="primary" id="credGo" ${rows.some((r) => r.type) ? '' : 'disabled'}>${A.doImport(rows.filter((r) => r.type).length || ok)}</button></div>`;
       $('#credCancel').onclick = () => { files = []; out.innerHTML = ''; };
@@ -4706,10 +4762,10 @@ function mountCredImport() {
         $('#credGo').disabled = true; $('#credErr').textContent = A.importing;
         try {
           const res = await send(false, names);
+          if (!out.isConnected) return;
           credLast = res; files = [];
-          await refreshStatus();
-          if (res.results.some((r) => r.status === 'added')) renderConnections(); else showResult(res);
-        } catch (x) { $('#credErr').textContent = x.message; $('#credGo').disabled = false; }
+          if (res.results.some((r) => r.status === 'added')) await refresh(); else showResult(res);
+        } catch (x) { if (!out.isConnected) return; $('#credErr').textContent = x.message; $('#credGo').disabled = false; }
       };
     } catch (x) { out.innerHTML = `<p class="err">${esc(x.message)}</p>`; }
   };
@@ -4724,6 +4780,7 @@ function mountCredImport() {
 const copyRow = (cmd) => `<div class="cmdrow"><code class="grow">${esc(cmd)}</code><button type="button" class="ghost small" data-copy="${esc(cmd)}" title="${esc(__("Chép lệnh"))}" aria-label="${esc(__("Chép lệnh"))}">${icon('copy')}</button></div>`;
 async function renderConnections() {
   const live = alive();
+  const refresh = async () => { await refreshStatus(); if (live()) route(); };
   view.innerHTML = ui.loading();
   const usageRequest = api('/api/usage').catch(() => null);
   let d;
@@ -4812,8 +4869,8 @@ async function renderConnections() {
     if (c) { navigator.clipboard.writeText(c.dataset.copy).then(() => toast(__("Đã chép lệnh")), () => toast(c.dataset.copy)); return; }
     const b = e.target.closest('button'); if (!b) return;
     try {
-      if (b.dataset.accrm && await ui.ask(A.confirmRemove(b.dataset.acctype, b.dataset.accrm), { label: A.remove, destructive: true })) { await api(`/api/connections/accounts/${encodeURIComponent(b.dataset.acctype)}/${encodeURIComponent(b.dataset.accrm)}/remove`, { method: 'POST' }); toast(A.removed); await refreshStatus(); renderConnections(); }
-      if (b.dataset.prm && await ui.ask(__("Gỡ kết nối {0}? Khóa bị xóa khỏi secrets.json.", [b.dataset.prm]), { label: __("Gỡ"), destructive: true })) { await api(`/api/providers/${encodeURIComponent(b.dataset.prm)}/remove`, { method: 'POST' }); toast(__("Đã gỡ")); await refreshStatus(); renderConnections(); }
+      if (b.dataset.accrm && await ui.ask(A.confirmRemove(b.dataset.acctype, b.dataset.accrm), { label: A.remove, destructive: true })) { await api(`/api/connections/accounts/${encodeURIComponent(b.dataset.acctype)}/${encodeURIComponent(b.dataset.accrm)}/remove`, { method: 'POST' }); toast(A.removed); await refresh(); }
+      if (b.dataset.prm && await ui.ask(__("Gỡ kết nối {0}? Khóa bị xóa khỏi secrets.json.", [b.dataset.prm]), { label: __("Gỡ"), destructive: true })) { await api(`/api/providers/${encodeURIComponent(b.dataset.prm)}/remove`, { method: 'POST' }); toast(__("Đã gỡ")); await refresh(); }
       if (b.dataset.ptest) {
         const out = view.querySelector(`[data-ptest-out="${CSS.escape(b.dataset.ptest)}"]`);
         out.className = 'small ptest muted'; out.textContent = __(" · đang kiểm tra…"); b.disabled = true;
@@ -4827,10 +4884,10 @@ async function renderConnections() {
 
   $('#accForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await api('/api/connections/claude-accounts', { method: 'POST', json: { name: $('#accName').value.trim(), token: $('#accToken').value.trim() } }); toast(A.added); await refreshStatus(); renderConnections(); }
-    catch (x) { $('#accErr').textContent = x.message; }
+    try { await api('/api/connections/claude-accounts', { method: 'POST', json: { name: $('#accName').value.trim(), token: $('#accToken').value.trim() } }); toast(A.added); await refresh(); }
+    catch (x) { if (live()) $('#accErr').textContent = x.message; }
   });
-  mountCredImport();
+  mountCredImport(refresh);
   const pf = $('#provForm');
   if (!pf) return;
   let editing = null;
@@ -4870,8 +4927,8 @@ async function renderConnections() {
       if (editing) await api(`/api/providers/${encodeURIComponent(editing)}`, { method: 'PUT', json: body });
       else await api('/api/providers', { method: 'POST', json: body });
       toast(editing ? __("Đã lưu") : __("Đã thêm kết nối"));
-      await refreshStatus(); renderConnections();
-    } catch (x) { $('#pfErr').textContent = x.message; }
+      await refresh();
+    } catch (x) { if (live()) $('#pfErr').textContent = x.message; }
   };
   reset();
 }
@@ -4882,8 +4939,7 @@ if (auth.mode === 'password' && !auth.user) authScreen(auth.setup);
 else {
   document.body.classList.toggle('role-member', auth.user?.role === 'member');
   renderUserMenu();
-  window.addEventListener('hashchange', route);
-  showShortcuts = keyboardNav({ __, esc, palette: openPalette, pages });
+  showShortcuts = keyboardNav({ __, esc, palette: openPalette });
   $('#skip').onclick = (e) => { e.preventDefault(); view.focus(); };
   const toggle = $('#navToggle');
   toggle.onclick = () => {
@@ -4892,14 +4948,18 @@ else {
     if (open) ($('#workspaceNav [aria-current]') || $('#workspaceNav a'))?.focus();
   };
   const closeNav = () => toggle.setAttribute('aria-expanded', 'false');
+  $('#workspaceNav').addEventListener('click', (e) => {
+    if (e.target.closest('a') && toggle.getAttribute('aria-expanded') === 'true') toggle.focus();
+  });
   document.addEventListener('click', (e) => { if (!e.target.closest('#navToggle, .top nav') || e.target.closest('.top nav a')) closeNav(); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') { closeNav(); toggle.focus(); }
   });
   document.addEventListener('focusin', (e) => { if (!e.target.closest('.top nav, #navToggle')) closeNav(); });
   await Promise.all([refreshStatus(), loadPrefs()]);
+  window.addEventListener('hashchange', route);
   loadPluginNav().then(() => {
-    const active = [...document.querySelectorAll('[data-plugin]')].find((a) => a.hash === location.hash);
+    const active = [...document.querySelectorAll('[data-plugin]')].find((a) => a.hash === location.hash.split('?')[0]);
     if (active) selectNav(active.dataset.nav);
   });
   document.querySelector('#palBtn')?.addEventListener('click', openPalette);
