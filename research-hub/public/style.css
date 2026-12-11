@@ -793,6 +793,19 @@ body.authmode main { max-width: none; padding: 0; }
 
 .pageh { font-size: 20px; font-weight: 600; margin: 0 0 10px; }
 .setsec { margin-bottom: 12px; }
+.seclist, .seclog ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.seclist li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.seclist .pill { flex: none; }
+.seclog { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 10px; }
+.seclog summary { cursor: pointer; font-size: 14px; }
+.seclog ul { max-height: 320px; overflow: auto; }
+.seclog li { display: flex; gap: 10px; padding: 5px 0; font-size: 13px; align-items: baseline; flex-wrap: wrap; }
+.seclog .nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.totp { display: flex; gap: 18px; margin-top: 12px; flex-wrap: wrap; align-items: flex-start; }
+.totp .grow { min-width: 220px; } .totp ol { margin: 0 0 10px; padding-left: 18px; display: grid; gap: 8px; }
+.totp input { width: 110px; } .totpkey { overflow-wrap: anywhere; user-select: all; }
+.qrbox { background: #fff; padding: 4px; border-radius: 10px; border: 1px solid var(--border); line-height: 0; } .qr { width: 168px; height: 168px; }
+.totpcodes { columns: 2; max-width: 280px; user-select: all; }
 .formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 10px 12px; margin: 8px 0 10px; }
 .ulist .urow2, .clist .crow2 { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .ulist .urow2:last-child, .clist .crow2:last-child { border-bottom: 0; }

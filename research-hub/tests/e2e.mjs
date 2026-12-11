@@ -2276,7 +2276,41 @@ try {
     for (let i = 0; i < 5; i++) assert((await req('/api/auth/login', { method: 'POST', headers: ip, body: { name: 'bob', password: `sai-${i}-xxxx` } })).status === 401, 'sai mật khẩu phải 401');
     const locked = await req('/api/auth/login', { method: 'POST', headers: ip, body: { name: 'bob', password: 'bob-mat-khau-1' } });
     assert(locked.status === 429, `đủ 5 lần sai mà chưa khóa (${locked.status})`);
-    assert((await req('/api/auth/login', { method: 'POST', body: { name: 'bob', password: 'bob-mat-khau-1' } })).status === 429, 'khóa theo tên đăng nhập không có hiệu lực từ IP khác');
+    const from = (n) => ({ 'x-forwarded-for': `10.7.${n}.1` });
+    const okBob = await req('/api/auth/login', { method: 'POST', headers: from(0), body: { name: 'bob', password: 'bob-mat-khau-1' } });
+    assert(okBob.status === 200, 'kẻ dò mật khẩu ở một nơi khóa luôn chủ tài khoản ở nơi khác');
+    for (let i = 0; i < 20; i++) await req('/api/auth/login', { method: 'POST', headers: from(i + 1), body: { name: 'bob', password: `sai-${i}-xxxx` } });
+    assert((await req('/api/auth/login', { method: 'POST', headers: from(99), body: { name: 'bob', password: 'bob-mat-khau-1' } })).status === 429, 'dò mật khẩu từ nhiều địa chỉ không bị khóa theo tên');
+    assert((await req('/api/auth/login', { method: 'POST', headers: from(0), body: { name: 'bob', password: 'bob-mat-khau-1' } })).status === 200, 'máy đang có phiên sống bị khóa lây');
+    // Xác thực hai bước: bật, đăng nhập cần mã, mã không dùng lại được, mã dự phòng dùng một lần, tắt.
+    const { codeAt } = await import('../core/totp.mjs');
+    const bobC = cookieOf(okBob.setCookie), B = (p, body) => req(`/api/auth${p}`, { method: 'POST', cookie: bobC, headers: from(0), body });
+    assert((await B('/totp/start', { password: 'sai-mat-khau' })).status === 403, 'bật hai bước không cần mật khẩu');
+    const ts = (await B('/totp/start', { password: 'bob-mat-khau-1' })).json;
+    assert(/^otpauth:\/\/totp\/Wishbench:bob\?secret=[A-Z2-7]{32}&/.test(ts.uri), `otpauth sai: ${ts.uri}`);
+    assert((await B('/totp/enable', { code: '000000x' })).status === 400, 'bật hai bước bằng mã sai');
+    const step = () => Math.floor(Date.now() / 30000);
+    const used = codeAt(ts.secret, step()), en = await B('/totp/enable', { code: used });
+    assert(en.status === 200 && en.json.recovery.length === 8 && (await req('/api/auth/me', { cookie: bobC })).json.user.totp === true, `bật hai bước lỗi: ${en.text}`);
+    assert(!fs.readFileSync(penv.HUB_USERS, 'utf8').includes(en.json.recovery[0].replace('-', '')), 'users.json chứa mã dự phòng thô');
+    const li = (code) => req('/api/auth/login', { method: 'POST', headers: from(0), body: { name: 'bob', password: 'bob-mat-khau-1', code } });
+    const need = await li('');
+    assert(need.status === 401 && need.json.totp === true && !need.setCookie, 'đăng nhập không cần mã hai bước');
+    assert((await li(used)).status === 401, 'mã đã dùng vẫn đăng nhập được');
+    assert((await li(codeAt(ts.secret, step() + 1))).status === 200, 'mã đúng không đăng nhập được');
+    assert((await li(en.json.recovery[0])).status === 200 && (await li(en.json.recovery[0])).status === 401, 'mã dự phòng phải dùng được đúng một lần');
+    assert((await B('/totp/disable', { password: 'bob-mat-khau-1', code: en.json.recovery[1] })).status === 200 && (await li('')).status === 200, 'tắt hai bước lỗi');
+    // Phiên đăng nhập: xem và đăng xuất từng máy; không thấy được phiên của người khác.
+    const ses = async () => (await req('/api/auth/sessions', { cookie: bobC })).json.sessions;
+    const list = await ses();
+    assert(list.length >= 3 && list.filter((s) => s.current).length === 1 && list.every((s) => /^[0-9a-f]{16}$/.test(s.id)), `danh sách phiên sai: ${JSON.stringify(list)}`);
+    assert((await req('/api/auth/sessions/revoke', { method: 'POST', cookie: owner, body: { id: list[0].id } })).status === 404, 'đăng xuất được phiên của người khác');
+    assert((await B('/sessions/revoke', { others: true })).status === 200 && (await ses()).length === 1, 'đăng xuất mọi máy khác lỗi');
+    // Nhật ký và kiểm tra bảo mật: chỉ chủ, không chứa mật khẩu hay mã.
+    assert((await req('/api/security', { cookie: bobC })).status === 403, 'thành viên xem được nhật ký bảo mật');
+    const sec = await req('/api/security', { cookie: owner });
+    assert(['login', 'login-failed', 'login-locked', 'login-recovery', 'totp-on', 'totp-off', 'user-add', 'session-revoke'].every((x) => sec.json.log.some((l) => l.event === x)), `nhật ký thiếu: ${[...new Set(sec.json.log.map((l) => l.event))]}`);
+    assert(sec.json.checks.some((c) => c.id === 'totp-off' && c.level === 'warn') && !/bob-mat-khau|sai-\d-xxxx/.test(sec.text), 'kiểm tra bảo mật sai');
     assert((await req('/api/auth/login', { method: 'POST', headers: { 'x-forwarded-for': '10.9.9.9' }, body: { name: 'carol', password: 'carol-mat-khau-1' } })).status === 429, 'khóa theo IP không có hiệu lực');
     // Thành viên: đăng nhập được, bị chặn ở route của chủ.
     const cl = await req('/api/auth/login', { method: 'POST', headers: { 'x-forwarded-proto': 'https' }, body: { name: 'Carol', password: 'carol-mat-khau-1' } });

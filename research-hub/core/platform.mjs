@@ -29,7 +29,7 @@ export function which(cmd, { fresh = false } = {}) {
       } catch {}
     }
   }
-  cache.set(cmd, hit);
+  if (hit) cache.set(cmd, hit); // không nhớ lần tìm hụt: cài CLI xong là Hub thấy ngay
   return hit;
 }
 export const hasCmd = (cmd) => !!which(cmd);

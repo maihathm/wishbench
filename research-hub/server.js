@@ -26,6 +26,8 @@ import { claudeUsage, codexUsage, agyUsage } from './core/usage.mjs';
 import { readLimits as claudeLimits, statuslineState, install as installStatusline, uninstall as uninstallStatusline } from '../tools/claude-statusline.mjs';
 import { gpuStatus } from './core/gpu.mjs';
 import { userStore, sessionStore, failLimiter, newSetupCode, sameCode, parseCookies, SESSION_IDLE_MS } from './core/auth.mjs';
+import { newSecret, otpauth, matchStep, newRecoveryCodes, recoveryHash } from './core/totp.mjs';
+import { auditStore, auditMiddleware, securityChecks } from './core/security.mjs';
 import { secretStore, publicProvider, providerAvailable, KINDS as PROVIDER_KINDS, PROVIDER_RE } from './core/secrets.mjs';
 import { spendLedger, costOf } from './core/spend.mjs';
 import { routineStore, due as routineDue, nextSlot } from './core/routines.mjs';
@@ -843,7 +845,9 @@ const PUBLIC_FILES = new Set(['/', ...fs.readdirSync(PUBLIC, { withFileTypes: tr
 const AUTH_OPEN = new Set(['POST /api/auth/login', 'POST /api/auth/setup', 'POST /api/auth/logout', 'GET /api/auth/me']);
 const users = AUTH_MODE === 'password' ? userStore() : null;
 const sessions = AUTH_MODE === 'password' ? sessionStore() : null;
-const loginFails = failLimiter({ max: 5, lockMs: 15 * 60e3 });
+const loginFails = failLimiter({ max: 5, lockMs: 15 * 60e3 }); // theo địa chỉ
+const nameFails = failLimiter({ max: 20, lockMs: 15 * 60e3 }); // theo tên đăng nhập, cộng mọi địa chỉ (dò từ nhiều máy)
+const audit = auditStore();
 let setupCode = null;
 async function ensureSetupCode() {
   if (AUTH_MODE !== 'password' || setupCode) return;
@@ -863,12 +867,13 @@ const isHttps = (req) => req.secure || String(req.get('x-forwarded-proto') || ''
 function setSessionCookie(req, res, token, maxAgeSec = SESSION_IDLE_MS / 1000) {
   res.append('Set-Cookie', `hub_s=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAgeSec)}${isHttps(req) ? '; Secure' : ''}`);
 }
+const newSession = async (req, res, name) => setSessionCookie(req, res, await sessions.create(name, { ua: req.get('user-agent'), ip: clientIp(req) }));
 const sessionToken = (req) => parseCookies(req.get('cookie')).hub_s || '';
 
 app.use(wrap(async (req, res, next) => {
   if (AUTH_MODE === 'none') { req.user = { name: 'local', role: 'owner' }; return next(); }
   if (AUTH_MODE === 'tailscale') { req.user = { name: String(req.get('tailscale-user-login') || OWNER || 'local').toLowerCase(), role: 'owner' }; return next(); }
-  const s = await sessions.lookup(sessionToken(req));
+  const s = await sessions.lookup(sessionToken(req), clientIp(req));
   if (s) {
     const u = await users.get(s.user);
     if (u) { req.user = u; return next(); }
@@ -885,23 +890,33 @@ app.use(wrap(async (req, res, next) => {
   if (req.method === 'GET' && (req.get('accept') || '').includes('text/html')) return res.redirect(302, '/');
   res.status(401).type('text/plain; charset=utf-8').send('Cần đăng nhập');
 }));
+app.use(auditMiddleware(audit, clientIp));
 const ownerOnly = (req, res, next) => (req.user?.role === 'owner' ? next() : res.status(403).json({ error: 'Chỉ chủ Hub làm được việc này' }));
 const needPassword = () => { if (AUTH_MODE !== 'password') throw httpError(400, 'Hub không chạy ở chế độ đăng nhập bằng mật khẩu (HUB_AUTH=password)'); };
 
 app.get('/api/auth/me', wrap(async (req, res) => {
   if (AUTH_MODE === 'password' && !req.user) await ensureSetupCode();
-  res.json({ mode: AUTH_MODE, user: req.user ? { name: req.user.name, role: req.user.role } : null, setup: AUTH_MODE === 'password' && !req.user ? !(await users.hasOwner()) : false });
+  res.json({ mode: AUTH_MODE, user: req.user ? { name: req.user.name, role: req.user.role, totp: !!req.user.totp } : null, setup: AUTH_MODE === 'password' && !req.user ? !(await users.hasOwner()) : false });
 }));
 app.post('/api/auth/login', wrap(async (req, res) => {
   needPassword();
   const name = String(req.body?.name || '').trim().toLowerCase().slice(0, 64);
   const password = String(req.body?.password ?? '').slice(0, 1024);
-  const keys = [`ip:${clientIp(req)}`, `u:${name}`];
-  if (loginFails.locked(...keys)) throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.');
+  const ip = clientIp(req), ipKey = `ip:${ip}`;
+  const bad = (event) => { loginFails.fail(ipKey); nameFails.fail(name); return audit.add(event, { who: name, ip }); };
+  if (loginFails.locked(ipKey) || (nameFails.locked(name) && !(await sessions.knows(name, ip)))) { await audit.add('login-locked', { who: name, ip }); throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.'); }
   const u = name && password ? await users.verify(name, password) : (await users.verify('', 'x'), null);
-  if (!u) { loginFails.fail(...keys); throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu'); }
-  loginFails.reset(`u:${name}`);
-  setSessionCookie(req, res, await sessions.create(u.name));
+  if (!u) { await bad('login-failed'); throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu'); }
+  let how = '';
+  if (u.totp) {
+    const code = String(req.body?.code || '').slice(0, 40);
+    if (!code) return res.status(401).json({ error: 'Nhập mã xác thực hai bước', totp: true });
+    how = await users.checkTotp(u.name, code);
+    if (!how) { await bad('login-code-failed'); return res.status(401).json({ error: 'Mã xác thực không đúng hoặc đã dùng', totp: true }); }
+  }
+  nameFails.reset(name);
+  await newSession(req, res, u.name);
+  await audit.add(how === 'recovery' ? 'login-recovery' : 'login', { who: u.name, ip });
   await appendLog('hub', `${u.name} đăng nhập`);
   res.json({ user: u });
 }));
@@ -914,7 +929,7 @@ app.post('/api/auth/setup', wrap(async (req, res) => {
   if (!setupCode || !sameCode(req.body?.code, setupCode)) { loginFails.fail(ipKey); throw httpError(403, 'Mã thiết lập không đúng (xem log của máy chủ)'); }
   const u = await users.addFirstOwner({ name: req.body?.name, password: req.body?.password });
   setupCode = null;
-  setSessionCookie(req, res, await sessions.create(u.name));
+  await newSession(req, res, u.name);
   await appendLog('hub', `Tạo tài khoản chủ ${u.name}`);
   res.status(201).json({ user: u });
 }));
@@ -928,14 +943,74 @@ app.post('/api/auth/logout', wrap(async (req, res) => {
 }));
 app.post('/api/auth/password', wrap(async (req, res) => {
   needPassword();
-  const keys = [`ip:${clientIp(req)}`, `u:${req.user.name}`];
-  if (loginFails.locked(...keys)) throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.');
-  if (!(await users.verify(req.user.name, String(req.body?.old ?? '')))) { loginFails.fail(...keys); throw httpError(403, 'Mật khẩu hiện tại không đúng'); }
+  await confirmPassword(req, req.body?.old);
   await users.setPassword(req.user.name, req.body?.password);
   // Đăng xuất mọi phiên khác của người này, giữ phiên đang dùng.
   await sessions.destroyUser(req.user.name, sessionToken(req));
+  await audit.add('password-change', { who: req.user.name, ip: clientIp(req) });
   await appendLog('hub', `${req.user.name} đổi mật khẩu`);
   res.json({ ok: true });
+}));
+// Việc nhạy cảm trên tài khoản của chính mình cần nhập lại mật khẩu, kể cả khi đã đăng nhập.
+async function confirmPassword(req, password) {
+  needPassword();
+  const key = `ip:${clientIp(req)}`;
+  if (loginFails.locked(key)) throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.');
+  if (!(await users.verify(req.user.name, String(password ?? '').slice(0, 1024)))) { loginFails.fail(key); throw httpError(403, 'Mật khẩu hiện tại không đúng'); }
+}
+
+// Xác thực hai bước: start (sinh khóa, chưa bật) → enable (nhập đúng một mã mới bật) → disable.
+const totpPending = new Map(); // tên -> {secret, until}
+app.post('/api/auth/totp/start', wrap(async (req, res) => {
+  await confirmPassword(req, req.body?.password);
+  const secret = newSecret();
+  totpPending.set(req.user.name, { secret, until: Date.now() + 15 * 60e3 });
+  res.json({ secret, uri: otpauth(secret, req.user.name) });
+}));
+app.post('/api/auth/totp/enable', wrap(async (req, res) => {
+  needPassword();
+  const p = totpPending.get(req.user.name);
+  if (!p || p.until < Date.now()) throw httpError(400, 'Hết thời gian thiết lập, hãy bắt đầu lại');
+  const step = matchStep(p.secret, req.body?.code);
+  if (step === null) throw httpError(400, 'Mã chưa đúng. Kiểm tra giờ trên điện thoại rồi thử mã mới.');
+  totpPending.delete(req.user.name);
+  const recovery = newRecoveryCodes();
+  await users.setTotp(req.user.name, { secret: p.secret, last: step, recovery: recovery.map(recoveryHash), at: new Date().toISOString() });
+  // Phiên cũ ở máy khác chưa qua bước hai: đăng xuất.
+  await sessions.destroyUser(req.user.name, sessionToken(req));
+  await audit.add('totp-on', { who: req.user.name, ip: clientIp(req) });
+  res.json({ recovery });
+}));
+app.post('/api/auth/totp/disable', wrap(async (req, res) => {
+  await confirmPassword(req, req.body?.password);
+  if (!(await users.checkTotp(req.user.name, req.body?.code))) { loginFails.fail(`ip:${clientIp(req)}`); throw httpError(403, 'Mã xác thực không đúng hoặc đã dùng'); }
+  await users.setTotp(req.user.name, null);
+  await audit.add('totp-off', { who: req.user.name, ip: clientIp(req) });
+  res.json({ ok: true });
+}));
+
+// Phiên đăng nhập của chính mình: xem và đăng xuất từng máy.
+app.get('/api/auth/sessions', wrap(async (req, res) => { needPassword(); res.json({ sessions: await sessions.list(req.user.name, sessionToken(req)) }); }));
+app.post('/api/auth/sessions/revoke', wrap(async (req, res) => {
+  needPassword();
+  if (req.body?.others) await sessions.destroyUser(req.user.name, sessionToken(req));
+  else if (!(await sessions.destroyId(req.user.name, String(req.body?.id || '')))) throw httpError(404, 'Phiên này không còn');
+  await audit.add('session-revoke', { who: req.user.name, ip: clientIp(req) });
+  res.json({ ok: true });
+}));
+
+// Trang Cài đặt → Bảo mật: kiểm tra cấu hình và nhật ký (chỉ chủ).
+app.get('/api/security', ownerOnly, wrap(async (req, res) => {
+  const loopback = LOOPBACK_HOST.test(HOST);
+  const local = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(String(req.get('host') || ''));
+  res.json({
+    checks: securityChecks({
+      authMode: AUTH_MODE, loopback, https: isHttps(req) || local || !!req.get('tailscale-user-login'), totp: !!req.user.totp, devMode: currentMode() === 'dev',
+      links: (await shares.load()).map((l) => ({ ...l, state: shares.linkState(l) })), plugins: await plug.list(),
+      files: [users?.file, sessions?.file, audit.file].filter(Boolean),
+    }),
+    log: await audit.list(100),
+  });
 }));
 
 // Quản lý người dùng: chỉ chủ.

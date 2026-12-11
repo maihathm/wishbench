@@ -1,4 +1,5 @@
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
+import { mountSecurity } from './security.js';
 
 // ---------------- Ngôn ngữ ----------------
 // Chuỗi nguồn trong mã là tiếng Việt; public/i18n/<lang>.json ánh xạ chuỗi nguồn -> bản dịch.
@@ -83,7 +84,7 @@ async function api(path, opts = {}) {
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
   // Phiên hết hạn hoặc bị đăng xuất ở nơi khác: tải lại để hiện màn hình đăng nhập.
   if (r.status === 401 && data?.auth && !document.body.classList.contains('authmode')) { location.reload(); }
-  if (!r.ok) throw new Error(trServer(data?.error) || __('Lỗi {0}', [r.status]));
+  if (!r.ok) throw Object.assign(new Error(trServer(data?.error) || __('Lỗi {0}', [r.status])), { status: r.status, data });
   return data;
 }
 
@@ -4247,6 +4248,7 @@ function authScreen(setup) {
     <label class="afield"><span>${__("Tên đăng nhập")}</span><input id="aName" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
     <label class="afield"><span>${__("Mật khẩu")}</span><input id="aPw" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}"></label>
     ${setup ? __("<label class=\"afield\"><span>Nhập lại mật khẩu</span><input id=\"aPw2\" type=\"password\" autocomplete=\"new-password\"></label>") : ''}
+    <label class="afield" id="aCodeWrap" hidden><span>${__("Mã xác thực 6 số (hoặc mã dự phòng)")}</span><input id="aTotp" class="mono" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="12"></label>
     <div class="err" id="aErr" role="alert"></div>
     <button class="primary authgo" id="aGo" type="submit">${setup ? __("Tạo tài khoản") : __("Đăng nhập")}</button>
     ${setup ? __("<p class=\"small faint authfoot\">Hoặc chạy trên máy chủ: <code>node apps/tools/hub-user.mjs add &lt;tên&gt; --owner</code></p>") : ''}
@@ -4262,9 +4264,16 @@ function authScreen(setup) {
     if (setup && password !== $('#aPw2').value) { err.textContent = __("Hai mật khẩu không khớp"); return; }
     $('#aGo').disabled = true;
     try {
-      await api(setup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', json: setup ? { code: $('#aCode').value.trim(), name, password } : { name, password } });
+      await api(setup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', json: setup ? { code: $('#aCode').value.trim(), name, password } : { name, password, code: $('#aTotp').value.trim() } });
       location.reload();
-    } catch (x) { err.textContent = x.message; $('#aGo').disabled = false; $('#aPw').select(); }
+    } catch (x) {
+      $('#aGo').disabled = false;
+      // Đúng mật khẩu, cần thêm mã hai bước: lần đầu chỉ hiện ô nhập, chưa coi là lỗi.
+      const first = x.data?.totp && $('#aCodeWrap').hidden;
+      if (x.data?.totp) $('#aCodeWrap').hidden = false;
+      err.textContent = first ? '' : x.message;
+      $(x.data?.totp ? '#aTotp' : '#aPw').select();
+    }
   };
 }
 
@@ -4504,8 +4513,10 @@ async function renderSettings() {
     </div>
     ${appearanceCard()}
     ${modeCard()}
+    <div id="secBox"></div>
     <div id="usersBox"></div>`;
   mountModeCard();
+  mountSecurity($('#secBox'), { __, api, esc, toast, icon, ago, fmtTime, formDialog, auth, isOwner: isOwner() || auth.mode !== 'password', trServer });
   $('#sPw')?.addEventListener('click', passwordDialog);
   mountAppearance();
   cleanup.push(() => { const a = $('#appear'); if (a) a.onclick = null; });

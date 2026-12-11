@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { CONFIG_DIR, secureJson } from './secure-json.mjs';
+import { matchStep, recoveryHash } from './totp.mjs';
 
 const scrypt = promisify(crypto.scrypt);
 export const usersFile = () => process.env.HUB_USERS || path.join(CONFIG_DIR, 'users.json');
@@ -16,6 +17,8 @@ const DAY = 86400e3;
 export const SESSION_IDLE_MS = 30 * DAY;
 export const SESSION_MAX_MS = 90 * DAY;
 
+const COMMON = new Set('password password1 password123 passw0rd 12345678 123456789 1234567890 qwertyui qwerty123 qwertyuiop 1q2w3e4r 1qaz2wsx iloveyou admin123 welcome1 letmein1 abcd1234 abc12345 sunshine princess football baseball trustno1 superman matkhau1 matkhau123 wishbench wishbench1'.split(' '));
+
 export function checkName(name) {
   const n = String(name || '').trim().toLowerCase();
   if (!USER_RE.test(n)) throw Object.assign(new Error('Tên đăng nhập: 1–32 ký tự a-z, 0-9, dấu chấm, gạch nối, gạch dưới'), { status: 400 });
@@ -23,6 +26,7 @@ export function checkName(name) {
 }
 export function checkPassword(pw) {
   if (typeof pw !== 'string' || pw.length < MIN_PASSWORD || pw.length > 1024) throw Object.assign(new Error(`Mật khẩu cần ít nhất ${MIN_PASSWORD} ký tự`), { status: 400 });
+  if (new Set(pw).size < 4 || /^(.{1,4})\1+$/.test(pw) || COMMON.has(pw.toLowerCase())) throw Object.assign(new Error('Mật khẩu này quá dễ đoán'), { status: 400 });
   return pw;
 }
 
@@ -48,7 +52,7 @@ export async function verifyPassword(pw, hash) {
 // ---------- người dùng ----------
 export function userStore(file = usersFile()) {
   const db = secureJson(file, { users: [], removed: [] });
-  const pub = (u) => ({ name: u.name, role: u.role, created: u.created || null });
+  const pub = (u) => ({ name: u.name, role: u.role, created: u.created || null, totp: !!u.totp });
   return {
     file,
     async list() { return (await db.read()).users.map(pub); },
@@ -97,6 +101,27 @@ export function userStore(file = usersFile()) {
         (d.removed ||= []).push({ name: u.name, role: u.role, created: u.created, removed: new Date().toISOString() });
       });
     },
+    // Xác thực hai bước. recovery: mã băm của các mã dự phòng dùng một lần.
+    async setTotp(name, totp) {
+      return db.update((d) => {
+        const u = d.users.find((x) => x.name === name);
+        if (!u) throw Object.assign(new Error('Không có người dùng này'), { status: 404 });
+        if (totp) u.totp = totp; else delete u.totp;
+      });
+    },
+    // 'code' | 'recovery' nếu đúng, null nếu sai. Đánh dấu đã dùng trong cùng lần ghi để một mã không dùng được hai lần.
+    async checkTotp(name, code) {
+      return db.update((d) => {
+        const t = d.users.find((x) => x.name === name)?.totp;
+        if (!t) return null;
+        const step = matchStep(t.secret, code, { after: t.last ?? -1 });
+        if (step !== null) { t.last = step; return 'code'; }
+        const i = t.recovery.indexOf(recoveryHash(code));
+        if (i < 0) return null;
+        t.recovery.splice(i, 1);
+        return 'recovery';
+      });
+    },
     // Trả về người dùng nếu đúng mật khẩu, ngược lại null. Luôn chạy scrypt.
     async verify(name, password) {
       const u = (await db.read()).users.find((x) => x.name === String(name || '').trim().toLowerCase());
@@ -114,21 +139,32 @@ export function sessionStore(file = sessionsFile()) {
   const alive = (s, now) => now - Date.parse(s.seen) < SESSION_IDLE_MS && now - Date.parse(s.created) < SESSION_MAX_MS;
   return {
     file,
-    async create(user) {
+    async create(user, { ua = '', ip = '' } = {}) {
       const token = crypto.randomBytes(32).toString('base64url');
       const now = Date.now(), iso = new Date(now).toISOString();
-      await db.update((d) => { d.sessions = d.sessions.filter((s) => alive(s, now)); d.sessions.push({ id: sha(token), user, created: iso, seen: iso }); });
+      await db.update((d) => { d.sessions = d.sessions.filter((s) => alive(s, now)); d.sessions.push({ id: sha(token), user, created: iso, seen: iso, ua: String(ua).slice(0, 200), ip }); });
       return token;
     },
-    async lookup(token) {
+    async lookup(token, ip = '') {
       if (!token || typeof token !== 'string' || token.length > 100) return null;
       const id = sha(token), now = Date.now();
       const s = (await db.read()).sessions.find((x) => x.id === id);
       if (!s || !alive(s, now)) return null;
       // Gia hạn trượt, ghi tối đa mỗi giờ một lần.
-      if (now - Date.parse(s.seen) > 3600e3) db.update((d) => { const x = d.sessions.find((y) => y.id === id); if (x) x.seen = new Date(now).toISOString(); }).catch(() => {});
+      if (now - Date.parse(s.seen) > 3600e3) db.update((d) => { const x = d.sessions.find((y) => y.id === id); if (x) { x.seen = new Date(now).toISOString(); if (ip) x.ip = ip; } }).catch(() => {});
       return { user: s.user, created: s.created };
     },
+    // Danh sách phiên của một người; id rút gọn của mã băm, không đăng nhập được bằng nó.
+    async list(user, token = '') {
+      const now = Date.now(), cur = sha(token);
+      return (await db.read()).sessions.filter((s) => s.user === user && alive(s, now)).sort((a, b) => b.seen.localeCompare(a.seen))
+        .map((s) => ({ id: s.id.slice(0, 16), created: s.created, seen: s.seen, ua: s.ua || '', ip: s.ip || '', current: s.id === cur }));
+    },
+    async destroyId(user, id) {
+      return db.update((d) => { const n = d.sessions.length; d.sessions = d.sessions.filter((s) => !(s.user === user && s.id.slice(0, 16) === id)); return d.sessions.length < n; });
+    },
+    // Người này đang có phiên sống từ địa chỉ này (máy quen): không bị khóa lây khi kẻ khác dò mật khẩu từ nơi khác.
+    async knows(user, ip) { const now = Date.now(); return !!ip && (await db.read()).sessions.some((s) => s.user === user && s.ip === ip && alive(s, now)); },
     async destroy(token) { const id = sha(token); await db.update((d) => { d.sessions = d.sessions.filter((s) => s.id !== id); }); },
     async destroyUser(user, keepToken = null) {
       const keep = keepToken ? sha(keepToken) : null;
