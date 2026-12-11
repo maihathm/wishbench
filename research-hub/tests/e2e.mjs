@@ -13,10 +13,12 @@ const REAL = path.resolve(APP, '../..');
 const TMP = fs.mkdtempSync(path.join(process.env.E2E_TMP || os.tmpdir(), 'hub-e2e-'));
 const ROOT = path.join(TMP, 'Wishbench');
 const OUT = process.env.E2E_OUT || path.join(TMP, 'shots');
-const HUB = 'http://127.0.0.1:8797';
-const SHARE = 'http://127.0.0.1:8798';
+// E2E_PORT_BASE: cho phép chạy nhiều bộ test song song trên cùng máy (mặc định 8796…8801).
+const PB = Number(process.env.E2E_PORT_BASE) || 8796;
+const HUB = `http://127.0.0.1:${PB + 1}`;
+const SHARE = `http://127.0.0.1:${PB + 2}`;
 // Chợ plugin giả: sổ đăng ký + tarball kiểu GitHub (thư mục gốc <repo>-<sha>/), phục vụ cục bộ.
-const MARKET = 'http://127.0.0.1:8812';
+const MARKET = `http://127.0.0.1:${PB + 5}`;
 const MKT_SHA = 'a'.repeat(40), MKT_BAD = 'b'.repeat(40);
 function tarGz(files) {
   const blocks = [];
@@ -42,7 +44,7 @@ const mktFiles = {
   ] }),
 };
 const mktServer = (await import('node:http')).createServer((req, res) => { const b = mktFiles[req.url]; res.writeHead(b ? 200 : 404); res.end(b || ''); });
-await new Promise((r) => mktServer.listen(8812, '127.0.0.1', r));
+await new Promise((r) => mktServer.listen(PB + 5, '127.0.0.1', r));
 fs.mkdirSync(OUT, { recursive: true });
 
 // ---------- dữ liệu mẫu ----------
@@ -211,14 +213,14 @@ const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'claude-home'), 
 delete env.HUB_OWNER;
 delete env.ANTHROPIC_API_KEY;
 const procs = [
-  spawn(process.execPath, ['server.js'], { cwd: APP, env: { ...env, PORT: '8797', RESEARCH_WATCH_MS: '1500' }, stdio: ['ignore', 'pipe', 'pipe'] }),
-  spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../share-service'), env: { ...env, PORT: '8798' }, stdio: ['ignore', 'pipe', 'pipe'] }),
-  spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../ingest'), env: { ...env, PORT: '8796', INGEST_USERS: path.join(TMP, 'users.json') }, stdio: ['ignore', 'pipe', 'pipe'] }),
+  spawn(process.execPath, ['server.js'], { cwd: APP, env: { ...env, PORT: String(PB + 1), RESEARCH_WATCH_MS: '1500' }, stdio: ['ignore', 'pipe', 'pipe'] }),
+  spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../share-service'), env: { ...env, PORT: String(PB + 2) }, stdio: ['ignore', 'pipe', 'pipe'] }),
+  spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../ingest'), env: { ...env, PORT: String(PB + 0), INGEST_USERS: path.join(TMP, 'users.json') }, stdio: ['ignore', 'pipe', 'pipe'] }),
 ];
-const INGEST = 'http://127.0.0.1:8796/ingest';
+const INGEST = `http://127.0.0.1:${PB + 0}/ingest`;
 
 // ---------- LLM giả: Anthropic Messages (SSE như API thật) và OpenAI Chat Completions ----------
-const LLM = 'http://127.0.0.1:8804';
+const LLM = `http://127.0.0.1:${PB + 4}`;
 const KEY_A = `sk-ant-api03-FAKE${'k'.repeat(30)}Q9w8`;
 const KEY_O = `sk-proj-FAKE${'o'.repeat(30)}Zx7y`;
 const llmLog = []; // { kind, auth, body }
@@ -289,7 +291,7 @@ const llm = (await import('node:http')).createServer((req, res) => {
     }
     res.writeHead(404); res.end();
   });
-}).listen(8804, '127.0.0.1');
+}).listen(PB + 4, '127.0.0.1');
 const LAB_PW = /Mật khẩu: (\S+)/.exec(execFileSync(process.execPath, ['server.js', 'add', 'lab'], { cwd: path.join(APP, '../ingest'), env: { ...env, INGEST_USERS: path.join(TMP, 'users.json') } }).toString())[1];
 fs.writeFileSync(path.join(TMP, 'netrc'), `machine 127.0.0.1 login lab password ${LAB_PW}\n`, { mode: 0o600 });
 const serverLog = [];
@@ -2217,11 +2219,11 @@ try {
   });
 
   await step('Chế độ mật khẩu: 401, mã thiết lập, chặn dò mật khẩu, cookie, phân quyền, đổi/đặt lại mật khẩu, đăng xuất', async () => {
-    const PW = 'http://127.0.0.1:8803';
+    const PW = `http://127.0.0.1:${PB + 3}`;
     const PROOT = path.join(TMP, 'pw-root');
     fs.mkdirSync(path.join(PROOT, 'notes'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'CLAUDE.md'), path.join(PROOT, 'CLAUDE.md'));
-    const penv = { ...env, HUB_AUTH: 'password', PORT: '8803', HUB_ROOT: PROOT, SHADOW_GIT: path.join(TMP, 'pw-shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'pw-plugins.json'), MEMORY_REGISTRY: path.join(TMP, 'pw-memory.json'), HUB_ROUTINES: path.join(TMP, 'pw-routines.json'),
+    const penv = { ...env, HUB_AUTH: 'password', PORT: String(PB + 3), HUB_ROOT: PROOT, SHADOW_GIT: path.join(TMP, 'pw-shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'pw-plugins.json'), MEMORY_REGISTRY: path.join(TMP, 'pw-memory.json'), HUB_ROUTINES: path.join(TMP, 'pw-routines.json'),
       HUB_USERS: path.join(TMP, 'pw/users.json'), HUB_SESSIONS: path.join(TMP, 'pw/sessions.json'), HUB_SECRETS: path.join(TMP, 'pw/secrets.json') };
     const proc = spawn(process.execPath, ['server.js'], { cwd: APP, env: penv, stdio: ['ignore', 'pipe', 'pipe'] });
     procs.push(proc);
@@ -2310,7 +2312,7 @@ try {
   });
 
   await step('Chế độ mật khẩu: giao diện riêng từng người, ảnh nền cần đăng nhập, thành viên không nhập được tài khoản agent', async () => {
-    const PW = 'http://127.0.0.1:8803';
+    const PW = `http://127.0.0.1:${PB + 3}`;
     const login = async (name, password) => /hub_s=[^;]*/.exec((await fetch(`${PW}/api/auth/login`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ name, password }) })).headers.get('set-cookie') || '')?.[0];
     const dave = await login('dave', 'dave-mat-khau-1');
     assert(dave, 'dave không đăng nhập được');
@@ -2335,7 +2337,7 @@ try {
   });
 
   await step('Màn hình đăng nhập (sáng, tối, điện thoại), menu người dùng, trang Cài đặt có Người dùng', async () => {
-    const PW = 'http://127.0.0.1:8803';
+    const PW = `http://127.0.0.1:${PB + 3}`;
     for (const [scheme, vp, name] of [['light', { width: 1280, height: 860 }, '28-dang-nhap'], ['dark', { width: 390, height: 844 }, '29-dt-dang-nhap-toi']]) {
       const ctx = await browser.newContext({ viewport: vp, locale: 'vi-VN', colorScheme: scheme });
       const p = await ctx.newPage();
@@ -2396,7 +2398,7 @@ try {
     await p.goto(HUB + '/#/tasks');
     await p.locator('main', { hasText: 'Agent tasks' }).waitFor();
     // Màn hình đăng nhập (Hub mật khẩu): lỗi từ server hiện bằng tiếng Anh, đổi sang tiếng Nhật thì tải lại bằng tiếng Nhật.
-    const PW = 'http://127.0.0.1:8803';
+    const PW = `http://127.0.0.1:${PB + 3}`;
     await p.goto(PW + '/');
     await p.locator('.authcard').waitFor();
     await p.fill('#aName', 'chu');
