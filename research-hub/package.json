@@ -5,11 +5,12 @@
   "private": true,
   "bin": {
     "mynas": "bin/mynas.mjs",
-    "wishbench": "bin/mynas.mjs"
+    "wishbench": "bin/wishbench.mjs"
   },
   "type": "module",
   "scripts": {
     "start": "node server.js",
+    "wishbench": "node bin/wishbench.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:smoke": "node tests/smoke.mjs",
     "test:unit": "node --test tests/*.test.mjs"

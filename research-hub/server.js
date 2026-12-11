@@ -8,7 +8,8 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { hasCmd, spawnable, badSegment } from './core/platform.mjs';
 import { shareStore } from '../share-service/links.js';
 import { mdToHtml } from '../share-service/render.js';
@@ -68,8 +69,12 @@ const AUTH_MODE = (() => {
   return m;
 })();
 const LOOPBACK_HOST = /^(127\.\d+\.\d+\.\d+|localhost|::1|\[::1\])$/;
+const execFileP = promisify(execFile);
 
 for (const d of [PAPERS, CHATS, INBOX]) fs.mkdirSync(d, { recursive: true });
+const UPLOAD_TMP = path.join(ROOT, '.tmp', 'uploads');
+fs.mkdirSync(UPLOAD_TMP, { recursive: true, mode: 0o700 });
+fsp.readdir(UPLOAD_TMP, { withFileTypes: true }).then((ents) => Promise.all(ents.map((e) => fsp.rm(path.join(UPLOAD_TMP, e.name), { recursive: true, force: true })))).catch(() => {});
 
 // ---------- helpers ----------
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
@@ -95,6 +100,18 @@ function httpError(status, message) {
   return e;
 }
 
+const uploadStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOAD_TMP),
+  filename: (_req, _file, cb) => cb(null, `${process.pid}-${crypto.randomBytes(12).toString('hex')}.upload`),
+});
+const uploadDisk = (limits, opts = {}) => multer({ storage: uploadStorage, limits, ...opts });
+async function uploadData(file) {
+  if (!file?.path) return null;
+  return fsp.readFile(file.path);
+}
+async function removeUpload(file) {
+  if (file?.path) await fsp.rm(file.path, { force: true }).catch(() => {});
+}
 async function writeAtomic(file, data) {
   const tmp = `${file}.${rand()}.tmp`;
   await fsp.writeFile(tmp, data);
@@ -228,6 +245,25 @@ function refreshAccounts() {
     }
   }
 }
+async function refreshAccountsFresh() {
+  const found = [];
+  for (const [type, file, label] of [['claude', null, 'Claude Code'], ['codex', 'auth.json', 'Codex']]) {
+    let ents = [];
+    try { ents = await fsp.readdir(ACCOUNT_DIRS[type], { withFileTypes: true }); } catch {}
+    for (const e of ents) {
+      if (!e.isDirectory() || !ACCOUNT_RE.test(e.name)) continue;
+      const dir = path.join(ACCOUNT_DIRS[type], e.name);
+      const ok = file ? await exists(path.join(dir, file)) : await exists(path.join(dir, 'oauth-token')) || await exists(path.join(dir, '.credentials.json'));
+      if (ok) found.push([`${type}@${e.name}`, { label: `${label} (${e.name})`, available: AGENTS[type].available, account: e.name }]);
+    }
+  }
+  for (const k of Object.keys(AGENTS)) if (/^(claude|codex)@/.test(k)) delete AGENTS[k];
+  for (const [k, v] of found) AGENTS[k] = v;
+}
+let accountsJob = null;
+function refreshAccountsAsync() {
+  return (accountsJob ||= refreshAccountsFresh().finally(() => { accountsJob = null; }));
+}
 refreshAccounts();
 // Nhà cung cấp API (trang Kết nối) thành agent `api:<id>`. Khóa không bao giờ nằm trong AGENTS.
 const secrets = secretStore();
@@ -258,13 +294,13 @@ function lockGit(env) {
   cfg.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
   return env;
 }
-function agentEnv(agent) {
+async function agentEnv(agent) {
   const env = lockGit({ ...process.env, MYNAS_HUB: '1', MYNAS_MODE: currentMode().value });
   const acc = AGENTS[agent]?.account;
   if (acc && baseAgent(agent) === 'claude') {
     const dir = path.join(CLAUDE_ACCOUNTS, acc);
     env.CLAUDE_CONFIG_DIR = dir;
-    try { env.CLAUDE_CODE_OAUTH_TOKEN = fs.readFileSync(path.join(dir, 'oauth-token'), 'utf8').trim(); } catch { delete env.CLAUDE_CODE_OAUTH_TOKEN; }
+    try { env.CLAUDE_CODE_OAUTH_TOKEN = (await fsp.readFile(path.join(dir, 'oauth-token'), 'utf8')).trim(); } catch { delete env.CLAUDE_CODE_OAUTH_TOKEN; }
     delete env.ANTHROPIC_API_KEY;
   }
   if (acc && baseAgent(agent) === 'codex') {
@@ -305,9 +341,9 @@ const AGY_SETTINGS = JSON.stringify({
 
 // Chạy đúng lệnh hook trong .agents/hooks.json với một yêu cầu đọc private/; phải nhận "deny".
 // Nếu hook hỏng (đổi node, sửa file), agy sẽ chạy không có guard, nên chặn luôn.
-function agyGuardOk() {
+async function agyGuardOk() {
   try {
-    const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, '.agents', 'hooks.json'), 'utf8'));
+    const hooks = JSON.parse(await fsp.readFile(path.join(ROOT, '.agents', 'hooks.json'), 'utf8'));
     const command = hooks['mynas-hub-guard'].PreToolUse[0].hooks[0].command;
     // hooks.json nằm trong workspace (agent có thể ghi được): chỉ chạy đúng "node <agy-guard.mjs của Hub>", không qua shell.
     // Vẫn chạy bằng đúng node ghi ở đó: node sai đường dẫn thì hook thật của agy cũng hỏng.
@@ -316,8 +352,8 @@ function agyGuardOk() {
     if (!m || !/^node(\.exe)?$/i.test(path.basename(node)) || (node !== path.basename(node) && (!path.isAbsolute(node) || path.resolve(node).startsWith(ROOT + path.sep)))) return false;
     if (fs.realpathSync(guard) !== fs.realpathSync(path.join(import.meta.dirname, '../tools/agy-guard.mjs'))) return false;
     const input = JSON.stringify({ toolCall: { name: 'read_file', args: { Path: path.join(ROOT, 'private', 'x') } }, cwd: ROOT });
-    const out = execFileSync(node, [guard], { input, env: { ...process.env, MYNAS_HUB: '1' }, cwd: path.join(ROOT, '.agents'), timeout: 10000, windowsHide: true });
-    return JSON.parse(out.toString()).decision === 'deny';
+    const { stdout } = await execFileP(node, [guard], { input, env: { ...process.env, MYNAS_HUB: '1' }, cwd: path.join(ROOT, '.agents'), timeout: 10000, windowsHide: true });
+    return JSON.parse(stdout).decision === 'deny';
   } catch { return false; }
 }
 
@@ -473,6 +509,27 @@ async function readChat(id) {
   try { return JSON.parse(await fsp.readFile(chatMetaPath(id), 'utf8')); } catch { return null; }
 }
 
+const chatMetaCache = new Map();
+const chatEventCache = new Map();
+const chatReadInflight = new Map();
+const chatEventInflight = new Map();
+async function cachedChatMeta(id) {
+  const file = chatMetaPath(id);
+  const st = await fsp.stat(file).catch(() => null);
+  if (!st) return null;
+  const key = `${st.mtimeMs}:${st.size}`;
+  const old = chatMetaCache.get(id);
+  if (old?.key === key) return old.value;
+  if (chatReadInflight.has(id)) return chatReadInflight.get(id);
+  const p = fsp.readFile(file, 'utf8').then((s) => {
+    const value = JSON.parse(s);
+    chatMetaCache.set(id, { key, value });
+    return value;
+  }).catch(() => null).finally(() => chatReadInflight.delete(id));
+  chatReadInflight.set(id, p);
+  return p;
+}
+
 // Mọi lần ghi file chat đi qua một khóa theo từng chat. Hàng đợi tin nhắn (queue, queuePaused) chỉ đổi qua
 // updateQueue; saveChat luôn giữ bản hàng đợi đang có trên đĩa, để bản chat cũ trong bộ nhớ không ghi đè mất tin đã xếp.
 const chatLocks = new Map();
@@ -505,9 +562,20 @@ async function updateQueue(id, fn) {
 }
 
 async function readEvents(id) {
-  try {
-    return (await fsp.readFile(chatEventsPath(id), 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  } catch { return []; }
+  const file = chatEventsPath(id);
+  const st = await fsp.stat(file).catch(() => null);
+  if (!st) return [];
+  const key = `${st.mtimeMs}:${st.size}`;
+  const old = chatEventCache.get(id);
+  if (old?.key === key) return old.value;
+  if (chatEventInflight.has(id)) return chatEventInflight.get(id);
+  const pending = fsp.readFile(file, 'utf8').then((s) => {
+    const value = s.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    chatEventCache.set(id, { key, value });
+    return value;
+  }).catch(() => []).finally(() => chatEventInflight.delete(id));
+  chatEventInflight.set(id, pending);
+  return pending;
 }
 
 // Mỗi sự kiện có số thứ tự `n` để trình duyệt bỏ bản trùng khi vừa phát lại vừa nhận trực tiếp.
@@ -717,7 +785,7 @@ async function sendMessage(chat, text, { display, images, files, rehearse = fals
   const api = isApiAgent(chat.agent);
   if (api) await refreshApiAgents();
   if (!AGENTS[chat.agent]?.available) throw httpError(400, api ? `${AGENTS[chat.agent]?.label || chat.agent} chưa sẵn sàng (thiếu khóa hoặc đã bị gỡ ở trang Kết nối)` : `${AGENTS[chat.agent]?.label || chat.agent} chưa được cài trên PC lab`);
-  if (chat.agent === 'agy' && !agyGuardOk()) throw httpError(500, 'Hook bảo vệ của Antigravity (.agents/hooks.json) không hoạt động, không chạy để tránh lộ private/');
+  if (chat.agent === 'agy' && !(await agyGuardOk())) throw httpError(500, 'Hook bảo vệ của Antigravity (.agents/hooks.json) không hoạt động, không chạy để tránh lộ private/');
   // Hạn mức tháng của kết nối API: đã chạm thì không gọi API nữa (nâng hạn mức ở Kết nối).
   if (api) {
     const p = await secrets.get(chat.agent.slice(4));
@@ -749,7 +817,7 @@ async function sendMessage(chat, text, { display, images, files, rehearse = fals
   } catch (e) { running.delete(chat.id); throw e; }
   // MYNAS_HUB=1 bật hook guard của agy (xem .agents/hooks.json).
   let proc;
-  try { [cmd, args] = spawnable(cmd, args); proc = spawn(cmd, args, { cwd: ROOT, env: agentEnv(chat.agent), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); }
+  try { [cmd, args] = spawnable(cmd, args); proc = spawn(cmd, args, { cwd: ROOT, env: await agentEnv(chat.agent), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); }
   catch (e) { running.delete(chat.id); throw httpError(500, e.message); }
   job.proc = proc;
   await pushEvent(chat.id, { t: 'state', state: 'running', model: chat.model || null, ...(chat.effort ? { effort: chat.effort } : {}) });
@@ -1039,10 +1107,14 @@ app.post('/api/users/:name/remove', ownerOnly, wrap(async (req, res) => {
 }));
 
 app.get('/api/status', wrap(async (req, res) => {
-  refreshAccounts();
+  await refreshAccountsAsync();
   await refreshApiAgents();
   let review = 0;
-  try { for (const f of fs.readdirSync(CHATS)) if (f.endsWith('.json') && /"review": "pending"/.test(fs.readFileSync(path.join(CHATS, f), 'utf8'))) review++; } catch {}
+  try {
+    const files = (await fsp.readdir(CHATS)).filter((f) => f.endsWith('.json'));
+    const chats = await Promise.all(files.map((f) => cachedChatMeta(f.slice(0, -5))));
+    review = chats.filter((c) => c?.review === 'pending').length;
+  } catch {}
   // Gia hạn cookie (hết hạn trượt 30 ngày) mỗi lần giao diện hỏi trạng thái.
   if (AUTH_MODE === 'password') { const t = sessionToken(req); if (t) setSessionCookie(req, res, t); }
   res.json({ root: ROOT, agents: AGENTS, running: running.size, review, user: req.get('tailscale-user-login') || null, ownerName: OWNER_NAME,
@@ -1061,7 +1133,7 @@ app.put('/api/mode', ownerOnly, wrap(async (req, res) => {
 
 // ---------- trang Kết nối: CLI agent, tài khoản Claude phụ, nhà cung cấp API ----------
 app.get('/api/connections', wrap(async (req, res) => {
-  refreshAccounts();
+  await refreshAccountsAsync();
   await refreshApiAgents();
   const clis = (await cliStatus({ fresh: req.query.fresh === '1' })).map(({ cmd, ...c }) => c);
   res.json({
@@ -1095,7 +1167,7 @@ app.post('/api/connections/accounts/:type/:name/remove', ownerOnly, wrap(async (
 // Nhập nhiều file thông tin đăng nhập (.credentials.json của Claude Code, auth.json của Codex) một lần.
 // Loại nhận theo NỘI DUNG. dry=1: chỉ kiểm tra và gợi ý tên. Lần thật: names[i] là tên người dùng đã sửa cho file i.
 // Phản hồi chỉ có tên file, loại, tên tài khoản, trạng thái, lý do; không bao giờ chứa nội dung file.
-const uploadCreds = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024, files: 20, fields: 5, fieldSize: 8192 } });
+const uploadCreds = uploadDisk({ fileSize: 1024 * 1024, files: 20, fields: 5, fieldSize: 8192 });
 app.post('/api/connections/accounts/import', ownerOnly, uploadCreds.array('files', 20), wrap(async (req, res) => {
   const files = req.files || [];
   if (!files.length) throw httpError(400, 'Chưa chọn file');
@@ -1108,16 +1180,16 @@ app.post('/api/connections/accounts/import', ownerOnly, uploadCreds.array('files
   for (const [i, f] of files.entries()) {
     const file = String(f.originalname || `file-${i + 1}`).normalize('NFC').replace(/[\u0000-\u001f]/g, '').slice(0, 100);
     let type = null;
-    try { type = detectCredential(f.buffer).type; } catch (e) { results.push({ file, type: null, name: null, status: 'rejected', reason: e.message }); continue; }
+    try { type = detectCredential(await uploadData(f)).type; } catch (e) { await removeUpload(f); results.push({ file, type: null, name: null, status: 'rejected', reason: e.message }); continue; }
     const wanted = typeof names[i] === 'string' && names[i].trim() ? names[i].trim().toLowerCase() : null;
     const name = wanted || suggestName(file, type, taken[type]);
     let reason = !ACCOUNT_RE.test(name) ? 'Tên chỉ gồm a-z, 0-9, gạch nối, 1–21 ký tự' : taken[type].has(name) ? `Đã có tài khoản ${type === 'claude' ? 'Claude' : 'Codex'} tên "${name}"` : null;
     if (!reason && !dry) {
-      try { saveCredential(type, name, f.buffer, ACCOUNT_DIRS); } catch (e) { reason = e.status ? e.message : 'Không ghi được file'; if (!e.status) console.error('import account:', e.code || 'error'); }
+      try { saveCredential(type, name, await uploadData(f), ACCOUNT_DIRS); } catch (e) { reason = e.status ? e.message : 'Không ghi được file'; if (!e.status) console.error('import account:', e.code || 'error'); }
     }
     if (!reason) taken[type].add(name); // tên đã dùng trong cùng lượt cũng tính là trùng
     results.push({ file, type, name, agent: `${type}@${name}`, status: reason ? 'rejected' : dry ? 'ready' : 'added', ...(reason ? { reason } : {}) });
-    f.buffer = null;
+    await removeUpload(f);
   }
   if (!dry) {
     refreshAccounts();
@@ -1139,12 +1211,15 @@ app.get('/api/agents/:id/models', wrap(async (req, res) => {
 // ---------- giao diện theo người dùng: chủ đề, màu nhấn, nền, mật độ ----------
 const prefs = prefsStore();
 const prefsUser = (req) => { if (!req.user?.name) throw httpError(401, 'Cần đăng nhập'); return req.user.name; };
-const uploadBg = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 2 } });
+const uploadBg = uploadDisk({ fileSize: 5 * 1024 * 1024, files: 1, fields: 2 });
 app.get('/api/prefs', wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); res.json(await prefs.get(prefsUser(req))); }));
 app.put('/api/prefs', wrap(async (req, res) => { res.json(await prefs.update(prefsUser(req), req.body || {})); }));
 app.post('/api/prefs/background', uploadBg.single('image'), wrap(async (req, res) => {
   if (!req.file) throw httpError(400, 'Chưa chọn ảnh');
-  res.status(201).json(await prefs.setImage(prefsUser(req), req.file.buffer));
+  const data = await uploadData(req.file);
+  const out = await prefs.setImage(prefsUser(req), data);
+  await removeUpload(req.file);
+  res.status(201).json(out);
 }));
 app.post('/api/prefs/background/remove', wrap(async (req, res) => { res.json(await prefs.removeImage(prefsUser(req))); }));
 app.get('/api/prefs/background', wrap(async (req, res) => {
@@ -1187,31 +1262,36 @@ app.post('/api/providers/:id/remove', ownerOnly, wrap(async (req, res) => {
 // ---------- tổng quan ----------
 // Số liệu thật của PC lab cho trang Tổng quan. Lệnh ngoài (nvidia-smi, tailscale) được cache để trang tải nhanh.
 const cache = new Map();
+const cacheJobs = new Map();
 function cached(key, ms, fn) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.t < ms) return hit.v;
-  const v = fn();
-  cache.set(key, { t: Date.now(), v });
-  return v;
+  if (cacheJobs.has(key)) return cacheJobs.get(key);
+  const job = Promise.resolve().then(fn).then((v) => { cache.set(key, { t: Date.now(), v }); return v; }).finally(() => cacheJobs.delete(key));
+  cacheJobs.set(key, job);
+  return job;
 }
 
-function runQuiet(cmd, args) {
-  try { const [c, a] = spawnable(cmd, args); return { ok: true, out: execFileSync(c, a, { timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).toString() }; }
-  catch (e) { return { ok: false, out: `${e.stderr || ''}${e.stdout || ''}`.trim() || e.message }; }
+async function runQuiet(cmd, args) {
+  try {
+    const [c, a] = spawnable(cmd, args);
+    const r = await execFileP(c, a, { timeout: 4000, maxBuffer: 2 * 1024 * 1024, windowsHide: true, encoding: 'utf8' });
+    return { ok: true, out: r.stdout };
+  } catch (e) { return { ok: false, out: `${e.stderr || ''}${e.stdout || ''}`.trim() || e.message }; }
 }
 
-function gpuInfo() {
-  return cached('gpu', 30000, () => {
+async function gpuInfo() {
+  return cached('gpu', 30000, async () => {
     if (!hasCmd('nvidia-smi')) return { state: 'none' };
-    const r = runQuiet('nvidia-smi', ['--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits']);
+    const r = await runQuiet('nvidia-smi', ['--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits']);
     if (!r.ok) return { state: 'error', message: /mismatch/i.test(r.out) ? 'Driver NVIDIA lệch phiên bản, cần khởi động lại máy' : r.out.trim().split('\n')[0] };
     return { state: 'ok', gpus: r.out.trim().split('\n').map((l) => { const [name, used, total, util, temp] = l.split(',').map((x) => x.trim()); return { name, used: +used, total: +total, util: +util, temp: +temp }; }) };
   });
 }
 
-function tailscaleInfo() {
-  return cached('ts', 30000, () => {
-    const r = runQuiet('tailscale', ['status', '--json']);
+async function tailscaleInfo() {
+  return cached('ts', 30000, async () => {
+    const r = await runQuiet('tailscale', ['status', '--json']);
     if (!r.ok) return { ok: false };
     try { const o = JSON.parse(r.out); return { ok: o.BackendState === 'Running' && !!o.Self?.Online }; } catch { return { ok: false }; }
   });
@@ -1221,9 +1301,9 @@ async function probe(url) {
   try { const r = await fetch(url, { signal: AbortSignal.timeout(1500) }); return r.ok; } catch { return false; }
 }
 
-function memInfo() {
+async function memInfo() {
   try {
-    const m = Object.fromEntries(fs.readFileSync('/proc/meminfo', 'utf8').split('\n').filter(Boolean).map((l) => { const [k, v] = l.split(':'); return [k, parseInt(v, 10) * 1024]; }));
+    const m = Object.fromEntries((await fsp.readFile('/proc/meminfo', 'utf8')).split('\n').filter(Boolean).map((l) => { const [k, v] = l.split(':'); return [k, parseInt(v, 10) * 1024]; }));
     return { total: m.MemTotal, used: m.MemTotal - m.MemAvailable };
   } catch { return { total: os.totalmem(), used: os.totalmem() - os.freemem() }; }
 }
@@ -1249,7 +1329,8 @@ app.get('/api/overview', wrap(async (req, res) => {
 
   const chats = [];
   for (const f of (await fsp.readdir(CHATS)).filter((f) => f.endsWith('.json'))) {
-    try { chats.push(JSON.parse(await fsp.readFile(path.join(CHATS, f), 'utf8'))); } catch {}
+    const c = await cachedChatMeta(f.slice(0, -5));
+    if (c) chats.push(c);
   }
   chats.sort((a, b) => b.updated.localeCompare(a.updated));
 
@@ -1262,12 +1343,12 @@ app.get('/api/overview', wrap(async (req, res) => {
     ownerName: OWNER_NAME,
     uptime: os.uptime(),
     load: os.loadavg()[0], cores: os.cpus().length,
-    mem: memInfo(), disk, gpu: gpuInfo(),
+    mem: await memInfo(), disk, gpu: await gpuInfo(),
     services: [
       { name: 'Wishbench', ok: true },
       { name: 'Nextcloud', ok: nextcloud },
       { name: 'Share (Funnel)', ok: share },
-      { name: 'Tailscale', ok: tailscaleInfo().ok },
+      { name: 'Tailscale', ok: (await tailscaleInfo()).ok },
     ],
     papers: { total: papers.length, todo: by('todo'), reading: by('reading'), done: by('done'), star: papers.filter((p) => p.star).length,
       notes: papers.reduce((n, p) => n + (p.noteCount || 0), 0), photos: papers.reduce((n, p) => n + (p.photoCount || 0), 0),
@@ -1840,7 +1921,7 @@ app.post('/api/fs/mkdir', wrap(async (req, res) => {
   res.status(201).json({ path: parent.rel });
 }));
 const UP_EXT = /\.(pdf|png|jpe?g|gif|webp|svg|md|markdown|txt|ya?ml|json|jsonl|csv|bib|tex|html?|zip|docx?|pptx?|xlsx?|ipynb|py|m4a|mp3|wav|mp4)$/i;
-const uploadFs = multer({ storage: multer.memoryStorage(), defParamCharset: 'utf8', limits: { fileSize: 100 * 1024 * 1024, files: 10, fieldSize: 4096 } });
+const uploadFs = uploadDisk({ fileSize: 100 * 1024 * 1024, files: 10, fieldSize: 4096 }, { defParamCharset: 'utf8' });
 app.post('/api/fs/upload', uploadFs.array('files', 10), wrap(async (req, res) => {
   const dir = String(req.body?.dir || '');
   if (!canWriteIn(dir)) throw httpError(403, 'Không tải lên vào thư mục này được');
@@ -1850,9 +1931,9 @@ app.post('/api/fs/upload', uploadFs.array('files', 10), wrap(async (req, res) =>
     const orig = f.originalname.normalize('NFC');
     const name = checkName(path.basename(orig));
     if (!UP_EXT.test(name)) throw httpError(400, `Không nhận loại file của ${name}`);
-    if (/\.pdf$/i.test(name) && !isPdfBuf(f.buffer)) throw httpError(400, `${name} không phải PDF thật`);
+    if (/\.pdf$/i.test(name) && !isPdfBuf(await uploadData(f))) throw httpError(400, `${name} không phải PDF thật`);
     const n = await freeName(abs, name);
-    await fsp.writeFile(path.join(abs, n), f.buffer, { flag: 'wx' });
+    await fsp.rename(f.path, path.join(abs, n));
     out.push(`${dir}/${n}`);
   }
   if (!out.length) throw httpError(400, 'Chưa chọn file');
@@ -1973,7 +2054,8 @@ async function hubRuns() {
   const out = {};
   const since = Date.now() - 7 * 86400e3;
   for (const f of (await fsp.readdir(CHATS).catch(() => [])).filter((x) => x.endsWith('.json'))) {
-    let c; try { c = JSON.parse(await fsp.readFile(path.join(CHATS, f), 'utf8')); } catch { continue; }
+    const c = await cachedChatMeta(f.slice(0, -5));
+    if (!c) continue;
     if (Date.parse(c.updated) < since) continue;
     const o = (out[c.agent] ||= { day: 0, week: 0, lastLimit: null, quota: null });
     for (const e of await readEvents(c.id)) {
@@ -2207,14 +2289,15 @@ app.post('/api/papers/:slug/notes', wrap(async (req, res) => {
 }));
 
 const IMG_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif' };
-const uploadPhotos = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 12 } });
-const uploadPdf = multer({ storage: multer.memoryStorage(), limits: { fileSize: 150 * 1024 * 1024, files: 1 } });
-const uploadInbox = multer({ storage: multer.memoryStorage(), limits: { fileSize: 150 * 1024 * 1024, files: 10 } });
+const uploadPhotos = uploadDisk({ fileSize: 20 * 1024 * 1024, files: 12 });
+const uploadPdf = uploadDisk({ fileSize: 150 * 1024 * 1024, files: 1 });
+const uploadInbox = uploadDisk({ fileSize: 150 * 1024 * 1024, files: 10 });
 
 app.post('/api/papers/:slug/photos', uploadPhotos.array('photos', 12), wrap(async (req, res) => {
   const slug = req.params.slug;
   if (!(await readPaper(slug))) throw httpError(404, 'Không tìm thấy paper');
   const files = (req.files || []).filter((f) => IMG_EXT[f.mimetype]);
+  await Promise.all((req.files || []).filter((f) => !IMG_EXT[f.mimetype]).map(removeUpload));
   if (!files.length) throw httpError(400, 'Chưa có ảnh hợp lệ');
   const page = String(req.body.page || '').trim().slice(0, 30);
   const dir = paperDir(slug);
@@ -2222,7 +2305,7 @@ app.post('/api/papers/:slug/photos', uploadPhotos.array('photos', 12), wrap(asyn
   const names = [];
   for (const f of files) {
     const name = `${today()}_${page ? 'tr' + slugify(page) : 'x'}_${rand(3)}.${IMG_EXT[f.mimetype]}`;
-    await fsp.writeFile(inside(dir, 'photos', name), f.buffer);
+    await fsp.rename(f.path, inside(dir, 'photos', name));
     names.push(`photos/${name}`);
   }
   await appendNote(slug, { page, text: String(req.body.text || '').slice(0, 5000), photos: names });
@@ -2233,8 +2316,9 @@ app.post('/api/papers/:slug/pdf', uploadPdf.single('pdf'), wrap(async (req, res)
   const slug = req.params.slug;
   if (!(await readPaper(slug))) throw httpError(404, 'Không tìm thấy paper');
   const f = req.file;
-  if (!f || f.buffer.subarray(0, 5).toString() !== '%PDF-') throw httpError(400, 'File không phải PDF');
-  await writeAtomic(path.join(paperDir(slug), 'paper.pdf'), f.buffer);
+  const data = await uploadData(f);
+  if (!f || !data || data.subarray(0, 5).toString() !== '%PDF-') throw httpError(400, 'File không phải PDF');
+  await writeAtomic(path.join(paperDir(slug), 'paper.pdf'), data);
   res.status(201).json(await readPaper(slug));
 }));
 
@@ -2255,7 +2339,7 @@ app.post('/api/inbox', uploadInbox.array('files', 10), wrap(async (req, res) => 
   for (const f of files) {
     const ext = path.extname(f.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 8);
     const base = slugify(path.basename(f.originalname, path.extname(f.originalname))) || 'file';
-    await fsp.writeFile(inside(INBOX, `${today()}_${base}_${rand(2)}${ext}`), f.buffer);
+    await fsp.rename(f.path, inside(INBOX, `${today()}_${base}_${rand(2)}${ext}`));
   }
   await appendLog('Bạn', `Thả ${files.length} file vào inbox`);
   res.status(201).json({ ok: true, count: files.length });
@@ -2471,7 +2555,7 @@ app.get('/api/shares', wrap(async (req, res) => {
 
 const SHARE_EXT = /\.(html?|md|pdf)$/i;
 const SHARE_MAX = 60 * 1024 * 1024;
-const uploadShare = multer({ storage: multer.memoryStorage(), limits: { fileSize: SHARE_MAX, files: 1 } });
+const uploadShare = uploadDisk({ fileSize: SHARE_MAX, files: 1 });
 // Tên mới trong shares/, không đè file đã có.
 async function shareName(original) {
   const ext = path.extname(original).toLowerCase();
@@ -2484,9 +2568,9 @@ const isPdfBuf = (b) => b.subarray(0, 5).toString() === '%PDF-';
 app.post('/api/shares/artifacts', uploadShare.single('file'), wrap(async (req, res) => {
   const f = req.file;
   if (!f || !SHARE_EXT.test(f.originalname)) throw httpError(400, 'Chỉ nhận file .html, .md hoặc .pdf');
-  if (/\.pdf$/i.test(f.originalname) && !isPdfBuf(f.buffer)) throw httpError(400, 'File không phải PDF thật');
+  if (/\.pdf$/i.test(f.originalname) && !isPdfBuf(await uploadData(f))) throw httpError(400, 'File không phải PDF thật');
   const name = await shareName(f.originalname);
-  await fsp.writeFile(inside(shares.SHARES, name), f.buffer);
+  await fsp.rename(f.path, inside(shares.SHARES, name));
   await appendLog('Bạn', `Thêm artifact: ${name}`);
   res.status(201).json({ path: name });
 }));
@@ -2699,7 +2783,7 @@ const cleanFileName = (s) => {
   const ext = (base.match(/\.[\p{L}\p{N}]{1,10}$/u) || [''])[0];
   return (base.length > 100 ? base.slice(0, 100 - ext.length) + ext : base) || 'file';
 };
-const uploadChatFile = multer({ storage: multer.memoryStorage(), limits: { fileSize: FILE_MAX, files: FILE_MAX_COUNT } });
+const uploadChatFile = uploadDisk({ fileSize: FILE_MAX, files: FILE_MAX_COUNT });
 app.post('/api/chats/:id/files', uploadChatFile.array('file', FILE_MAX_COUNT), wrap(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
@@ -2711,7 +2795,7 @@ app.post('/api/chats/:id/files', uploadChatFile.array('file', FILE_MAX_COUNT), w
     // multer giải mã tên theo latin1; đổi lại sang UTF-8 để giữ tên tiếng Việt.
     const orig = Buffer.from(f.originalname || 'file', 'latin1').toString('utf8');
     const name = `${crypto.randomBytes(8).toString('hex')}-${cleanFileName(orig)}`;
-    await fsp.writeFile(path.join(dir, name), f.buffer);
+    await fsp.rename(f.path, path.join(dir, name));
     out.push({ name, size: f.size });
   }
   res.status(201).json({ files: out });
@@ -2724,7 +2808,7 @@ app.get('/api/chats/:id/files/:name', wrap(async (req, res) => {
   res.set('X-Content-Type-Options', 'nosniff').set('Cache-Control', 'private, max-age=86400');
   res.download(f, fileOrig(req.params.name));
 }));
-const uploadChatImg = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 4 } });
+const uploadChatImg = uploadDisk({ fileSize: 10 * 1024 * 1024, files: 4 });
 app.post('/api/chats/:id/images', uploadChatImg.array('image', 4), wrap(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
@@ -2733,10 +2817,11 @@ app.post('/api/chats/:id/images', uploadChatImg.array('image', 4), wrap(async (r
   await fsp.mkdir(dir, { recursive: true });
   const names = [];
   for (const f of req.files) {
-    const ext = Object.keys(IMG_SIG).find((k) => IMG_SIG[k].every((b, i) => f.buffer[i] === b) && (k !== 'webp' || f.buffer.subarray(8, 12).toString() === 'WEBP'));
+    const data = await uploadData(f);
+    const ext = Object.keys(IMG_SIG).find((k) => IMG_SIG[k].every((b, i) => data[i] === b) && (k !== 'webp' || data.subarray(8, 12).toString() === 'WEBP'));
     if (!ext) throw httpError(400, `${f.originalname}: chỉ nhận ảnh PNG, JPG, GIF, WebP`);
     const name = `${crypto.randomBytes(8).toString('hex')}.${ext}`;
-    await fsp.writeFile(path.join(dir, name), f.buffer);
+    await fsp.rename(f.path, path.join(dir, name));
     names.push(name);
   }
   res.status(201).json({ images: names });
