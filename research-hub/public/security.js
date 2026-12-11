@@ -53,7 +53,7 @@ export function mountSecurity(box, { __, api, esc, toast, icon, ago, fmtTime, fo
     const on = !!auth.user.totp;
     $('#secTotp').innerHTML = `<div class="row"><b class="grow">${__("Xác thực hai bước")}</b><span class="pill ${on ? 'ok' : ''}">${on ? __("Đang bật") : __("Đang tắt")}</span></div>
       <p class="small muted">${on ? __("Mỗi lần đăng nhập cần thêm mã 6 số từ app xác thực trên điện thoại.") : __("Thêm một lớp khóa: ngoài mật khẩu cần mã 6 số từ app xác thực (Google Authenticator, Aegis, 1Password…). Lộ mật khẩu vẫn chưa vào được.")}</p>
-      <div class="row"><button class="small ${on ? 'ghost errtext' : 'primary'}" data-totp="${on ? 'off' : 'on'}">${on ? __("Tắt") : __("Bật xác thực hai bước")}</button></div>
+      <div class="row"><button class="small ${on ? 'errtext' : 'primary'}" data-totp="${on ? 'off' : 'on'}">${on ? __("Tắt") : __("Bật xác thực hai bước")}</button></div>
       <div id="totpSetup"></div>`;
   }
   function totpSetup({ secret, uri }) {
