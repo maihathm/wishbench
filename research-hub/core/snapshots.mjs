@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { badSegment, baseEnv } from './platform.mjs';
 
-export const TRACKED = ['papers', 'notes', 'inbox', 'blog', 'cv', 'views', 'shares', 'memory', 'plugins', 'apps', 'CLAUDE.md', 'README.md'];
+export const TRACKED = ['papers', 'notes', 'inbox', 'news', 'skills', 'prompts', 'blog', 'cv', 'views', 'shares', 'memory', 'plugins', 'apps', 'CLAUDE.md', 'README.md'];
 const BIN_EXT = 'pdf png jpg jpeg gif webp heic svgz ico mp3 mp4 mov webm zip gz tgz tar 7z rar pt pth ckpt safetensors bin npy npz h5 parquet onnx sqlite db'.split(' ');
 const SHA_RE = /^[0-9a-f]{40}$/;
 const MAX_PATCH = 300 * 1024;
@@ -48,14 +48,15 @@ export function snapshots({ root, io = fsp, gitDir = process.env.SHADOW_GIT || p
   // Git ignores common binary formats. Keep a lightweight manifest so rehearsal can name them.
   async function uncovered() {
     const files = new Map();
-    const skip = new Set(['node_modules', '_site', '.git', '.jekyll-cache', '_data']);
+    const skip = new Set(['node_modules', '_site', '.git', '.jekyll-cache']);
     async function visit(rel) {
       const abs = path.join(root, rel);
       const st = await fsp.lstat(abs).catch(e => { if (e.code !== 'ENOENT') throw e; });
       if (!st || st.isSymbolicLink()) return;
       if (st.isDirectory()) {
         for (const name of await fsp.readdir(abs)) {
-          if (!skip.has(name) && !name.startsWith('.')) await visit(rel + '/' + name);
+          const child = rel + '/' + name;
+          if (!skip.has(name) && !['plugins/_data', 'shares/.comments', 'shares/.versions'].includes(child)) await visit(child);
         }
       } else if (st.isFile() && (st.size > 16 * 1024 * 1024 || BIN_EXT.includes(path.extname(rel).slice(1).toLowerCase()))) {
         files.set(rel, st.size + ':' + st.mtimeMs + ':' + st.ctimeMs);
@@ -65,12 +66,31 @@ export function snapshots({ root, io = fsp, gitDir = process.env.SHADOW_GIT || p
     return files;
   }
 
+  // Either side can be opaque, e.g. a formerly large file rewritten as short text.
+  function rehearsalPlan(changes, before, after, touched, shared) {
+    const names = new Set([...before.keys(), ...after.keys()]);
+    const uncovered = [], removed = [], files = [];
+    for (const name of names) {
+      if (before.get(name) === after.get(name) || touched(name)) continue;
+      if (after.has(name) || fs.existsSync(path.join(root, name))) uncovered.push(name);
+      else removed.push(name);
+    }
+    for (const file of changes) {
+      const p = file.path;
+      if (names.has(p) || touched(p) || p.startsWith('shares/.versions/') || p.startsWith('shares/.comments/')) continue;
+      if (file.binary || shared.has(p)) (file.status === 'D' ? removed : uncovered).push(p);
+      else files.push(file);
+    }
+    return { files, uncovered, removed };
+  }
+
   function snap(label, omitted) {
     return serial(async () => {
       await init();
       if (omitted?.size) {
-        const specs = ['.', ...Array.from(omitted.keys(), p => ':(exclude,literal)' + p)];
-        await git(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: specs.join('\0') + '\0' });
+        const candidates = (await git(['ls-files', '-coz', '--exclude-standard'])).split('\0');
+        const specs = candidates.filter(p => p && !omitted.has(p)).map(p => ':(literal)' + p);
+        if (specs.length) await git(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: specs.join('\0') + '\0' });
       } else await git(['add', '-A']);
       await git(['commit', '-q', '--allow-empty', '--no-verify', '-m', String(label).slice(0, 200)]);
       return (await git(['rev-parse', 'HEAD'])).trim();
@@ -215,5 +235,5 @@ export function snapshots({ root, io = fsp, gitDir = process.env.SHADOW_GIT || p
     return { done: ok, conflicts };
   }
 
-  return { gitDir, init, snap, uncovered, changes, patch, show, revert, okPath, hunks, revertHunks };
+  return { gitDir, init, snap, uncovered, rehearsalPlan, changes, patch, show, revert, okPath, hunks, revertHunks };
 }

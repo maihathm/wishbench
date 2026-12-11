@@ -444,10 +444,15 @@ a.tile.kpi:hover { border-color: var(--border-strong); }
 }
 @media (max-width: 860px) { .msgs { height: 58vh; } .chatwrap > .card:first-child { position: static; max-height: 30vh; } .msg { max-width: 90%; } }
 .chat-switch { display: none; }
-.promptmenu { display: grid; max-height: 160px; overflow: auto; }
-.promptmenu button { text-align: left; }
+.run-cost { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 9px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.run-cost div { flex-basis: 100%; }
+.promptmenu { display: grid; grid-template-columns: minmax(0, 1fr); max-height: 160px; overflow: auto; }
+.promptmenu button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 860px) {
   .chatselected { gap: 6px; }
+  .chatselected .sendbtn { margin-left: auto; }
+  .chg.reh > .row { flex-wrap: wrap; }
+  .chg.reh .rehact { flex-basis: 100%; }
   .chatselected .chatside { padding: 4px; }
   .chatselected .chat-switch { display: block; width: 100%; }
   .chatselected .chat-switch[aria-expanded="false"] ~ * { display: none; }

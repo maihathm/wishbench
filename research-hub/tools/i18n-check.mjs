@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const HUB = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(HUB, 'public/i18n');
-const app = ['app.js', 'run-workflows.js'].map(f => fs.readFileSync(path.join(HUB, 'public', f), 'utf8')).join('\n');
+const app = fs.readdirSync(path.join(HUB, 'public')).filter(f => f.endsWith('.js')).map(f => fs.readFileSync(path.join(HUB, 'public', f), 'utf8')).join('\n');
 const used = new Set();
 for (const m of app.matchAll(/__\(("(?:[^"\\]|\\.)*")/g)) used.add(JSON.parse(m[1]));
 for (const m of app.matchAll(/__\('((?:[^'\\]|\\.)*)'/g)) used.add(m[1].replace(/\\'/g, "'"));

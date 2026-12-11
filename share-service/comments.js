@@ -12,7 +12,7 @@ export const blockHash = (html) => crypto.createHash('sha256').update(String(htm
 const bad = (m, status = 400) => Object.assign(new Error(m), { status });
 const clean = (s, n) => String(s ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g, '').normalize('NFC').trim().slice(0, n);
 
-export function commentStore(sharesDir) {
+export function commentStore(sharesDir, io = fsp) {
   const base = path.join(sharesDir, '.comments');
   const fileOf = (artifact) => {
     if (!COMMENT_RE.test(artifact || '')) throw bad('Chỉ file .md nằm thẳng trong shares/ mới nhận góp ý');
@@ -24,8 +24,8 @@ export function commentStore(sharesDir) {
   async function write(artifact, arr) {
     await fsp.mkdir(base, { recursive: true });
     const tmp = path.join(base, `.${crypto.randomBytes(4).toString('hex')}.tmp`);
-    await fsp.writeFile(tmp, JSON.stringify(arr, null, 1));
-    await fsp.rename(tmp, fileOf(artifact));
+    await io.writeFile(tmp, JSON.stringify(arr, null, 1));
+    await io.rename(tmp, fileOf(artifact));
   }
   // Ghi nối tiếp theo từng artifact để hai góp ý cùng lúc không ghi đè nhau.
   const locks = new Map();

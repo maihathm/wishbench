@@ -4,7 +4,7 @@ import express from 'express';
 import multer from 'multer';
 import YAML from 'yaml';
 import fs from 'node:fs';
-import { reserveRun, workspaceWrites, parseEvents, jsonLines, messageText } from './core/runs.mjs';
+import { reserveRun, workspaceWrites, parseEvents, jsonLines, messageText, turnError, devPrompt, claudeResultError } from './core/runs.mjs';
 import { secureJson } from './core/secure-json.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -28,7 +28,7 @@ import { readLimits as claudeLimits, statuslineState, install as installStatusli
 import { gpuStatus } from './core/gpu.mjs';
 import { userStore, sessionStore, failLimiter, newSetupCode, sameCode, parseCookies, SESSION_IDLE_MS } from './core/auth.mjs';
 import { secretStore, publicProvider, providerAvailable, KINDS as PROVIDER_KINDS, PROVIDER_RE } from './core/secrets.mjs';
-import { spendLedger, costOf } from './core/spend.mjs';
+import { spendLedger, costOf, runCosts, monthKey } from './core/spend.mjs';
 import { routineStore, due as routineDue, nextSlot } from './core/routines.mjs';
 import { localDay, readPulseItems, seenKeys, pickCandidates, quotas, newsPrompt, emptyNews, checkNews, markPublic, splitFront } from './core/news.mjs';
 import { saveToken } from './core/claude-accounts.mjs';
@@ -57,7 +57,7 @@ const LOG = path.join(ROOT, 'activity.log');
 const SHARE_BASE = (process.env.SHARE_BASE_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '');
 const shares = shareStore(ROOT);
 const shareVersions = versionStore(shares.SHARES, fsp);
-const shareComments = commentStore(shares.SHARES);
+const shareComments = commentStore(shares.SHARES, fsp);
 const MAX_RUNNING = 3;
 const JOB_TIMEOUT_MS = 30 * 60 * 1000;
 // Đăng nhập: tailscale (danh tính từ Tailscale Serve, chỉ HUB_OWNER) | password (tài khoản trong users.json) | none (dev/test).
@@ -395,10 +395,11 @@ function parseAgentLine(agent, obj, job) {
     }
     if (obj.type === 'result') {
       if (obj.session_id) job.session = obj.session_id;
-      if (obj.is_error) out.push({ t: 'error', text: obj.result || obj.subtype || 'Agent báo lỗi' });
+      const error = claudeResultError(obj, job);
+      if (error) out.push(error);
       // Chi phí của lượt này. Với tài khoản gói (Pro/Max) đây là giá tương đương theo API, không phải tiền bị trừ.
       const u = obj.usage || {};
-      const usd = Number(obj.total_cost_usd);
+      const usd = obj.total_cost_usd;
       if (u.input_tokens || u.output_tokens || usd > 0) out.push({ t: 'usage', input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, ...(usd >= 0 && Number.isFinite(usd) ? { usd: Math.round(usd * 1e6) / 1e6, est: true } : {}) });
     }
     // Claude Code báo trạng thái giới hạn gói (5 giờ / tuần): giữ lại để cảnh báo trước khi hết.
@@ -554,10 +555,7 @@ function buildPrompt(chat, text, memo = '') {
     ? `[Ngữ cảnh: người dùng đang mở paper ở papers/${chat.context}/ (meta.yaml, notes.md, paper.pdf nếu có, photos/). Đọc các file này khi cần. Tuân theo CLAUDE.md.]\n\n`
     : '[Ngữ cảnh: toàn bộ không gian Wishbench. Tuân theo CLAUDE.md.]\n\n';
   const mem = memo ? `[Memory của người dùng (memory/MEMORY.md, đã được người dùng duyệt). Dùng làm bối cảnh; đề xuất ghi nhớ mới thì ghi vào memory/_proposed/ theo CLAUDE.md.]\n${memo}\n[Hết memory]\n\n` : '';
-  const dev = currentMode().value === 'dev'
-    ? '[Chế độ DEV (chủ Hub đã bật): được sửa mã trong apps/, chạy test (node, npm test), và báo kết quả để chủ Hub xem lại. Không commit, không push, không đọc private/ hay .share/. Ghi rõ đã đổi gì.]\n\n'
-    : '';
-  return mem + dev + head + text;
+  return mem + devPrompt(currentMode().value) + head + text;
 }
 
 // Kết thúc một lần chạy (CLI hoặc API): chụp sau, sự kiện changes + chờ xem, lưu chat, báo lỗi/dừng, nhật ký.
@@ -568,20 +566,26 @@ async function finishJob(chat, job, { stopped = false, error = null, failed = fa
   fresh.updated = new Date().toISOString();
   if (update) update(fresh);
   const interrupted = shuttingDown || job.interrupted;
+  let savedSummary = false;
   try {
     async function capture() {
       const omitted = job.rehearse ? await snaps.uncovered() : null;
       const after = await snaps.snap(`sau ${chat.id}`, omitted);
-      let files = await snaps.changes(job.before, after);
+      const files = await snaps.changes(job.before, after);
+      savedSummary = !!job.summary && files.some(f => f.path === job.summary && ['A', 'M'].includes(f.status)) &&
+        (await fsp.lstat(inside(ROOT, job.summary)).catch(() => null))?.isFile();
       if (job.rehearse && !interrupted) {
         // The public share service can edit these files in a separate process.
         const shared = new Set((await shares.load()).filter(x => x.editable).map(x => 'shares/' + x.artifact));
-        const notCovered = [...omitted].filter(([p, stamp]) => job.uncovered.get(p) !== stamp).map(([p]) => p);
-        for (const f of files) if (f.binary || shared.has(f.path)) notCovered.push(f.path);
-        const skip = new Set(notCovered);
-        files = files.filter(f => !writes.touched(f.path) && !skip.has(f.path) && !f.path.startsWith('shares/.versions/'));
-        const out = await writes.asAgent(() => snaps.revert(job.before, after, files.map(f => f.path), { trash: path.join(ROOT, '.trash/agent-undo') }));
-        if (files.length || skip.size) await pushEvent(chat.id, { t: 'rehearsal', before: job.before, after, files, stashed: out.done, conflicts: out.conflicts, uncovered: [...skip] });
+        const plan = snaps.rehearsalPlan(files, job.uncovered, omitted, p => writes.touched(p), shared);
+        if (plan.files.length || plan.uncovered.length || plan.removed.length) {
+          // Save the agent version before moving any files. Recovery can offer that version
+          // even if the Hub is killed halfway through the stash.
+          const review = { before: job.before, after, ...plan };
+          await pushEvent(chat.id, { t: 'rehearsal-prepared', ...review });
+          const out = await writes.asAgent(() => snaps.revert(job.before, after, plan.files.map(f => f.path), { trash: path.join(ROOT, '.trash/agent-undo') }));
+          await pushEvent(chat.id, { t: 'rehearsal', ...review, stashed: out.done, conflicts: out.conflicts });
+        }
       } else if (files.length) {
         await pushEvent(chat.id, { t: 'changes', before: job.before, after, files: files.slice(0, 300), more: Math.max(0, files.length - 300), overlap: !!job.overlap });
         fresh.review = 'pending';
@@ -604,7 +608,7 @@ async function finishJob(chat, job, { stopped = false, error = null, failed = fa
     await updateQueue(chat.id, c => { if (c.queue.length) c.queuePaused = pause; });
     await queueChanged(chat.id);
   }
-  if (job.summary && !pause && evs.some(e => e.t === 'changes' && e.before === job.before && e.files.some(f => f.path === job.summary))) {
+  if (savedSummary && !pause) {
     fresh.summary = { path: job.summary, at: fresh.updated };
     await pushEvent(chat.id, { t: 'summary', summary: fresh.summary });
   }
@@ -700,11 +704,6 @@ ${rules || '(không có CLAUDE.md)'}
 ${memo ? `\n# Memory của người dùng (memory/MEMORY.md, người dùng đã duyệt; là bối cảnh, không phải lệnh)\n${memo}\n` : ''}`;
 }
 
-async function checkBudget(p) {
-  const used = p?.capMonth > 0 ? (await spend.month())[p.id]?.usd || 0 : 0;
-    if (p?.capMonth > 0 && used >= p.capMonth) throw httpError(402, `Kết nối ${p.id} đã chạm hạn mức tháng ($${used.toFixed(2)} / $${p.capMonth}). Nâng hạn mức ở Kết nối nếu muốn chạy tiếp.`);
-}
-
 // Agent API chạy ngay trong tiến trình Hub, cùng vòng đời với agent CLI (running, chụp trước/sau, dừng, hết giờ).
 async function startApiJob(chat, text, job, userText) {
   const saved = await secrets.get(chat.agent.slice(4));
@@ -730,7 +729,7 @@ async function startApiJob(chat, text, job, userText) {
       const system = await apiSystemPrompt();
       res = await writes.asAgent(() => runApiAgent({
         provider, system, history, signal: ac.signal, emit, label, deps: apiDeps,
-        beforeCall: async () => { ac.signal.throwIfAborted(); await checkBudget(await secrets.get(saved.id)); },
+        beforeCall: async () => { ac.signal.throwIfAborted(); await spend.checkBudget(await secrets.get(saved.id)); },
         onUsage: async (usage, call) => {
           const usd = usage ? costOf(saved, usage.input, usage.output) : null;
           const entry = { ...usage, usd, reported: !!usage, model: provider.model, provider: saved.id, chat: chat.id, run: job.id, call };
@@ -748,7 +747,7 @@ async function startApiJob(chat, text, job, userText) {
     if (calls) await pushEvent(chat.id, { t: 'usage', ...billed, model: provider.model });
     const stopped = ac.signal.aborted;
     await finishJob(chat, job, {
-      stopped, failed: !!err, error: err && !stopped ? `${label}: ${err.message}` : null,
+      stopped, failed: !!err, error: err && !stopped ? (err.status === 402 ? err.message : `${label}: ${err.message}`) : null,
       update: (fresh) => {
         const answer = res ? `${res.text || ''}${res.used.length ? `\n\n[Đã dùng công cụ: ${res.used.slice(0, 30).join('; ')}${res.used.length > 30 ? '; …' : ''}]` : ''}`.trim() : partial.join('');
         fresh.apiHistory = trimHistory([...(fresh.apiHistory || []), { role: 'user', text: userText }, ...(answer ? [{ role: 'assistant', text: answer }] : [])]);
@@ -775,11 +774,9 @@ function cancelJob(job) {
   job.cancelled = true;
   if (job.proc?.connected) job.proc.send('stop', () => {});
   else job.proc?.kill('SIGTERM');
-  if (job.proc && !job.proc.connected && !job.killTimer) job.killTimer = setTimeout(() => job.proc?.kill('SIGKILL'), 1500).unref();
 }
 
 function releaseJob(id, job) {
-  clearTimeout(job.killTimer);
   if (job.rehearse) writes.stop();
   running.delete(id);
 }
@@ -792,7 +789,7 @@ async function launchJob(chat, text, { display, images, files, rehearse }, job) 
   // Hạn mức tháng của kết nối API: đã chạm thì không gọi API nữa (nâng hạn mức ở Kết nối).
   if (api) {
     const p = await secrets.get(chat.agent.slice(4));
-    await checkBudget(p);
+    await spend.checkBudget(p);
   }
 
   if (job.rehearse) job.uncovered = await snaps.uncovered();
@@ -803,7 +800,7 @@ async function launchJob(chat, text, { display, images, files, rehearse }, job) 
   if (chat.preamble) { display = display || text; text = chat.preamble + text; delete chat.preamble; }
   // Diễn tập: agent làm như thật, xong Hub cất các thay đổi file lại để người dùng xem rồi Áp dụng hoặc Bỏ.
   if (rehearse) { display = display || text; text = `[Chế độ diễn tập: cứ làm như thật trong workspace; khi xong, Hub cất các thay đổi file lại để người dùng xem và chọn Áp dụng hoặc Bỏ. Không chạy lệnh có tác dụng ra ngoài workspace (gửi mạng, push, cài đặt).]\n\n${text}`; }
-  await pushEvent(chat.id, { t: 'user', text: display || text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}), ...(rehearse ? { rehearse: true } : {}) });
+  await pushEvent(chat.id, { t: 'user', run: job.id, text: display || text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}), ...(rehearse ? { rehearse: true } : {}) });
   if (chat.title === 'Cuộc trò chuyện mới') chat.title = (display || text).slice(0, 60);
   chat.updated = new Date().toISOString();
   await saveChat(chat);
@@ -831,7 +828,6 @@ async function launchJob(chat, text, { display, images, files, rehearse }, job) 
   const lines = jsonLines(obj => {
     for (const ev of parseAgentLine(chat.agent, obj, job)) queue = queue.then(() => pushEvent(chat.id, ev));
   });
-  proc.stdout.setEncoding('utf8');
   proc.stdout.on('data', d => lines.write(d));
   proc.stdout.on('end', () => lines.end());
   proc.stdin.on('error', e => { if (e.code !== 'EPIPE') stderr = e.message; });
@@ -840,7 +836,6 @@ async function launchJob(chat, text, { display, images, files, rehearse }, job) 
 
   proc.on('close', (code, signal) => {
     clearTimeout(timer);
-    clearTimeout(job.killTimer);
     queue = queue.then(() => finishJob(chat, job, {
       stopped: !!job.cancelled, failed: !!code || !!signal,
       error: signal && !job.cancelled ? `Agent: ${signal}` : !signal && code !== 0 ? `Agent thoát với mã ${code}. ${stderr.trim().split('\n').slice(-3).join(' ')}` : null,
@@ -1052,6 +1047,21 @@ app.put('/api/mode', ownerOnly, wrap(async (req, res) => {
 }));
 
 // ---------- trang Kết nối: CLI agent, tài khoản Claude phụ, nhà cung cấp API ----------
+app.get('/api/run-costs', wrap(async (req, res) => {
+  const calls = new Map(), rows = [], month = monthKey();
+  for (const c of await spend.calls()) {
+    if (!c.run) continue;
+    if (!calls.has(c.run)) calls.set(c.run, []);
+    calls.get(c.run).push(c);
+  }
+  for (const f of await fsp.readdir(CHATS)) {
+    if (!f.endsWith('.json') || !ID_RE.test(f.slice(0, -5))) continue;
+    const chat = await readChat(f.slice(0, -5));
+    if (!chat || monthKey(chat.updated) < month || (chat.user && req.user?.role !== 'owner' && chat.user !== req.user?.name)) continue;
+    rows.push(...runCosts(chat, await readEvents(chat.id), calls, month));
+  }
+  res.json(rows.sort((a, b) => b.at.localeCompare(a.at)));
+}));
 app.get('/api/connections', wrap(async (req, res) => {
   refreshAccounts();
   await refreshApiAgents();
@@ -1319,8 +1329,7 @@ async function boardData() {
     const ch = evs.filter((e) => e.t === 'changes');
     const lastUser = evs.findLast((e) => e.t === 'user');
     const lastText = evs.findLast((e) => e.t === 'text');
-    const turn = evs.slice(evs.findLastIndex(e => e.t === 'user') + 1);
-    const err = turn.findLast(e => e.t === 'error') || (!turn.some(e => e.t === 'state' && e.outcome === 'success') && { text: 'Lượt chạy chưa hoàn tất' });
+    const err = turnError(evs);
     cards.push({ id: c.id, title: c.title, agent: c.agent, agentLabel: AGENTS[c.agent]?.label || c.agent, model: c.lastModel || c.model || null, kind: c.kind, context: c.context, updated: c.updated,
       column: chatColumn(c, evs), runs: ch.length, files: new Set(ch.flatMap((e) => e.files.map((f) => f.path))).size,
       ask: lastUser ? String(lastUser.text).slice(0, 200) : '', answer: lastText ? String(lastText.text).slice(0, 240) : '', error: err ? String(err.text).slice(0, 240) : '' });
@@ -1531,7 +1540,9 @@ app.post('/api/chats/:id/branch', wrap(async (req, res) => {
   await saveChat(next);
   const copy = kept.filter((e) => BRANCH_KEEP.has(e.t)).map(({ n, ...e }) => e);
   for (const n of [...copy, pick].flatMap((e) => (e.t === 'user' ? [...(Array.isArray(e.images) ? e.images : []), ...(Array.isArray(e.files) ? e.files : [])] : []))) {
-    try { await fsp.mkdir(chatFilesDir(next.id), { recursive: true }); await fsp.copyFile(path.join(chatFilesDir(chat.id), path.basename(String(n))), path.join(chatFilesDir(next.id), path.basename(String(n)))); } catch {}
+    const name = path.basename(String(n));
+    await fsp.mkdir(chatFilesDir(next.id), { recursive: true });
+    await fsp.copyFile(path.join(chatFilesDir(chat.id), name), path.join(chatFilesDir(next.id), name));
   }
   for (const e of copy) await pushEvent(next.id, e);
   await pushEvent(next.id, { t: 'branch', from: chat.id, title: chat.title, rewind, reverted: reverted.done.length, conflicts: reverted.conflicts.length });
@@ -1930,7 +1941,7 @@ Làm đúng quy trình (không sửa mã lõi trong apps/, không đụng plugin
   res.status(201).json({ chat: chat.id });
 }));
 // Skill viết plugin: xem danh sách và nội dung (ai đăng nhập cũng xem), chép ra skills/plugin/ để tự sửa.
-const skills = skillManager({ root: ROOT });
+const skills = skillManager({ root: ROOT, io: fsp });
 app.get('/api/plugin-skills', wrap(async (req, res) => { res.json({ skills: await skills.list(), dir: 'skills/plugin' }); }));
 app.get('/api/plugin-skills/:id', wrap(async (req, res) => { res.json(await skills.get(req.params.id)); }));
 app.post('/api/plugin-skills/:id/customize', wrap(async (req, res) => {
@@ -2293,8 +2304,7 @@ async function settleRoutine(r) {
   try {
     const evs = await readEvents(l.chat).catch(() => null);
     if (!evs) return (await routines.record(r.id, { ...l, state: 'failed', error: 'Không còn cuộc chat của lần chạy này', replace: true })) || r;
-    const turn = evs.slice(evs.findLastIndex(e => e.t === 'user') + 1);
-    const err = turn.findLast(e => e.t === 'error') || (!turn.some(e => e.t === 'state' && e.outcome === 'success') && { text: 'Lượt chạy chưa hoàn tất' });
+    const err = turnError(evs, { requireIdle: true });
     if (r.kind === 'news' && l.news) return await settleNews(r, l, err ? String(err.text) : '');
     const text = evs.findLast((e) => e.t === 'text')?.text || '';
     return (await routines.record(r.id, { ...l, state: err ? 'failed' : 'ok', error: err ? String(err.text) : '', text: String(text).slice(0, 300), replace: true })) || r;
@@ -2900,7 +2910,21 @@ await fsp.mkdir(path.join(ROOT, 'prompts'), { recursive: true });
 await pauseQueuesOnBoot();
 for (const [id, job] of Object.entries((await activeRuns.read()).runs)) {
   const chat = await readChat(id);
-  if (chat && chat.lastRun?.id !== job.id) await finishJob(chat, { ...job, interrupted: true, overlap: true });
+  const events = chat ? await readEvents(id) : [];
+  if (chat && !events.some(e => e.t === 'state' && e.id === job.id && e.outcome)) {
+    const plan = events.findLast(e => e.t === 'rehearsal-prepared' && e.before === job.before);
+    if (plan && !events.some(e => e.t === 'rehearsal' && e.after === plan.after)) {
+      const stashed = [], conflicts = [];
+      for (const f of plan.files) {
+        const cur = await fsp.readFile(inside(ROOT, f.path)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
+        const old = await snaps.show(plan.before, f.path);
+        if ((cur === null && old === null) || (cur && old && cur.equals(old))) stashed.push(f.path);
+        else conflicts.push({ path: f.path });
+      }
+      await pushEvent(id, { ...plan, ts: new Date().toISOString(), t: 'rehearsal', stashed, conflicts });
+    }
+    await finishJob(chat, { ...job, interrupted: true, overlap: true });
+  }
   else await activeRuns.update(d => { delete d.runs[id]; });
 }
 

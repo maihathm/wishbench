@@ -206,6 +206,7 @@ async function runAnthropic({ provider, system, messages, signal, emit, tools, b
       const m = e.error?.error?.message || e.message;
       throw new Error(sanitize(`API lỗi${e.status ? ` ${e.status}` : ''}: ${m}`, provider.key));
     }
+    if (e.status === 402) throw e;
     throw new Error(sanitize(e.message, provider.key));
   }
   return { text: texts.join('\n\n'), used, usage };
@@ -262,6 +263,7 @@ async function runOpenAI({ provider, system, messages, signal, emit, tools, befo
     }
   } catch (e) {
     if (signal.aborted || e.name === 'AbortError') throw Object.assign(new Error('aborted'), { aborted: true });
+    if (e.status === 402) throw e;
     throw new Error(sanitize(e.message, provider.key));
   }
   return { text: texts.join('\n\n'), used, usage };
