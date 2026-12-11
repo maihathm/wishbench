@@ -1,0 +1,114 @@
+const FIELD_RE = /^[A-Za-z][A-Za-z0-9_:-]*$/;
+const latex = {
+  '{\\"a}': 'ä', '{\\"o}': 'ö', '{\\"u}': 'ü', '{\\"A}': 'Ä', '{\\"O}': 'Ö', '{\\"U}': 'Ü',
+  '{\\\'e}': 'é', '{\\\'a}': 'á', '{\\\'i}': 'í', '{\\\'o}': 'ó', '{\\\'u}': 'ú',
+  '{\\`e}': 'è', '{\\`a}': 'à', '{\\~n}': 'ñ', '{\\c c}': 'ç', '{\\ss}': 'ß',
+};
+
+function unbrace(s) {
+  let out = String(s || '').trim();
+  while (out.startsWith('{') && out.endsWith('}') && balanced(out.slice(1, -1))) out = out.slice(1, -1).trim();
+  out = out.replace(/\\[a-z]+\s*\{([^{}]*)\}/gi, (_, x) => x).replace(/\\([{}%_&#])/g, '$1');
+  const accent = { "'": { a: 'á', e: 'é', i: 'í', o: 'ó', u: 'ú' }, '`': { a: 'à', e: 'è', i: 'ì', o: 'ò', u: 'ù' }, '~': { a: 'ã', n: 'ñ', o: 'õ' }, '"': { a: 'ä', e: 'ë', i: 'ï', o: 'ö', u: 'ü' }, '^': { a: 'â', e: 'ê', i: 'î', o: 'ô', u: 'û' } };
+  out = out.replace(/\\([\'`~"^])\s*([A-Za-z])/g, (_, mark, ch) => accent[mark]?.[ch.toLowerCase()] || ch);
+  for (const [a, b] of Object.entries(latex)) out = out.split(a).join(b);
+  return out.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+}
+function balanced(s) { let n = 0; for (const c of String(s)) { if (c === '{') n++; else if (c === '}' && --n < 0) return false; } return n === 0; }
+function skip(text, i) { while (i < text.length && /\s|,/.test(text[i])) i++; return i; }
+function readValue(text, start, macros) {
+  let i = skip(text, start), raw = '';
+  if (text[i] === '{') {
+    let n = 1, j = ++i;
+    for (; j < text.length && n; j++) { if (text[j] === '{') n++; else if (text[j] === '}') n--; }
+    return [text.slice(i, j - 1), j];
+  }
+  if (text[i] === '"') {
+    let j = ++i, n = 0;
+    for (; j < text.length; j++) { if (text[j] === '"' && !n) break; if (text[j] === '\\') n ^= 1; else n = 0; }
+    return [text.slice(i, j), j + 1];
+  }
+  const m = /^[^,}\s]+/.exec(text.slice(i));
+  raw = m ? m[0] : '';
+  return [macros[raw.toLowerCase()] ?? raw, i + raw.length];
+}
+
+export function parseBibtex(input) {
+  const text = String(input || ''), macros = {}, entries = [], comments = [];
+  let i = 0;
+  while (i < text.length) {
+    const at = text.indexOf('@', i);
+    if (at < 0) break;
+    const head = /^@([A-Za-z]+)\s*([({])/.exec(text.slice(at));
+    if (!head) { i = at + 1; continue; }
+    const kind = head[1].toLowerCase(), close = head[2] === '(' ? ')' : '}', open = at + head[0].length;
+    let j = open, depth = 1;
+    for (; j < text.length && depth; j++) { if (text[j] === head[2]) depth++; else if (text[j] === close) depth--; }
+    const body = text.slice(open, j - 1).trim(); i = j;
+    if (kind === 'comment' || kind === 'preamble') { comments.push(body); continue; }
+    const comma = body.indexOf(',');
+    if (kind === 'string') {
+      const eq = body.indexOf('='); if (eq < 0) continue;
+      const name = body.slice(0, eq).trim().toLowerCase();
+      const [value] = readValue(body, eq + 1, macros); macros[name] = unbrace(value); continue;
+    }
+    if (comma < 0) continue;
+    const key = body.slice(0, comma).trim();
+    const fields = {}, rest = body.slice(comma + 1); let p = 0;
+    while (p < rest.length) {
+      p = skip(rest, p); const fm = /^([A-Za-z][A-Za-z0-9_:-]*)\s*=/.exec(rest.slice(p));
+      if (!fm || !FIELD_RE.test(fm[1])) break;
+      const name = fm[1].toLowerCase(); const [value, end] = readValue(rest, p + fm[0].length, macros);
+      fields[name] = unbrace(value); p = end; while (p < rest.length && /\s|,/.test(rest[p])) p++;
+    }
+    entries.push({ key, type: kind, fields });
+  }
+  return entries;
+}
+
+export function extractArxivId(value) {
+  const s = String(value || '');
+  const m = /(?:arxiv\.org\/(?:abs|pdf|format)\/|arxiv:\s*|^)(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?(?:$|[?#/&\s])/i.exec(s.trim());
+  return m ? m[1] : '';
+}
+export function extractDoi(value) {
+  const m = /(?:doi\.org\/|doi:\s*)?(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)(?=$|[\s"'}>,])/i.exec(String(value || '').trim());
+  return m ? m[1].replace(/[.,;]+$/, '') : '';
+}
+export function normalizeTitle(value) { return String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+export function entryToCitation(entry) {
+  const f = entry.fields || {}, arxiv = extractArxivId(f.arxiv || f.eprint || f.url || ''), doi = extractDoi(f.doi || f.url || '');
+  const authors = String(f.author || '').split(/\s+and\s+/i).map((x) => unbrace(x)).filter(Boolean);
+  const year = Number(String(f.year || f.date || '').match(/\d{4}/)?.[0]) || null;
+  return { key: entry.key, type: entry.type, title: unbrace(f.title || ''), authors, year, venue: unbrace(f.journal || f.booktitle || f.publisher || ''), abstract: unbrace(f.abstract || ''), arxiv, doi, url: f.url || (doi ? `https://doi.org/${doi}` : arxiv ? `https://arxiv.org/abs/${arxiv}` : '') };
+}
+export function normalizeEntries(input) { return parseBibtex(input).map(entryToCitation).filter((x) => x.title || x.doi || x.arxiv); }
+export function findDuplicate(candidate, papers) {
+  const arxiv = extractArxivId(candidate.arxiv || candidate.url), doi = extractDoi(candidate.doi || candidate.url), title = normalizeTitle(candidate.title);
+  const list = papers || [];
+  if (arxiv) { const hit = list.find((p) => extractArxivId(p.arxiv || p.url) === arxiv); if (hit) return hit; }
+  if (doi) { const hit = list.find((p) => extractDoi(p.doi || p.url) === doi); if (hit) return hit; }
+  return title ? list.find((p) => normalizeTitle(p.title) === title) || null : null;
+}
+function keyBase(c) { const first = String(c.authors?.[0] || 'paper'); const a = (first.includes(',') ? first.split(',')[0] : first.split(/\s+/).pop()).replace(/[^A-Za-z0-9]/g, '').toLowerCase() || 'paper'; return `${a}${c.year || 'nd'}`; }
+export function bibKey(c, used = new Set()) { let k = keyBase(c), n = 2; while (used.has(k)) k = `${keyBase(c)}${n++}`; used.add(k); return k; }
+function bibValue(v) { return `{${String(v || '').replace(/([{}])/g, '\\$1')}}`; }
+export function writeBibtex(citations) {
+  const used = new Set();
+  return (citations || []).map((c) => {
+    const key = bibKey(c, used), fields = [['title', c.title], ['author', (c.authors || []).join(' and ')], ['year', c.year], ['journal', c.venue], ['doi', c.doi], ['eprint', c.arxiv], ['url', c.url], ['abstract', c.abstract]];
+    return `@article{${key},\n${fields.filter(([, v]) => v !== undefined && v !== null && String(v).trim()).map(([n, v]) => `  ${n} = ${bibValue(v)}`).join(',\n')}\n}`;
+  }).join('\n\n') + ((citations || []).length ? '\n' : '');
+}
+
+export async function fetchCitation(url, { fetchImpl = globalThis.fetch, timeoutMs = 10000, maxBytes = 1024 * 1024 } = {}) {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !['export.arxiv.org', 'api.crossref.org'].includes(u.hostname)) throw new Error('Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS');
+  const res = await fetchImpl(u, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json, application/atom+xml' } });
+  if (res.status >= 300 && res.status < 400) throw new Error('Nguồn trích dẫn chuyển hướng không được phép');
+  if (!res.ok) throw new Error(`Không lấy được dữ liệu trích dẫn (${res.status})`);
+  const len = Number(res.headers.get('content-length') || 0); if (len > maxBytes) throw new Error('Dữ liệu trích dẫn quá lớn');
+  const reader = res.body?.getReader(); let out = '', total = 0;
+  if (reader) { for (;;) { const x = await reader.read(); if (x.done) break; total += x.value.byteLength; if (total > maxBytes) throw new Error('Dữ liệu trích dẫn quá lớn'); out += new TextDecoder().decode(x.value); } } else { out = await res.text(); if (Buffer.byteLength(out) > maxBytes) throw new Error('Dữ liệu trích dẫn quá lớn'); }
+  return out;
+}

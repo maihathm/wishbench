@@ -21,6 +21,8 @@ import { pluginManager, PERM_LABEL } from './core/plugins.mjs';
 import { createMarket } from './core/market.mjs';
 import { skillManager } from './core/skills.mjs';
 import { search as searchFiles } from './core/search.mjs';
+import { normalizeEntries, extractArxivId, extractDoi, findDuplicate, writeBibtex, fetchCitation } from './core/citations.mjs';
+import { trashStore } from './core/trash.mjs';
 import { snapshots } from './core/snapshots.mjs';
 import { claudeUsage, codexUsage, agyUsage } from './core/usage.mjs';
 import { readLimits as claudeLimits, statuslineState, install as installStatusline, uninstall as uninstallStatusline } from '../tools/claude-statusline.mjs';
@@ -55,6 +57,7 @@ const INBOX = path.join(ROOT, 'inbox');
 const LOG = path.join(ROOT, 'activity.log');
 const SHARE_BASE = (process.env.SHARE_BASE_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '');
 const shares = shareStore(ROOT);
+const trash = trashStore(ROOT);
 const shareVersions = versionStore(shares.SHARES);
 const shareComments = commentStore(shares.SHARES);
 const MAX_RUNNING = 3;
@@ -158,6 +161,8 @@ async function readPaper(slug, full = false) {
     year: meta.year ?? null,
     venue: meta.venue || '',
     url: meta.url || '',
+    doi: meta.doi || '',
+    arxiv: meta.arxiv || extractArxivId(meta.url || ''),
     tags: Array.isArray(meta.tags) ? meta.tags.map(String) : [],
     status: ['todo', 'reading', 'done'].includes(meta.status) ? meta.status : 'todo',
     star: !!meta.star,
@@ -165,6 +170,7 @@ async function readPaper(slug, full = false) {
     added: meta.added ? String(meta.added) : '',
     last_read: meta.last_read ? String(meta.last_read) : '',
     summary: meta.summary || '',
+    abstract: meta.abstract || '',
     public: meta.public === true,
     hasPdf: await exists(path.join(dir, 'paper.pdf')),
     noteCount: notes.length,
@@ -1708,6 +1714,9 @@ app.get('/api/fs', wrap(async (req, res) => {
   const dir = path.posix.dirname(rel);
   res.json({ type: 'file', path: rel, dir, roots: BROWSE_ROOTS, writable: canWriteIn(dir), entries: await listDir(path.dirname(abs), dir) });
 }));
+app.get('/api/trash', wrap(async (req, res) => { res.json(await trash.list()); }));
+app.get('/api/trash/content', wrap(async (req, res) => { res.type('text/plain; charset=utf-8').send(await trash.read(String(req.query.path || ''))); }));
+app.post('/api/trash/restore', wrap(async (req, res) => { const restored = await trash.restore(String(req.body?.path || '')); await appendLog('Bạn', `Khôi phục ${restored} từ thùng rác`); res.json({ path: restored }); }));
 const RAW_TYPE = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
   '.md': 'text/plain; charset=utf-8', '.markdown': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.yaml': 'text/plain; charset=utf-8', '.yml': 'text/plain; charset=utf-8',
   '.json': 'text/plain; charset=utf-8', '.jsonl': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.bib': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8' };
@@ -2128,6 +2137,65 @@ app.get('/api/search', wrap(async (req, res) => {
   const r = await searchFiles(ROOT, q, { limit: 12, budgetMs: 1200, content: q.length >= 3 });
   res.json({ hits: r.hits, truncated: r.truncated });
 }));
+app.get('/api/wiki/resolve', wrap(async (req, res) => {
+  const target = String(req.query.target || '').trim().slice(0, 120);
+  if (!target || /[\\/\0]/.test(target)) throw httpError(400, 'Liên kết không hợp lệ');
+  if (SLUG_RE.test(target) && await exists(path.join(PAPERS, target, 'meta.yaml'))) return res.json({ exists: true, href: `#/p/${encodeURIComponent(target)}` });
+  const note = `notes/${target}.md`;
+  res.json({ exists: await exists(inside(ROOT, note)), href: `#/files/${note.split('/').map(encodeURIComponent).join('/')}` });
+}));
+app.get('/api/wiki/backlinks', wrap(async (req, res) => {
+  const target = String(req.query.target || '').trim().slice(0, 120);
+  if (!target) return res.json({ links: [] });
+  const r = await searchFiles(ROOT, target, { limit: 100, budgetMs: 1200, content: true });
+  const needle = `[[${target}`.toLowerCase();
+  res.json({ links: r.hits.filter((h) => h.kind === 'text' && h.text.toLowerCase().includes(needle)).map((h) => ({ path: h.path, line: h.line, text: h.text })) });
+}));
+
+async function paperListForDupes() { return Promise.all((await fsp.readdir(PAPERS, { withFileTypes: true })).filter((d) => d.isDirectory() && SLUG_RE.test(d.name)).map((d) => readPaper(d.name))); }
+function citationFromInput(x) {
+  return { title: String(x.title || '').trim(), authors: Array.isArray(x.authors) ? x.authors.map(String) : [], year: Number(x.year) || null, venue: String(x.venue || ''), abstract: String(x.abstract || ''), doi: extractDoi(x.doi || x.url || ''), arxiv: extractArxivId(x.arxiv || x.url || ''), url: String(x.url || '') };
+}
+app.post('/api/citations/preview', wrap(async (req, res) => {
+  const source = String(req.body?.source || '').trim();
+  if (!source) throw httpError(400, 'Dán arXiv id, DOI, link hoặc BibTeX');
+  let items = normalizeEntries(source);
+  const arxiv = extractArxivId(source), doi = extractDoi(source);
+  if (!items.length && (arxiv || doi || /^https?:\/\//i.test(source))) {
+    try {
+      if (arxiv) {
+        const xml = await fetchCitation(`https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxiv)}`);
+        const entry = /<entry>([\s\S]*?)<\/entry>/.exec(xml)?.[1] || '';
+        const get = (n) => (new RegExp(`<${n}[^>]*>([\\s\\S]*?)<\/${n}>`).exec(entry)?.[1] || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+        items = [{ title: get('title'), authors: [...entry.matchAll(/<author>\s*<name>([\s\S]*?)<\/name>/g)].map((m) => m[1].trim()), year: Number(get('published').slice(0, 4)) || null, venue: 'arXiv', abstract: get('summary'), arxiv, doi: '', url: `https://arxiv.org/abs/${arxiv}` }];
+      } else {
+        const raw = await fetchCitation(`https://api.crossref.org/works/${encodeURIComponent(doi)}`);
+        const d = JSON.parse(raw).message || {}, title = d.title?.[0] || '';
+        items = [{ title, authors: (d.author || []).map((a) => [a.given, a.family].filter(Boolean).join(' ')), year: Number((d.published?.['date-parts']?.[0] || [])[0]) || null, venue: d['container-title']?.[0] || '', abstract: d.abstract || '', doi, arxiv: '', url: d.URL || `https://doi.org/${doi}` }];
+      }
+    } catch (e) { throw httpError(502, `Không lấy được trích dẫn. Bạn có thể dán BibTeX khi offline. ${e.message}`); }
+  }
+  if (!items.length) throw httpError(400, 'Không nhận ra BibTeX hoặc mã trích dẫn');
+  const papers = await paperListForDupes();
+  res.json({ items: items.map((x) => { const c = citationFromInput(x); const duplicate = findDuplicate(c, papers); return { ...c, duplicate: duplicate ? { slug: duplicate.slug, title: duplicate.title } : null }; }) });
+}));
+app.post('/api/citations/create', wrap(async (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (!items.length) throw httpError(400, 'Chưa có paper để tạo');
+  const papers = await paperListForDupes(), created = [], skipped = [];
+  for (const raw of items) {
+    const c = citationFromInput(raw), duplicate = findDuplicate(c, [...papers, ...created]);
+    if (duplicate) { skipped.push({ title: c.title, slug: duplicate.slug }); continue; }
+    const last = c.authors[0] ? c.authors[0].split(/\s+/).pop() : 'unknown';
+    let slug = `${c.year || 'nd'}-${String(last).toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${String(c.title || 'paper').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32)}`.replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'paper';
+    while (await exists(path.join(PAPERS, slug))) slug = `${slug}-${rand(2)}`;
+    const dir = paperDir(slug); await fsp.mkdir(path.join(dir, 'photos'), { recursive: true });
+    const meta = { title: c.title || slug, authors: c.authors, year: c.year, venue: c.venue, abstract: c.abstract, doi: c.doi, arxiv: c.arxiv, url: c.url, tags: [], status: 'todo', star: false, progress: {}, added: today(), last_read: '', summary: c.abstract || '' };
+    await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta)); await fsp.writeFile(path.join(dir, 'notes.md'), '');
+    const p = await readPaper(slug); created.push(p); await appendLog('Bạn', `Thêm paper: ${c.title}`);
+  }
+  res.status(201).json({ created, skipped });
+}));
 
 app.get('/api/papers', wrap(async (req, res) => {
   const dirs = await fsp.readdir(PAPERS, { withFileTypes: true });
@@ -2140,14 +2208,24 @@ app.get('/api/papers', wrap(async (req, res) => {
   res.json(list);
 }));
 
+app.get('/api/papers/export.bib', wrap(async (req, res) => {
+  const wanted = String(req.query.slugs || '').split(',').filter(Boolean), papers = await paperListForDupes();
+  const out = wanted.length ? papers.filter((p) => wanted.includes(p.slug)) : papers;
+  res.type('application/x-bibtex').set('Content-Disposition', 'attachment; filename="wishbench.bib"').send(writeBibtex(out));
+}));
+
 app.get('/api/papers/:slug', wrap(async (req, res) => {
   const p = await readPaper(req.params.slug, true);
   if (!p) throw httpError(404, 'Không tìm thấy paper');
   res.json(p);
 }));
+app.get('/api/papers/:slug/bibtex', wrap(async (req, res) => {
+  const p = await readPaper(req.params.slug); if (!p) throw httpError(404, 'Không tìm thấy paper');
+  res.type('text/plain; charset=utf-8').send(writeBibtex([p]));
+}));
 
 app.post('/api/papers', wrap(async (req, res) => {
-  const { title, url, authors, year, venue, tags, agent, model, effort } = req.body || {};
+  const { title, url, authors, year, venue, tags, doi, arxiv, abstract, agent, model, effort } = req.body || {};
   if (!title && !url) throw httpError(400, 'Nhập tiêu đề hoặc link');
   if (!title) {
     if (!/^https?:\/\//i.test(url)) throw httpError(400, 'Link phải bắt đầu bằng http(s)://');
@@ -2163,7 +2241,7 @@ app.post('/api/papers', wrap(async (req, res) => {
   await fsp.mkdir(path.join(dir, 'photos'), { recursive: true });
   const meta = {
     title, authors: auths, year: y, venue: venue || '', url: url || '',
-    tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((s) => s.trim()).filter(Boolean),
+    tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((s) => s.trim()).filter(Boolean), doi: doi || '', arxiv: arxiv || extractArxivId(url || ''), abstract: abstract || '',
     status: 'todo', star: false, progress: {}, added: today(), last_read: '', summary: '',
   };
   await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta));
@@ -2192,6 +2270,9 @@ app.patch('/api/papers/:slug', wrap(async (req, res) => {
     }
   }
   if (typeof b.url === 'string') patch.url = b.url.trim();
+  if (typeof b.doi === 'string') patch.doi = extractDoi(b.doi);
+  if (typeof b.arxiv === 'string') patch.arxiv = extractArxivId(b.arxiv);
+  if (typeof b.abstract === 'string') patch.abstract = b.abstract.slice(0, 20000);
   if (typeof b.venue === 'string') patch.venue = b.venue.trim();
   if (b.year !== undefined && Number.isFinite(+b.year)) patch.year = +b.year;
   await updateMeta(req.params.slug, patch);

@@ -4,10 +4,12 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
-export const SEARCH_ROOTS = ['notes', 'papers', 'research', 'inbox', 'blog', 'cv', 'views', 'shares', 'memory', 'plugins'];
-const TEXT_EXT = new Set(['.md', '.markdown', '.txt', '.yaml', '.yml', '.json', '.bib', '.csv', '.tex', '.html', '.htm']);
+export const SEARCH_ROOTS = ['notes', 'papers', 'research', 'inbox', 'blog', 'cv', 'views', 'shares', 'memory', 'plugins', 'chats'];
+const TEXT_EXT = new Set(['.md', '.markdown', '.txt', '.yaml', '.yml', '.json', '.jsonl', '.bib', '.csv', '.tex', '.html', '.htm']);
 const SKIP_DIRS = new Set(['_site', 'node_modules', 'pdf', 'photos', 'data', '_data']);
 const MAX_FILE = 1024 * 1024;
+const CACHE_MAX = 5000;
+const cache = new Map();
 
 export const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 
@@ -43,18 +45,25 @@ export async function search(root, query, { roots = SEARCH_ROOTS, limit = 30, bu
       let st;
       try { st = await fsp.stat(path.join(root, rel)); } catch { continue; }
       if (st.size > MAX_FILE) continue;
-      const text = await fsp.readFile(path.join(root, rel), 'utf8').catch(() => '');
+      const old = cache.get(`${root}\0${rel}`);
+      const key = `${root}\0${rel}`;
+      let text, ft, lines, flines;
+      if (old && old.size === st.size && old.mtimeMs === st.mtimeMs) ({ text, ft, lines, flines } = old);
+      else {
+        text = await fsp.readFile(path.join(root, rel), 'utf8').catch(() => '');
+        ft = fold(text); lines = text.split('\n'); flines = ft.split('\n');
+        cache.set(key, { text, ft, lines, flines, size: st.size, mtimeMs: st.mtimeMs });
+        if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+      }
       scanned++;
-      const ft = fold(text);
       if (!terms.every((t) => ft.includes(t))) continue;
       // Dòng tốt nhất: chứa nhiều từ nhất.
-      const lines = text.split('\n'), flines = ft.split('\n');
       let best = -1, bestN = 0;
       for (let i = 0; i < flines.length; i++) {
         const n = terms.filter((t) => flines[i].includes(t)).length;
         if (n > bestN) { best = i; bestN = n; if (n === terms.length) break; }
       }
-      const title = /^title:\s*(.+)$/m.exec(text)?.[1] || /^#\s+(.+)$/m.exec(text)?.[1] || '';
+      const title = /^title:\s*(.+)$/m.exec(text)?.[1] || /^"title"\s*:\s*"([^"]+)/m.exec(text)?.[1] || /^#\s+(.+)$/m.exec(text)?.[1] || '';
       hits.push({ path: rel, line: best + 1, text: (lines[best] || '').trim().slice(0, 200), title: title.replace(/^["']|["']$/g, '').slice(0, 160), score: bestN * 10 + (terms.some((t) => fold(title).includes(t)) ? 15 : 0) + (top === 'notes' || top === 'papers' ? 3 : 0), kind: 'text' });
     }
     if (truncated) break;

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
 import { search, fold } from '../core/search.mjs';
+import { writeBibtex } from '../core/citations.mjs';
 import { pluginManager, statusText, PERM_LABEL, ID_RE } from '../core/plugins.mjs';
 import { research } from '../research.js';
 import { claudeUsage, codexUsage, agyUsage } from '../core/usage.mjs';
@@ -37,7 +38,7 @@ async function appendLog(who, msg) { await fsp.appendFile(path.join(ROOT, 'activ
 const HELP = {
   '': `mynas <lệnh> [--json]   (gốc: ${ROOT})
 Đọc:   status | search <từ…> [--in papers,notes] | papers [--status reading] [--tag x] [-q từ]
-       paper <slug> | context [pipeline] | ideas [pipeline] [--status kill] | rejected [pipeline]
+       paper <slug> | bib [slug…] | context [pipeline] | ideas [pipeline] [--status kill] | rejected [pipeline]
        memory | inbox | gpu | usage
 Ghi:   note <slug> <văn bản|-> | paper add <arxiv-id|url> [--pdf] | memory propose <slug> --type project --desc "…" (thân từ stdin)
        log "<việc đã làm>" [--agent codex]
@@ -46,6 +47,7 @@ Chi tiết: mynas help <lệnh>   (ví dụ: mynas help plugin, mynas help layer
   search: 'mynas search <từ…> [--in notes,papers,research,inbox,blog,cv,views,shares,memory,plugins] [--limit 20]\nKhông dấu, không phân biệt hoa thường, mọi từ phải có. In: đường dẫn:dòng  đoạn khớp.',
   papers: 'mynas papers [--status todo|reading|done] [--tag ssm] [-q từ] [--star]\nIn: slug  năm  trạng thái  tiêu đề  [tag]',
   paper: 'mynas paper <slug>          xem meta, tóm tắt, 3 ghi chú gần nhất\nmynas paper add <arxiv-id|https://arxiv.org/abs/…> [--pdf] [--tags a,b]\nmynas paper add <url> --title "…" --authors "A, B" --year 2024 [--venue …]\nTạo papers/<slug>/ đúng định dạng CLAUDE.md; --pdf tải PDF qua apps/tools/fetch-file.mjs.',
+  bib: 'mynas bib [slug…]             xuất BibTeX cho các paper đã chọn, hoặc toàn bộ thư viện',
   note: 'mynas note <slug> "<văn bản>"   hoặc   … | mynas note <slug> -\nThêm mục "## <ngày> · agent" vào cuối papers/<slug>/notes.md. Không sửa mục cũ.',
   context: 'mynas context [pipeline]\nBối cảnh một pipeline nghiên cứu (research/<id>/): trạng thái, lane đang chạy, việc chặn, câu hỏi chờ, idea dương tính, quyết định gần đây. Đọc cái này trước khi đề xuất hướng mới.',
   ideas: 'mynas ideas [pipeline] [--status run|pos|kill|stop|hold] [-q từ] [--limit 50]',
@@ -77,7 +79,7 @@ async function allPapers() {
   for (const d of await fsp.readdir(path.join(ROOT, 'papers'), { withFileTypes: true }).catch(() => [])) {
     if (!d.isDirectory() || !SLUG_RE.test(d.name)) continue;
     const m = await readMeta(d.name);
-    if (m) out.push({ slug: d.name, title: String(m.title || d.name), year: m.year ?? '', status: ['todo', 'reading', 'done'].includes(m.status) ? m.status : 'todo', tags: Array.isArray(m.tags) ? m.tags.map(String) : [], star: !!m.star, summary: m.summary || '', url: m.url || '', progress: m.progress || null });
+    if (m) out.push({ slug: d.name, title: String(m.title || d.name), authors: Array.isArray(m.authors) ? m.authors.map(String) : m.authors ? [String(m.authors)] : [], year: m.year ?? '', venue: m.venue || '', doi: m.doi || '', arxiv: m.arxiv || '', abstract: m.abstract || '', status: ['todo', 'reading', 'done'].includes(m.status) ? m.status : 'todo', tags: Array.isArray(m.tags) ? m.tags.map(String) : [], star: !!m.star, summary: m.summary || '', url: m.url || '', progress: m.progress || null });
   }
   return out.sort((a, b) => String(b.year).localeCompare(String(a.year)) || a.slug.localeCompare(b.slug));
 }
@@ -161,6 +163,14 @@ switch (cmd) {
     const q = flags.q || sub;
     if (q) { const t = fold(q); ps = ps.filter((p) => fold(`${p.title} ${p.slug} ${p.tags.join(' ')} ${p.summary}`).includes(t)); }
     print(ps.length ? ps.map((p) => `${p.slug}  ${p.year}  ${p.status}${p.star ? ' ★' : ''}  ${cut(p.title, 80)}${p.tags.length ? `  [${p.tags.join(', ')}]` : ''}`).join('\n') : 'Không có paper khớp.', ps);
+    break;
+  }
+
+  case 'bib': {
+    const ps = await allPapers();
+    const chosen = pos.slice(1).filter((s) => SLUG_RE.test(s));
+    const out = chosen.length ? ps.filter((p) => chosen.includes(p.slug)) : ps;
+    print(writeBibtex(out), { bibtex: writeBibtex(out), count: out.length });
     break;
   }
 
