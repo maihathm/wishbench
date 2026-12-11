@@ -14,7 +14,12 @@
     parent.postMessage({ mynas: 1, id, ...msg }, '*');
     if (timeoutMs > 0) setTimeout(() => { if (pending.has(id)) { pending.delete(id); no(new Error('Hub did not respond')); } }, timeoutMs);
   });
+  let lang = new URLSearchParams(location.search).get('lang') || navigator.language.split('-')[0] || 'en';
+  let theme = null;
+  const listeners = new Set();
   window.mynas = {
+    get lang() { return lang; },
+    onTheme(fn) { listeners.add(fn); if (theme) fn(theme); return () => listeners.delete(fn); },
     api: (path, { method = 'GET', json } = {}) => call({ op: 'api', path: String(path), method, json }),
     cmd: (name, args = []) => call({ op: 'cmd', name, args }),
     agents: () => call({ op: 'agents' }),
@@ -30,6 +35,8 @@
     if (e.source !== parent) return;
     const d = e.data || {};
     if (d.theme) {
+      lang = d.lang || lang;
+      document.documentElement.lang = lang;
       const r = document.documentElement.style;
       for (const [k, v] of Object.entries(d.theme)) r.setProperty(k, v);
       document.documentElement.style.colorScheme = d.dark ? 'dark' : 'light';
@@ -38,6 +45,8 @@
         st.textContent = 'body{margin:0;padding:14px;background:var(--surface);color:var(--text);font:14px/1.6 var(--font)}button,input,select,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px 10px}button{cursor:pointer}a{color:var(--accent)}';
         document.head.prepend(st);
       }
+      theme = { dark: !!d.dark, vars: d.theme };
+      for (const fn of listeners) fn(theme);
     }
     const w = pending.get(d.id);
     if (!w || !d.mynasReply) return;

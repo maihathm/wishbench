@@ -1884,22 +1884,33 @@ const plug = pluginManager({ root: ROOT, appendLog });
 process.on('exit', () => plug.stopAll());
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { plug.stopAll(); process.exit(0); });
 const market = createMarket({ proposedDir: plug.PROPOSED, installedDir: plug.DIR, appendLog });
+// Owner operations for one installation must finish in order (including provenance and trash moves).
+const pluginWrites = new Map();
+function pluginWrite(id, fn) {
+  const next = (pluginWrites.get(id) || Promise.resolve()).catch(() => {}).then(fn);
+  pluginWrites.set(id, next);
+  return next.finally(() => { if (pluginWrites.get(id) === next) pluginWrites.delete(id); });
+}
 app.get('/api/plugins', wrap(async (req, res) => {
-  // source: plugin tải từ chợ (luôn coi là chưa kiểm duyệt).
-  const src = market.sources();
-  const installed = (await plug.list()).map(({ dir, ...p }) => ({ ...p, source: p.builtin ? null : src[p.id] || null }));
-  const proposed = (await plug.proposals()).map((p) => ({ ...p, source: src[p.id] || null }));
-  res.json({ installed, proposed, perms: PERM_LABEL });
+  const installed = (await plug.list()).map(({ dir, ...p }) => p);
+  const proposed = (await plug.proposals()).map(p => ({ ...p, source: market.pendingSource(p.id, p.sha) }));
+  res.json({ installed, proposed, removed: plug.removed(), perms: PERM_LABEL });
 }));
-// Chợ plugin: xem danh sách (ai đăng nhập cũng xem được), tải về Chờ duyệt (chỉ chủ Hub). Không tự bật plugin.
 app.get('/api/market', wrap(async (req, res) => {
   const d = await market.list({ fresh: req.query.fresh === '1' });
-  const installed = new Set((await plug.list()).map((p) => p.id));
-  const proposed = new Set((await plug.proposals()).map((p) => p.id));
-  res.json({ ...d, plugins: d.plugins.map((p) => ({ ...p, trust: 'untrusted', state: proposed.has(p.id) ? 'proposed' : installed.has(p.id) ? 'installed' : 'available' })) });
+  const installed = new Map((await plug.list()).map(p => [p.id, p]));
+  const proposed = new Set((await plug.proposals()).map(p => p.id));
+  res.json({ ...d, plugins: d.plugins.map(p => {
+    const current = installed.get(p.id), src = current?.source;
+    const sameSource = src && src.market === p.market && src.repo === p.repo && src.path === p.path;
+    const updated = sameSource ? src.commit !== p.commit : !src && !current?.builtin && market.legacyListing(p.id, p);
+    const state = proposed.has(p.id) ? 'proposed' : !current ? 'available' : updated ? 'update' : 'installed';
+    return { ...p, trust: 'untrusted', state };
+  }) });
 }));
 app.post('/api/market/install', ownerOnly, wrap(async (req, res) => {
-  const r = await market.install({ market: String(req.body?.market || ''), id: String(req.body?.id || '') }, req.user?.name || '');
+  const id = String(req.body?.id || '');
+  const r = await pluginWrite(id, () => market.install({ market: String(req.body?.market || ''), commit: req.body?.commit, id }, req.user?.name || ''));
   res.status(201).json(r);
 }));
 app.post('/api/plugins/build', wrap(async (req, res) => {
@@ -1932,11 +1943,27 @@ app.post('/api/plugin-skills/:id/customize', wrap(async (req, res) => {
 }));
 app.get('/api/plugins/:id/files', wrap(async (req, res) => { res.json(await plug.files(req.params.id, { proposed: req.query.proposed === '1' })); }));
 app.post('/api/plugins/:id/approve', ownerOnly, wrap(async (req, res) => {
-  const { dir, ...p } = await plug.approve(req.params.id, { fromInstalled: !req.body?.proposed, sha: req.body?.sha });
+  const id = req.params.id, sha = req.body?.sha, proposed = !!req.body?.proposed;
+  const { dir, ...p } = await pluginWrite(id, async () => {
+    const source = proposed ? market.pendingSource(id, sha) : (await plug.get(id)).source;
+    const result = await plug.approve(id, { fromInstalled: !proposed, sha, source });
+    if (proposed) market.clearPending(id, true);
+    return result;
+  });
   res.json(p);
 }));
-app.post('/api/plugins/:id/reject', ownerOnly, wrap(async (req, res) => { await plug.reject(req.params.id); res.json({ ok: true }); }));
-app.post('/api/plugins/:id/enable', ownerOnly, wrap(async (req, res) => { await plug.setEnabled(req.params.id, !!req.body?.on); res.json({ ok: true }); }));
+app.post('/api/plugins/:id/reject', ownerOnly, wrap(async (req, res) => {
+  const id = req.params.id;
+  await pluginWrite(id, async () => { await plug.reject(id); market.clearPending(id); });
+  res.json({ ok: true });
+}));
+for (const action of ['uninstall', 'restore', 'enable']) {
+  app.post('/api/plugins/:id/' + action, ownerOnly, wrap(async (req, res) => {
+    const id = req.params.id;
+    await pluginWrite(id, () => action === 'enable' ? plug.setEnabled(id, !!req.body?.on) : plug[action](id));
+    res.json({ ok: true });
+  }));
+}
 app.post('/api/plugins/:id/cmd', wrap(async (req, res) => {
   const r = await plug.rpc(req.params.id, { type: 'command', name: String(req.body?.name || ''), args: Array.isArray(req.body?.args) ? req.body.args.map(String).slice(0, 20) : [] });
   if (!r.ok || r.status >= 400) return res.status(r.status || 500).json({ error: r.error || 'Plugin lỗi' });
@@ -1953,16 +1980,10 @@ app.all('/api/plugins/:id/x/*rest', wrap(async (req, res) => {
 // Giao diện plugin: luôn chạy trong iframe sandbox (origin riêng), chỉ nói chuyện với Hub qua plugin-bridge.js.
 const PLUGIN_UI_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-forms allow-popups allow-downloads";
 app.get('/plugins/:id/ui{/*rest}', wrap(async (req, res) => {
-  const p = (await plug.list()).find((x) => x.id === req.params.id);
-  if (!p || p.status !== 'ok' || !p.ui) return res.status(404).send('Plugin chưa bật');
-  const uiDir = path.join(p.dir, path.posix.dirname(p.ui));
-  const rel = [].concat(req.params.rest || []).join('/') || path.posix.basename(p.ui);
-  const file = path.resolve(uiDir, rel);
-  if (!file.startsWith(uiDir + path.sep) || rel.split('/').some((x) => x.startsWith('.')) || path.relative(p.dir, file).split(path.sep)[0] === 'data') return res.status(400).send('Đường dẫn không hợp lệ');
-  const st = await fsp.lstat(file).catch(() => null);
-  if (!st?.isFile()) return res.status(404).send('Không có file');
-  res.set({ 'Content-Security-Policy': PLUGIN_UI_CSP, 'Cache-Control': 'no-store' });
-  res.sendFile(file);
+  const asset = await plug.uiAsset(req.params.id, [].concat(req.params.rest || []).join('/'));
+  const csp = asset.inline ? PLUGIN_UI_CSP : PLUGIN_UI_CSP.replace("script-src 'self' 'unsafe-inline'", "script-src 'self'");
+  res.set({ 'Content-Security-Policy': csp, 'Cache-Control': 'no-store' });
+  res.type(path.extname(asset.name)).send(asset.bytes);
 }));
 
 // ---------- sổ dùng quota theo agent/tài khoản (log cục bộ của từng CLI + số lần chạy qua Hub) ----------

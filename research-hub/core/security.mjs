@@ -55,7 +55,8 @@ export function securityChecks({ authMode, loopback, https, totp, devMode, links
   add(https ? 'https' : 'http', https ? 'ok' : 'warn');
   const open = links.filter((l) => l.state === 'active' && !l.password && !l.expires).length;
   add(open ? 'links-open' : 'links', open ? 'warn' : 'ok', open);
-  const risky = plugins.filter((p) => p.status === 'ok' && !p.builtin && p.permissions.includes('net') && p.permissions.some((x) => /^(read|write):/.test(x))).length;
+  const risky = plugins.filter((p) => p.status === 'ok' && !p.builtin && p.permissions.includes('net')
+    && p.hosts?.length !== 0 && p.permissions.some((x) => /^(read|write):/.test(x))).length;
   add(risky ? 'plugins-risky' : 'plugins', risky ? 'warn' : 'ok', risky);
   if (devMode) add('dev', 'warn');
   if (process.getuid?.() === 0) add('root', 'warn');

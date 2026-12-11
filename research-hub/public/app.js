@@ -1,3 +1,4 @@
+import { localizePlugin, pluginReviewUI, pluginApiPath } from './plugin-review.js';
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
 import { mountSecurity } from './security.js';
 
@@ -81,7 +82,7 @@ async function api(path, opts = {}) {
   if (opts.json !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
   if (opts.form) init.body = opts.form;
   const r = await fetch(path, init);
-  const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
+  const data = r.headers.get('content-type')?.includes('json') ? await r.json() : opts.pluginText && r.ok && r.headers.get('content-type')?.startsWith('text/plain') ? await r.text() : null;
   // Phiên hết hạn hoặc bị đăng xuất ở nơi khác: tải lại để hiện màn hình đăng nhập.
   if (r.status === 401 && data?.auth && !document.body.classList.contains('authmode')) { location.reload(); }
   if (!r.ok) throw Object.assign(new Error(trServer(data?.error) || __('Lỗi {0}', [r.status])), { status: r.status, data });
@@ -3889,6 +3890,7 @@ const PSTATUS = { ok: [__("Đang bật"), 'ok'], disabled: [__("Đã tắt"), ''
 let pluginCache = null;
 async function loadPluginNav() {
   try { pluginCache = await api('/api/plugins'); } catch { return; }
+  pluginCache.installed = pluginCache.installed.map(p => localizePlugin(p, LANG));
   const nav = document.querySelector('.top nav');
   nav.querySelectorAll('[data-plugin]').forEach((a) => a.remove());
   const anchor = nav.querySelector('[data-nav="plugins"]');
@@ -3900,7 +3902,7 @@ async function loadPluginNav() {
   if (n) anchor.insertAdjacentHTML('beforeend', `<span class="nbadge">${n}</span>`);
 }
 function codeView(files, current) {
-  return `<div class="codev"><div class="seg" style="flex-wrap:wrap">${files.map((f, i) => `<button type="button" data-cf="${i}" aria-pressed="${i === 0}">${esc(f.path)}${current && current[f.path] == null ? __(" (mới)") : current && current[f.path] !== f.text ? __(" (đổi)") : ''}</button>`).join('')}</div><div class="cfbody" id="cfbody"></div></div>`;
+  return `<div class="codev"><div class="seg" style="flex-wrap:wrap">${files.map((f, i) => `<button type="button" data-cf="${i}" aria-pressed="${i === 0}">${esc(f.path)}${f.deleted ? __(' (đã bỏ)') : current && !Object.hasOwn(current, f.path) ? __(" (mới)") : current && current[f.path] !== f.text ? __(" (đổi)") : ''}</button>`).join('')}</div><div class="cfbody" id="cfbody"></div></div>`;
 }
 function mountCode(box, files, current) {
   const show = (i) => {
@@ -3919,81 +3921,109 @@ async function renderPlugins() {
   let d;
   try { d = await api('/api/plugins'); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const agents = availableAgents();
-  const perm = (p) => `<span class="pill ${p === 'net' || /^write:/.test(p) ? 'warn' : ''}" title="${esc(trServer(d.perms[p]) || p)}">${esc(p)}</span>`;
-  // Plugin từ chợ: luôn gắn nhãn chưa kiểm duyệt, kèm repo@commit để người dùng tự đối chiếu.
-  const srcLink = (s) => `https://github.com/${s.repo}/tree/${s.commit}${s.path ? `/${s.path}` : ''}`;
-  const untrusted = (s) => s ? `<div class="row small mkt-src"><span class="pill bad" title="${esc(__("Chưa ai kiểm duyệt plugin này. Hãy tự đọc mã."))}">${__("Chưa kiểm duyệt")}</span><span class="muted">${__("Từ chợ:")} <a href="${esc(srcLink(s))}" target="_blank" rel="noopener noreferrer" class="mono">${esc(s.repo)}@${esc(s.commit.slice(0, 7))}</a></span></div>` : '';
-  const risk = (perms) => {
-    const net = perms.includes('net'), rd = perms.some((x) => /^read:/.test(x)), wr = perms.some((x) => /^write:/.test(x));
-    if (net && (rd || wr)) return `<span class="pill bad">${__("Rủi ro cao: đọc dữ liệu và gọi mạng")}</span>`;
-    if (net) return `<span class="pill warn">${__("Có gọi mạng")}</span>`;
-    if (wr) return `<span class="pill warn">${__("Ghi vào dữ liệu của bạn")}</span>`;
-    if (rd) return `<span class="pill">${__("Chỉ đọc dữ liệu")}</span>`;
-    return `<span class="pill ok">${__("Không xin quyền")}</span>`;
+  const isOwner = auth.mode === 'none' || auth.user?.role === 'owner';
+  const review = pluginReviewUI(__, esc);
+  const perm = (key) => {
+    const areas = { drafts: 'blog/_drafts', papers: 'papers', notes: 'notes', inbox: 'inbox', views: 'views' };
+    const label = key.startsWith('write:') ? __("Đọc và ghi {0}", [(areas[key.slice(6)] || key.slice(6)) + '/']) : trServer(d.perms[key]) || key;
+    return `<span class="pill ${key === 'net' || key.startsWith('write:') ? 'warn' : ''}" title="${esc(key)}">${esc(label)}</span>`;
   };
+  d.installed = d.installed.map(p => localizePlugin(p, LANG));
+  d.proposed = d.proposed.map(p => localizePlugin(p, LANG));
   view.innerHTML = `
-    <div class="card" style="margin-bottom:12px">
-      <b>${__("Thêm tính năng bằng agent")}</b>
-      <p class="small muted" style="margin:4px 0 8px">${__("Mô tả điều bạn muốn. Agent viết một plugin vào <code>plugins/_proposed/</code>, tự kiểm tra trong sandbox; bạn đọc mã và quyền rồi mới duyệt. Plugin dùng được trên giao diện và qua lệnh <code>mynas plugin run</code> cho agent.")}</p>
-      <textarea id="pwant" rows="3" style="width:100%" placeholder="${esc(__("Ví dụ: Trang theo dõi deadline hội nghị, đọc từ notes/deadlines.yaml, đếm ngược và cảnh báo khi còn dưới 14 ngày"))}"></textarea>
-      <div class="row skrow small" style="margin-top:8px"><label for="pskill">${__("Cách code:")}</label><select id="pskill"></select><button class="small" id="pskview">${__("Xem")}</button><button class="small" id="pskcustom" title="${esc(__("Chép skill này ra skills/plugin/ để bạn tự sửa"))}">${__("Tuỳ biến")}</button><span class="grow muted" id="pskdesc"></span></div>
-      <div id="pskbody" class="skbody" hidden></div>
-      <div class="row agentpick" style="margin-top:8px"><select id="pagent">${agents.map(([k, a]) => `<option value="${k}">${esc(a.label)}</option>`).join('')}</select><select id="pmodel" class="modelsel" aria-label="${MODEL_T.model}"></select><select id="peffort" class="modelsel" aria-label="${MODEL_T.effort}" hidden></select><input type="hidden" id="pedit" value=""><span class="grow small muted" id="peditl"></span><button class="primary" id="pbuild">${__("Giao cho agent")}</button></div>
-    </div>
-    ${d.proposed.length ? `<h3 class="sech">${__("Chờ duyệt ({0})", [d.proposed.length])}</h3>${d.proposed.map((p) => `
+    <div class="plugin-filters"><input type="search" id="pluginSearch" aria-label="${__("Tìm tiện ích")}" placeholder="${__("Tìm tiện ích")}"><select id="pluginFilter" aria-label="${__("Lọc tiện ích")}"><option value="">${__("Tất cả")}</option><option value="prop">${__("Đang chờ duyệt")}</option><option value="inst">${__("Đã cài")}</option><option value="mkt">${__("Chợ plugin")}</option></select></div>
+    <p id="pluginEmpty" class="muted small" hidden>${__("Không có tiện ích phù hợp")}</p>
+    ${d.proposed.length ? `<section class="plugin-section"><h3 class="sech">${__("Chờ duyệt ({0})", [d.proposed.length])}</h3>${d.proposed.map((p) => `
       <div class="card pcard" data-prop="${esc(p.id)}">
         <div class="row"><b class="grow">${esc(p.name)} <span class="muted small mono">${esc(p.id)}${p.version ? ` v${esc(p.version)}` : ''}</span></b>${p.installed ? __("<span class=\"pill\">Bản cập nhật</span>") : __("<span class=\"pill\">Mới</span>")}</div>
         <p class="small">${esc(p.description)}</p>
-        ${untrusted(p.source)}
+        ${review.origin(p.source, p.builtin)}
         <div class="row small">${__("Quyền:")} ${p.permissions.length ? p.permissions.map(perm).join(' ') : __("<span class=\"muted\">không xin quyền nào</span>")}</div>
-        ${p.permissions.length ? `<ul class="small muted" style="margin:6px 0">${p.permissions.map((x) => `<li>${esc(trServer(d.perms[x]) || x)}</li>`).join('')}</ul>` : ''}
-        ${p.problems.length ? `<p class="errtext small">${__("Lỗi:")} ${esc(p.problems.join('; '))}</p>` : ''}
+        ${review.scope(p)}${review.delta(p, d.installed.find(x => x.id === p.id), perm)}
+        ${p.problems.length ? `<p class="errtext small">${__("Lỗi:")} ${esc(p.problems.map(trServer).join('; '))}</p>` : ''}
         ${p.ignored.length ? `<p class="muted small">${__("File ẩn, plugin không đọc được: {0}", [esc(p.ignored.join(', '))])}</p>` : ''}
-        <div class="row" style="margin-top:8px"><button class="small" data-code="${esc(p.id)}" data-proposed="1">${__("Xem mã ({0} file)", [p.files.length])}</button><span class="grow"></span><button class="small errtext" data-reject="${esc(p.id)}">${__("Bỏ")}</button><button class="primary small" data-approve="${esc(p.id)}" ${p.problems.length ? 'disabled' : ''}>${__("Duyệt & bật")}</button></div>
+        <div class="row" style="margin-top:8px"><button class="small" data-code="${esc(p.id)}" data-proposed="1">${__("Xem mã ({0} file)", [p.files.length])}</button><span class="grow"></span>${isOwner ? `<button class="small errtext" data-reject="${esc(p.id)}">${__("Bỏ")}</button><button class="primary small" data-approve="${esc(p.id)}" disabled>${__("Duyệt & bật")}</button>` : ''}</div>
         <div class="pcode" hidden></div>
-      </div>`).join('')}` : ''}
-    <h3 class="sech row"><span class="grow">${__("Chợ plugin")}</span><button class="small" id="mktRefresh">${__("Làm mới")}</button></h3>
-    <div class="card mkt-warn small">${__("Plugin trong chợ <b>chưa được ai kiểm duyệt</b>. Tải về chỉ đưa mã vào <b>Chờ duyệt</b>; bạn phải tự đọc mã và quyền rồi mới bật. Chợ không bao giờ tự bật hay tự cập nhật plugin.")} <a href="https://github.com/maihathm/wishbench/blob/main/registry/README.md" target="_blank" rel="noopener noreferrer">${__("Đưa plugin của bạn lên chợ")}</a></div>
-    <div id="mkt"><div class="empty small">${__("Đang tải chợ…")}</div></div>
-    <h3 class="sech">${__("Đã cài")}</h3>
+      </div>`).join('')}</section>` : ''}
+    <section class="plugin-section"><h3 class="sech">${__("Đã cài")}</h3>
     ${d.installed.length ? d.installed.map((p) => `
       <div class="card pcard" data-inst="${esc(p.id)}">
         <div class="row"><span class="pico">${icon(p.icon && ICON[p.icon] ? p.icon : 'chip')}</span><b class="grow">${esc(p.name)} <span class="muted small mono">${esc(p.id)}${p.version ? ` v${esc(p.version)}` : ''}${p.builtin ? __(" · có sẵn") : ''}</span></b><span class="pill ${PSTATUS[p.status]?.[1] || ''}">${PSTATUS[p.status]?.[0] || p.status}</span></div>
         <p class="small">${esc(p.description)}</p>
-        ${untrusted(p.source)}
+        ${review.origin(p.source, p.builtin)}
+        ${review.scope(p)}
         <div class="row small">${p.permissions.map(perm).join(' ') || __("<span class=\"muted\">không xin quyền</span>")}${p.approvedAt ? `<span class="muted">${__("· duyệt")} ${esc(ago(p.approvedAt))}</span>` : ''}</div>
-        ${p.problems.length ? `<p class="errtext small">${esc(p.problems.join('; '))}</p>` : ''}
+        ${p.problems.length ? `<p class="errtext small">${esc(p.problems.map(trServer).join('; '))}</p>` : ''}
         <div class="row" style="margin-top:8px">
           ${p.status === 'ok' && p.ui ? `<a href="#/plugins/${encodeURIComponent(p.id)}"><button class="small primary">${__("Mở")}</button></a>` : ''}
           <button class="small" data-code="${esc(p.id)}">${__("Xem mã")}</button>
           ${!p.builtin ? `<button class="small" data-improve="${esc(p.id)}" data-name="${esc(p.name)}">${__("Sửa bằng agent")}</button>` : ''}
           <span class="grow"></span>
-          ${['changed', 'unapproved'].includes(p.status) ? `<button class="small primary" data-reapprove="${esc(p.id)}">${__("Duyệt lại")}</button>` : ''}
-          ${['ok', 'disabled'].includes(p.status) ? `<button class="small" data-toggle="${esc(p.id)}" data-on="${p.status === 'disabled' ? 1 : ''}">${p.status === 'disabled' ? __("Bật") : __("Tắt")}</button>` : ''}
+          ${isOwner && ['changed', 'unapproved'].includes(p.status) ? `<button class="small primary" data-reapprove="${esc(p.id)}" disabled>${__("Duyệt lại")}</button>` : ''}
+          ${isOwner && !p.builtin ? `<span data-update-for="${esc(p.id)}"></span><button class="small" data-uninstall="${esc(p.id)}">${__("Gỡ tiện ích")}</button>` : ''}
+          ${isOwner && ['ok', 'disabled'].includes(p.status) ? `<button class="small" data-toggle="${esc(p.id)}" data-on="${p.status === 'disabled' ? 1 : ''}">${p.status === 'disabled' ? __("Bật") : __("Tắt")}</button>` : ''}
         </div>
         <div class="pcode" hidden></div>
-      </div>`).join('') : __("<div class=\"empty\">Chưa có plugin nào.</div>")}`;
+      </div>`).join('') : __("<div class=\"empty\">Chưa có plugin nào.</div>")}
+    </section>
+    ${isOwner && d.removed.length ? d.removed.map(p => `<div class="row card small"><span class="grow">${esc(p.name)}</span><button data-restore="${esc(p.id)}">${__("Khôi phục")}</button></div>`).join('') : ''}
+    <section class="plugin-section"><h3 class="sech row"><span class="grow">${__("Chợ plugin")}</span><button class="small" id="mktRefresh">${__("Làm mới")}</button></h3>
+    <div class="card mkt-warn small">${__("Nguồn cho biết tác giả. Bạn vẫn cần xem mã và quyền.")} ${__("Plugin trong chợ <b>chưa được ai kiểm duyệt</b>. Tải về chỉ đưa mã vào <b>Chờ duyệt</b>; bạn phải tự đọc mã và quyền rồi mới bật. Chợ không bao giờ tự bật hay tự cập nhật plugin.")} <a href="https://github.com/maihathm/wishbench/blob/main/registry/README.md" target="_blank" rel="noopener noreferrer">${__("Đưa plugin của bạn lên chợ")}</a></div>
+    <div id="mkt"><div class="empty small">${__("Đang tải chợ…")}</div></div>
+    </section>
+    <details class="card plugin-author" id="pluginAuthor">
+      <summary>${__("Thêm tính năng bằng agent")}</summary>
+      <p class="small muted" style="margin:4px 0 8px">${__("Mô tả điều bạn muốn. Agent viết một plugin vào <code>plugins/_proposed/</code>, tự kiểm tra trong sandbox; bạn đọc mã và quyền rồi mới duyệt. Plugin dùng được trên giao diện và qua lệnh <code>mynas plugin run</code> cho agent.")}</p>
+      <textarea id="pwant" rows="3" style="width:100%" placeholder="${esc(__("Ví dụ: Trang theo dõi deadline hội nghị, đọc từ notes/deadlines.yaml, đếm ngược và cảnh báo khi còn dưới 14 ngày"))}"></textarea>
+      <div class="row skrow small" style="margin-top:8px"><label for="pskill">${__("Cách code:")}</label><select id="pskill"></select><button class="small" id="pskview">${__("Xem")}</button><button class="small" id="pskcustom" title="${esc(__("Chép skill này ra skills/plugin/ để bạn tự sửa"))}">${__("Tuỳ biến")}</button><span class="grow muted" id="pskdesc"></span></div>
+      <div id="pskbody" class="skbody" hidden></div>
+      <div class="row agentpick" style="margin-top:8px"><select id="pagent">${agents.map(([k, a]) => `<option value="${k}">${esc(a.label)}</option>`).join('')}</select><select id="pmodel" class="modelsel" aria-label="${MODEL_T.model}"></select><select id="peffort" class="modelsel" aria-label="${MODEL_T.effort}" hidden></select><input type="hidden" id="pedit" value=""><span class="grow small muted" id="peditl"></span><button class="primary" id="pbuild">${__("Giao cho agent")}</button></div>
+    </details>
+`;
   // Mã băm của bản đang hiện; duyệt đúng bản này, file bị sửa sau đó thì Hub từ chối.
-  const seen = Object.fromEntries([...d.proposed.map((p) => [`prop:${p.id}`, p.sha]), ...d.installed.map((p) => [`inst:${p.id}`, p.sha])]);
-  const act = async (fn, msg) => { try { await fn(); if (msg) toast(msg); await loadPluginNav(); renderPlugins(); } catch (e) { toast(e.message); } };
-  const isOwner = !auth.user || auth.user.role === 'owner';
+  const seen = new Map();
+  const applyFilter = () => {
+    const query = $('#pluginSearch').value.trim().toLocaleLowerCase();
+    const kind = $('#pluginFilter').value;
+    for (const card of view.querySelectorAll('.pcard')) card.hidden = !!((kind && !card.hasAttribute('data-' + kind)) || !card.textContent.toLocaleLowerCase().includes(query));
+    $('#pluginEmpty').hidden = !(kind || query) || !!view.querySelector('.pcard:not([hidden])');
+    for (const section of view.querySelectorAll('.plugin-section')) section.hidden = !section.querySelector('.pcard:not([hidden])') && !!(kind || query);
+  };
+  $('#pluginSearch').oninput = $('#pluginFilter').onchange = applyFilter;
+  const act = async (fn, msg, showId) => {
+    try {
+      await fn(); if (msg) toast(msg);
+      await loadPluginNav();
+      if (!live()) return;
+      await renderPlugins();
+      if (showId) { const card = view.querySelector(`[data-prop="${CSS.escape(showId)}"]`); card?.scrollIntoView(); card?.querySelector('[data-code]')?.click(); }
+    } catch (e) { toast(e.message); }
+  };
   const loadMarket = async (fresh) => {
     const box = $('#mkt'); if (!box) return;
     let m;
     try { m = await api(`/api/market${fresh ? '?fresh=1' : ''}`); } catch (e) { box.innerHTML = `<div class="empty small">${esc(e.message)}</div>`; return; }
+    if (!box.isConnected) return;
+    m.plugins = m.plugins.map(p => localizePlugin(p, LANG));
     const errs = m.errors.map((x) => `<p class="small errtext">${__("Không tải được chợ {0}: {1}", [esc(x.market), esc(x.error)])}</p>`).join('');
     if (!m.markets.length) { box.innerHTML = `<div class="empty small">${__("Chợ đang tắt (HUB_PLUGIN_MARKETS=off).")}</div>`; return; }
     box.innerHTML = errs + (m.plugins.length ? m.plugins.map((p) => `
       <div class="card pcard mcard" data-mkt="${esc(p.id)}">
         <div class="row"><b class="grow">${esc(p.name)} <span class="muted small mono">${esc(p.id)}${p.version ? ` v${esc(p.version)}` : ''}</span></b>${p.author ? `<span class="small muted">${__("bởi {0}", [esc(p.author)])}</span>` : ''}</div>
         <p class="small">${esc(p.description)}</p>
-        ${untrusted(p)}
-        <div class="row small">${risk(p.permissions)} ${p.permissions.map(perm).join(' ')}</div>
-        <div class="row" style="margin-top:8px"><span class="grow"></span>${p.state === 'proposed' ? `<span class="pill">${__("Đang chờ duyệt")}</span>` : p.state === 'installed' ? `<span class="pill ok">${__("Đã cài đặt")}</span>` : isOwner ? `<button class="small" data-mktinstall="${esc(p.id)}" data-market="${esc(p.market)}">${__("Tải về Chờ duyệt")}</button>` : ''}</div>
+        ${review.origin(p)}
+        <div class="row small">${p.permissions.map(perm).join(' ')}</div>
+        <div class="row" style="margin-top:8px"><span class="grow"></span>${p.state === 'proposed' ? `<span class="pill">${__("Đang chờ duyệt")}</span>` : p.state === 'installed' ? `<span class="pill ok">${__("Đã cài đặt")}</span>` : isOwner ? `<button class="small" data-mktinstall="${esc(p.id)}" data-market="${esc(p.market)}" data-commit="${esc(p.commit)}">${p.state === 'update' ? __("Xem bản cập nhật") : __("Xem để duyệt")}</button>` : ''}</div>
       </div>`).join('') : `<div class="empty small">${__("Chợ chưa có plugin nào.")}</div>`);
+    for (const slot of view.querySelectorAll('[data-update-for]')) {
+      slot.replaceChildren();
+      const update = m.plugins.find(p => p.id === slot.dataset.updateFor && p.state === 'update');
+      const button = update && box.querySelector(`[data-mktinstall="${CSS.escape(update.id)}"]`);
+      if (button) slot.appendChild(button.cloneNode(true));
+    }
   };
-  loadMarket(false);
-  $('#mktRefresh').onclick = () => { $('#mkt').innerHTML = `<div class="empty small">${__("Đang tải chợ…")}</div>`; loadMarket(true); };
+  loadMarket(false).then(() => { if (live()) applyFilter(); });
+  $('#mktRefresh').onclick = () => { $('#mkt').innerHTML = `<div class="empty small">${__("Đang tải chợ…")}</div>`; loadMarket(true).then(() => { if (live()) applyFilter(); }); };
   const pPick = bindModelPicker($('#pmodel'), $('#peffort'));
   const initPAgent = preferredAgent(agents);
   if (initPAgent) { $('#pagent').value = initPAgent; pPick.load(initPAgent, preferredModelFor(initPAgent)); }
@@ -4042,27 +4072,31 @@ async function renderPlugins() {
       if (!box.hidden) { box.hidden = true; return; }
       try {
         const f = await api(`/api/plugins/${b.dataset.code}/files${b.dataset.proposed ? '?proposed=1' : ''}`);
-        seen[`${b.dataset.proposed ? 'prop' : 'inst'}:${b.dataset.code}`] = f.sha;
-        box.hidden = false; box.innerHTML = (f.current ? __("<p class=\"small muted\">Đang hiện thay đổi so với bản đang cài.</p>") : '') + codeView(f.files, f.current);
+        const record = (b.dataset.proposed ? d.proposed : d.installed).find(p => p.id === b.dataset.code);
+        if (record.sha && record.sha !== f.sha) { toast(__("Plugin vừa bị sửa, hãy xem lại")); await renderPlugins(); return; }
+        seen.set((b.dataset.proposed ? 'prop:' : 'inst:') + b.dataset.code, f.sha);
+        const approve = b.closest('.pcard').querySelector('[data-approve], [data-reapprove]');
+        if (approve && !record.problems.length) approve.disabled = false;
+        for (const name of Object.keys(f.current || {})) if (!f.files.some(x => x.path === name)) f.files.push({ path: name, deleted: true, text: '' });
+        box.hidden = false; box.innerHTML = review.facts(f.facts, f.sha) + (f.current ? __("<p class=\"small muted\">Đang hiện thay đổi so với bản đang cài.</p>") : '') + codeView(f.files, f.current);
         mountCode(box, f.files, f.current);
       } catch (err) { toast(err.message); }
     }
     if (b.dataset.mktinstall) {
-      if (!confirm(__("Tải plugin \"{0}\" từ chợ vào Chờ duyệt? Plugin này chưa được ai kiểm duyệt. Chưa có gì chạy cho tới khi bạn đọc mã và bấm duyệt.", [b.dataset.mktinstall]))) return;
       b.disabled = true;
-      act(() => api('/api/market/install', { method: 'POST', json: { id: b.dataset.mktinstall, market: b.dataset.market } }), __("Đã tải về Chờ duyệt. Đọc mã trước khi duyệt."));
+      await act(() => api('/api/market/install', { method: 'POST', json: { id: b.dataset.mktinstall, market: b.dataset.market, commit: b.dataset.commit } }), __("Đã tải về Chờ duyệt. Đọc mã trước khi duyệt."), b.dataset.mktinstall);
+      b.disabled = false;
       return;
     }
     if (b.dataset.approve) {
-      const fromMarket = d.proposed.find((x) => x.id === b.dataset.approve)?.source;
-      if (fromMarket && !confirm(__("Plugin \"{0}\" đến từ chợ và CHƯA ĐƯỢC KIỂM DUYỆT. Mã sẽ chạy trên máy này với các quyền đã liệt kê. Bạn đã tự đọc mã chưa?", [b.dataset.approve]))) return;
-      if (!fromMarket && !confirm(`${__("Duyệt plugin \"{0}\"? Mã sẽ chạy trên PC lab với các quyền đã liệt kê. Hãy chắc bạn đã đọc mã.", [b.dataset.approve])}`)) return;
-      act(() => api(`/api/plugins/${b.dataset.approve}/approve`, { method: 'POST', json: { proposed: true, sha: seen[`prop:${b.dataset.approve}`] } }), __("Đã duyệt và bật"));
+      act(() => api(`/api/plugins/${b.dataset.approve}/approve`, { method: 'POST', json: { proposed: true, sha: seen.get(`prop:${b.dataset.approve}`) } }), __("Đã duyệt và bật"));
     }
-    if (b.dataset.reapprove) { if (confirm(__("Duyệt lại bản đang có trên đĩa? Hãy xem mã trước."))) act(() => api(`/api/plugins/${b.dataset.reapprove}/approve`, { method: 'POST', json: { sha: seen[`inst:${b.dataset.reapprove}`] } }), __("Đã duyệt lại")); }
+    if (b.dataset.reapprove) { act(() => api(`/api/plugins/${b.dataset.reapprove}/approve`, { method: 'POST', json: { sha: seen.get(`inst:${b.dataset.reapprove}`) } }), __("Đã duyệt lại")); }
     if (b.dataset.reject) { if (confirm(__("Bỏ đề xuất này? Thư mục được chuyển vào .trash/plugins/."))) act(() => api(`/api/plugins/${b.dataset.reject}/reject`, { method: 'POST' }), __("Đã bỏ")); }
     if (b.dataset.toggle) act(() => api(`/api/plugins/${b.dataset.toggle}/enable`, { method: 'POST', json: { on: !!b.dataset.on } }));
-    if (b.dataset.improve) { $('#pedit').value = b.dataset.improve; $('#peditl').textContent = `${__("Sửa plugin:")} ${b.dataset.name}`; $('#pwant').focus(); window.scrollTo(0, 0); }
+    if (b.dataset.uninstall && confirm(__("Chuyển tiện ích vào thùng rác? Dữ liệu riêng được giữ lại."))) act(() => api('/api/plugins/' + b.dataset.uninstall + '/uninstall', { method: 'POST' }));
+    if (b.dataset.restore) act(() => api('/api/plugins/' + b.dataset.restore + '/restore', { method: 'POST' }));
+    if (b.dataset.improve) { $('#pluginAuthor').open = true; $('#pedit').value = b.dataset.improve; $('#peditl').textContent = `${__("Sửa plugin:")} ${b.dataset.name}`; $('#pwant').focus(); $('#pwant').scrollIntoView({block:'center'}); }
   };
 }
 async function renderPluginPage(id) {
@@ -4072,13 +4106,18 @@ async function renderPluginPage(id) {
   const p = pluginCache?.installed.find((x) => x.id === id);
   if (!p || p.status !== 'ok' || !p.ui) { view.innerHTML = `<div class="empty">${__("Plugin \"{0}\" chưa bật. <a href=\"#/plugins\">Xem Tiện ích</a>", [esc(id)])}</div>`; return; }
   view.innerHTML = `<div class="row" style="margin-bottom:10px">${__("<b class=\"grow\">{0}</b><a href=\"#/plugins\" class=\"small muted\">Quản lý tiện ích</a>", [esc(p.name)])}</div>
-    <iframe class="pframe" id="pframe" sandbox="allow-scripts allow-forms allow-popups allow-downloads" src="/plugins/${encodeURIComponent(id)}/ui/" title="${esc(p.name)}"></iframe>`;
+    <iframe class="pframe" id="pframe" sandbox="allow-scripts allow-forms allow-popups allow-downloads" src="/plugins/${encodeURIComponent(id)}/ui/?lang=${encodeURIComponent(LANG)}" title="${esc(p.name)}"></iframe>`;
   const fr = $('#pframe');
   const theme = () => {
     const cs = getComputedStyle(document.documentElement);
     const vars = Object.fromEntries(['--bg', '--surface', '--surface-2', '--text', '--muted', '--faint', '--border', '--border-strong', '--accent', '--accent-bg', '--accent-text', '--font', '--mono'].map((k) => [k, cs.getPropertyValue(k).trim()]));
-    fr.contentWindow?.postMessage({ theme: vars, dark: isDark() }, '*');
+    fr.contentWindow?.postMessage({ theme: vars, dark: isDark(), lang: LANG }, '*');
   };
+  const observer = new MutationObserver(theme);
+  observer.observe(document.documentElement, { attributes: true });
+  const scheme = matchMedia('(prefers-color-scheme: dark)');
+  scheme.addEventListener('change', theme);
+  cleanup.push(() => { observer.disconnect(); scheme.removeEventListener('change', theme); });
   const onMsg = async (e) => {
     if (e.source !== fr.contentWindow) return;
     const d = e.data || {};
@@ -4090,9 +4129,9 @@ async function renderPluginPage(id) {
     if (d.op === 'go' && /^#\/[\w\-/%.?=&]*$/.test(d.hash)) location.hash = d.hash;
     if (d.op === 'api') {
       // Chỉ cho gọi route của chính plugin này.
-      const sub = String(d.path || '/');
-      if (!/^\/[\w\-./%?=&:,+]*$/.test(sub) || sub.includes('..')) return reply(false, null, __("Đường dẫn không hợp lệ"));
-      try { reply(true, await api(`/api/plugins/${encodeURIComponent(id)}/x${sub}`, { method: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].includes(d.method) ? d.method : 'GET', json: d.json })); }
+      const sub = pluginApiPath(id, d.path || '/');
+      if (!sub) return reply(false, null, __("Đường dẫn không hợp lệ"));
+      try { reply(true, await api(sub, { method: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].includes(d.method) ? d.method : 'GET', json: d.json, pluginText: true })); }
       catch (err) { reply(false, null, err.message); }
     }
     if (d.op === 'cmd') {

@@ -62,6 +62,10 @@ test('kiểm tra bảo mật nêu đúng mức', () => {
   assert.equal(by({ links: [{ state: 'active' }, { state: 'revoked' }, { state: 'active', expires: 'x' }] })['links-open'], 'warn');
   assert.equal(by({ plugins: [{ status: 'ok', permissions: ['net', 'read:notes'] }] })['plugins-risky'], 'warn');
   assert.equal(by({ plugins: [{ status: 'disabled', permissions: ['net', 'read:notes'] }] }).plugins, 'ok');
+  const plugin = { status: 'ok', permissions: ['net', 'write:notes'] };
+  const plugins = [plugin, { ...plugin, hosts: ['example.invalid'] }, { ...plugin, hosts: [] },
+    { ...plugin, builtin: true }, { ...plugin, status: 'changed' }, { ...plugin, permissions: ['agent'] }];
+  assert.deepEqual(securityChecks({ ...base, plugins }).find(c => c.id === 'plugins-risky'), { id: 'plugins-risky', level: 'warn', n: 2 });
 });
 test('nhật ký chỉ ghi việc thành công, không ghi nội dung yêu cầu', async () => {
   const audit = auditStore(path.join(tmp(), 'x', 'security.jsonl'));

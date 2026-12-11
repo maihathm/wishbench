@@ -12,8 +12,8 @@ import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
 import { guardNet } from './core/net-guard.mjs';
 
-const [, , PLUGIN_DIR, ROOT, DATA_DIR, NET] = process.argv;
-guardNet(NET === 'net');
+const [, , PLUGIN_DIR, ROOT, DATA_DIR, HOSTS, NET] = process.argv;
+guardNet(NET === 'net', JSON.parse(HOSTS));
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 console.log = console.info = (...a) => process.stderr.write(a.map(String).join(' ') + '\n');
 

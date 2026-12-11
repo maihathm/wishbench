@@ -4,7 +4,23 @@
   "version": "0.1.0",
   "description": "Mỗi lần chạy lấy bài mới trên arXiv theo từ khóa của bạn, chấm độ liên quan, cho lưu bài đáng đọc vào inbox/ để agent thêm vào thư viện.",
   "icon": "pulse",
-  "permissions": ["net", "write:inbox", "read:papers"],
+  "permissions": [
+    "net",
+    "write:inbox"
+  ],
   "server": "server.mjs",
-  "ui": "ui/index.html"
+  "ui": "ui/index.html",
+  "hosts": [
+    "export.arxiv.org"
+  ],
+  "i18n": {
+    "en": {
+      "name": "arXiv Radar",
+      "description": "Find new arXiv papers that match your keywords and save papers to your inbox."
+    },
+    "vi": {
+      "name": "Radar arXiv",
+      "description": "Mỗi lần chạy lấy bài mới trên arXiv theo từ khóa của bạn, chấm độ liên quan, cho lưu bài đáng đọc vào inbox/ để agent thêm vào thư viện."
+    }
+  }
 }

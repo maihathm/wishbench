@@ -630,6 +630,15 @@ button.fitem:hover { background: var(--surface-2); }
 
 /* ---- Tiện ích (plugin) ---- */
 .sech { margin: 18px 0 8px; font-size: 15px; }
+.plugin-filters { display:flex; gap:8px; margin-bottom:12px; }
+.plugin-filters input { flex:1; min-width:0; }
+.plugin-section .row { flex-wrap:wrap; }
+.plugin-section .pill { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.plugin-section .grow { min-width:0; overflow-wrap:anywhere; }
+.plugin-digest code, .mkt-src a { overflow-wrap:anywhere; }
+.plugin-author { margin:12px 0; }
+@media (max-width:600px) { .plugin-author #pskdesc { flex-basis:100%; } }
+.plugin-author summary { cursor:pointer; font-weight:600; }
 .pcard { margin-bottom: 10px; }
 .pico .ic { width: 18px; height: 18px; }
 .pill.warn { background: color-mix(in srgb, #e0a100 18%, transparent); color: inherit; }
