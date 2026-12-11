@@ -1857,7 +1857,7 @@ app.post('/api/plugin-skills/:id/customize', wrap(async (req, res) => {
 }));
 app.get('/api/plugins/:id/files', wrap(async (req, res) => { res.json(await plug.files(req.params.id, { proposed: req.query.proposed === '1' })); }));
 app.post('/api/plugins/:id/approve', ownerOnly, wrap(async (req, res) => {
-  const { dir, ...p } = await plug.approve(req.params.id, { fromInstalled: !req.body?.proposed });
+  const { dir, ...p } = await plug.approve(req.params.id, { fromInstalled: !req.body?.proposed, sha: req.body?.sha });
   res.json(p);
 }));
 app.post('/api/plugins/:id/reject', ownerOnly, wrap(async (req, res) => { await plug.reject(req.params.id); res.json({ ok: true }); }));
@@ -1883,7 +1883,7 @@ app.get('/plugins/:id/ui{/*rest}', wrap(async (req, res) => {
   const uiDir = path.join(p.dir, path.posix.dirname(p.ui));
   const rel = [].concat(req.params.rest || []).join('/') || path.posix.basename(p.ui);
   const file = path.resolve(uiDir, rel);
-  if (!file.startsWith(uiDir + path.sep) || rel.split('/').some((x) => x.startsWith('.'))) return res.status(400).send('Đường dẫn không hợp lệ');
+  if (!file.startsWith(uiDir + path.sep) || rel.split('/').some((x) => x.startsWith('.')) || path.relative(p.dir, file).split(path.sep)[0] === 'data') return res.status(400).send('Đường dẫn không hợp lệ');
   const st = await fsp.lstat(file).catch(() => null);
   if (!st?.isFile()) return res.status(404).send('Không có file');
   res.set({ 'Content-Security-Policy': PLUGIN_UI_CSP, 'Cache-Control': 'no-store' });

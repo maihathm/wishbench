@@ -50,7 +50,12 @@ Xin ít nhất có thể. Quyền được Node permission model thực thi: plu
 | `read:<vùng>` | Đọc `papers`, `notes`, `research`, `inbox`, `blog`, `cv`, `views`, `shares`, `memory` |
 | `write:notes`, `write:inbox`, `write:views`, `write:drafts` | Ghi vào `notes/`, `inbox/`, `views/`, `blog/_drafts/` |
 | `write:papers` | Ghi vào `papers/` (kể cả ghi chú của người dùng, nên tránh) |
-| `net` | Gọi internet. Node 22 chưa chặn được mạng nên đây là khai báo để người duyệt biết |
+| `net` | Gọi internet. Không có quyền này thì mọi kết nối bị chặn; có thì chỉ ra internet công khai, không vào máy này, mạng LAN hay Tailscale |
+| `agent` | `mynas.ask({ direct: true })` chạy agent ngay, không hiện hộp xác nhận |
+
+Plugin chỉ đọc được các file của nó đã hiện cho người duyệt. File ẩn và thư mục `data/` trong plugin không được băm nên không đọc hay `import` được; để dữ liệu ở `@data/`.
+
+Rào mạng nằm trong tiến trình plugin (`core/net-guard.mjs`), không phải sandbox của hệ điều hành: nó chặn các đường thường gặp, không thay cho việc đọc mã.
 
 Luôn có sẵn: thư mục dữ liệu riêng `@data/` (thật ra là `plugins/_data/<id>/`). Không bao giờ có: `private/`, `.share/`, `chats/`, `apps/`.
 

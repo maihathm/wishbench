@@ -91,7 +91,9 @@ Back up `~/.config/mynas-hub` as a secret.
 
 ## Plugins
 
-Server code runs in a child process with Node's `--permission` model: file access limited to the approved areas, no child processes. The UI runs in a sandboxed iframe (own origin, no cookies, `connect-src 'none'`) and talks to the Hub only through `plugin-bridge.js`. File hashes are recorded at approval; a plugin edited afterwards is disabled. **Known limit:** Node 22 cannot block network access, so the `net` permission is a declaration for the reviewer, not an enforcement.
+Server code runs in a child process with Node's `--permission` model: file access limited to the approved areas, no child processes. The UI runs in a sandboxed iframe (own origin, no cookies, `connect-src 'none'`) and talks to the Hub only through `plugin-bridge.js`. You approve the exact SHA-256 you reviewed: if a file changes between review and approval the Hub refuses, and a plugin edited afterwards is disabled. Hidden files and a `data/` folder inside the plugin are not part of the hash, so the plugin cannot read or import them. A plugin can start an agent without asking only with the `agent` permission; otherwise the Hub shows the full prompt first.
+
+Network: without `net` every connection is refused; with `net` only public internet addresses are reachable, never this machine, the LAN or Tailscale. **Known limit:** on Node 22 this guard runs inside the plugin process (`core/net-guard.mjs`); it is defence in depth, not an operating-system sandbox, so still read the code before approving.
 
 ## Share service and ingest exposure
 

@@ -996,7 +996,6 @@
 "lỗi cấu hình": "設定エラーがあります",
 "Trang tổng hợp": "まとめページ",
 "Hộp thư": "受信箱",
-"Gọi mạng ra internet (Node chưa chặn được mạng: chỉ nên duyệt plugin bạn đọc mã)": "インターネットへのネットワークアクセス（Node はまだネットワークを遮断できません。コードを読んだプラグインだけを承認してください）",
 "Đọc {0}/": "{0}/ を読む",
 "Ghi vào {0}/": "{0}/ に書く",
 "Ghi vào papers/ (kể cả ghi chú của bạn)": "papers/ に書く（自分のノートも含む）",
@@ -1341,5 +1340,14 @@
 "còn: 5 giờ {0}% · tuần {1}%": "残り：5時間 {0}% · 週 {1}%",
 "còn {0}%": "残り {0}%",
 "{0}: còn {1}% quota {2}": "{0}：{2} の残り {1}%",
-"{0}: sắp hết quota (còn {1}%)": "{0}：上限間近（残り {1}%）"
+"{0}: sắp hết quota (còn {1}%)": "{0}：上限間近（残り {1}%）",
+"Gọi mạng ra internet (không vào được máy này và mạng nội bộ)": "インターネットへのアクセス（このマシンとローカルネットワークには接続不可）",
+"Giao việc cho agent ngay khi bạn bấm trong plugin, không hỏi lại": "プラグイン内でクリックすると確認なしですぐにエージェントを起動",
+"File ẩn, plugin không đọc được: {0}": "隠しファイル（プラグインからは読めません）：{0}",
+"Nội dung sẽ gửi cho agent": "エージェントに送信する内容",
+"Plugin đã bị sửa sau khi bạn xem. Hãy xem lại mã rồi duyệt.": "確認後にプラグインが変更されました。コードを再確認してから承認してください。",
+"Plugin vừa bị sửa, hãy xem lại": "プラグインが変更されたため、もう一度確認してください",
+"Plugin {0} dừng liên tục. Thử lại sau một phút.": "プラグイン {0} が繰り返し停止しています。1 分後に再試行してください。",
+"Plugin chỉ được ra internet, không vào mạng nội bộ ({0})": "プラグインはインターネットのみ接続可能です（ローカルネットワーク不可：{0}）",
+"Plugin không có quyền net": "プラグインにネットワーク権限がありません"
 }

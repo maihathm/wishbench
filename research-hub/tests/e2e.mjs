@@ -1803,7 +1803,8 @@ try {
     fs.mkdirSync(pdir, { recursive: true });
     fs.writeFileSync(path.join(pdir, 'plugin.json'), JSON.stringify({ id: 'ai-pulse', name: 'ai-pulse giả', version: '0.0.1', permissions: [], server: 'server.mjs' }));
     fs.writeFileSync(path.join(pdir, 'server.mjs'), `export default { commands: { fetch: { description: 'fetch', run: async (args, ctx) => { await ctx.writeJson('@data/items.json', ${JSON.stringify(items)}); return 'ok'; } } } };\n`);
-    assert((await keep('/api/plugins/ai-pulse/approve', { method: 'POST', body: JSON.stringify({ proposed: true }) })).status === 200, 'duyệt ai-pulse giả lỗi');
+    const shaOf = async (id) => (await keep('/api/plugins')).json.proposed.find((p) => p.id === id).sha;
+    assert((await keep('/api/plugins/ai-pulse/approve', { method: 'POST', body: JSON.stringify({ proposed: true, sha: await shaOf('ai-pulse') }) })).status === 200, 'duyệt ai-pulse giả lỗi');
     // Tin đã đăng hôm trước: không được lặp lại.
     fs.mkdirSync(path.join(ROOT, 'news'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'news/2020-01-01.md'), '---\ntitle: cũ\ndate: 2020-01-01\n---\n\n[GitHub](https://github.com/x/da-dang)\n');
@@ -2103,7 +2104,7 @@ try {
         document.getElementById('m').onclick = async () => { const r = await mynas.models('claude'); document.getElementById('out').textContent = (r.models || []).map((x) => x.id).join(','); };
         document.getElementById('a').onclick = async () => { try { const r = await mynas.ask({ title: 'Tóm tắt thử', text: 'Nội dung thử' }); document.getElementById('out').textContent = 'ok:' + r.agent + ':' + r.model; } catch (e) { document.getElementById('out').textContent = 'err:' + e.message; } };
       </script>`);
-    assert((await keep('/api/plugins/ask-demo/approve', { method: 'POST', body: JSON.stringify({ proposed: true }) })).status === 200, 'duyệt ask-demo lỗi');
+    assert((await keep('/api/plugins/ask-demo/approve', { method: 'POST', body: JSON.stringify({ proposed: true, sha: (await keep('/api/plugins')).json.proposed.find((p) => p.id === 'ask-demo').sha }) })).status === 200, 'duyệt ask-demo lỗi');
     await page.goto(`${HUB}/#/plugins/ask-demo`);
     const fr = page.frameLocator('#pframe');
     await fr.locator('#m').click();

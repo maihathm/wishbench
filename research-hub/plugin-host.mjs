@@ -8,9 +8,12 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
+import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
+import { guardNet } from './core/net-guard.mjs';
 
-const [, , PLUGIN_DIR, ROOT, DATA_DIR] = process.argv;
+const [, , PLUGIN_DIR, ROOT, DATA_DIR, NET] = process.argv;
+guardNet(NET === 'net');
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 console.log = console.info = (...a) => process.stderr.write(a.map(String).join(' ') + '\n');
 
@@ -60,7 +63,7 @@ const ctx = {
 
 let mod = {};
 try {
-  if (manifest.server) mod = (await import(path.join(PLUGIN_DIR, manifest.server))).default || {};
+  if (manifest.server) mod = (await import(pathToFileURL(path.join(PLUGIN_DIR, manifest.server)).href)).default || {};
 } catch (e) {
   out({ type: 'fatal', error: `Không nạp được ${manifest.server}: ${e.message}` });
   process.exit(2);

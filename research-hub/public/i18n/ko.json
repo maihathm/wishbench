@@ -996,7 +996,6 @@
 "lỗi cấu hình": "설정 오류가 있습니다",
 "Trang tổng hợp": "요약 페이지",
 "Hộp thư": "받은편지함",
-"Gọi mạng ra internet (Node chưa chặn được mạng: chỉ nên duyệt plugin bạn đọc mã)": "인터넷 네트워크 접근(Node는 아직 네트워크를 막지 못합니다. 코드를 읽어 본 플러그인만 승인하세요)",
 "Đọc {0}/": "{0}/ 읽기",
 "Ghi vào {0}/": "{0}/에 쓰기",
 "Ghi vào papers/ (kể cả ghi chú của bạn)": "papers/에 쓰기(내 노트 포함)",
@@ -1341,5 +1340,14 @@
 "còn: 5 giờ {0}% · tuần {1}%": "남음: 5시간 {0}% · 주간 {1}%",
 "còn {0}%": "{0}% 남음",
 "{0}: còn {1}% quota {2}": "{0}: {2} 한도 {1}% 남음",
-"{0}: sắp hết quota (còn {1}%)": "{0}: 한도 거의 소진 ({1}% 남음)"
+"{0}: sắp hết quota (còn {1}%)": "{0}: 한도 거의 소진 ({1}% 남음)",
+"Gọi mạng ra internet (không vào được máy này và mạng nội bộ)": "인터넷 접근(이 컴퓨터와 내부 네트워크에는 접근 불가)",
+"Giao việc cho agent ngay khi bạn bấm trong plugin, không hỏi lại": "플러그인에서 클릭하면 다시 묻지 않고 바로 에이전트 실행",
+"File ẩn, plugin không đọc được: {0}": "숨김 파일, 플러그인이 읽을 수 없음: {0}",
+"Nội dung sẽ gửi cho agent": "에이전트에게 보낼 내용",
+"Plugin đã bị sửa sau khi bạn xem. Hãy xem lại mã rồi duyệt.": "검토한 뒤 플러그인이 변경되었습니다. 코드를 다시 확인한 후 승인하세요.",
+"Plugin vừa bị sửa, hãy xem lại": "플러그인이 방금 수정되었습니다. 다시 확인하세요",
+"Plugin {0} dừng liên tục. Thử lại sau một phút.": "플러그인 {0}이(가) 계속 중단됩니다. 1분 후 다시 시도하세요.",
+"Plugin chỉ được ra internet, không vào mạng nội bộ ({0})": "플러그인은 인터넷에만 접근할 수 있습니다(내부 네트워크 불가: {0})",
+"Plugin không có quyền net": "플러그인에 네트워크 권한이 없습니다"
 }

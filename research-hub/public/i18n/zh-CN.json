@@ -996,7 +996,6 @@
 "lỗi cấu hình": "配置有误",
 "Trang tổng hợp": "汇总页面",
 "Hộp thư": "收件箱",
-"Gọi mạng ra internet (Node chưa chặn được mạng: chỉ nên duyệt plugin bạn đọc mã)": "访问互联网（Node 还无法拦截网络：只批准你读过代码的插件）",
 "Đọc {0}/": "读取 {0}/",
 "Ghi vào {0}/": "写入 {0}/",
 "Ghi vào papers/ (kể cả ghi chú của bạn)": "写入 papers/（包括你的笔记）",
@@ -1341,5 +1340,14 @@
 "còn: 5 giờ {0}% · tuần {1}%": "剩余：5 小时 {0}% · 每周 {1}%",
 "còn {0}%": "剩余 {0}%",
 "{0}: còn {1}% quota {2}": "{0}：{2} 配额剩余 {1}%",
-"{0}: sắp hết quota (còn {1}%)": "{0}：配额即将用完（剩余 {1}%）"
+"{0}: sắp hết quota (còn {1}%)": "{0}：配额即将用完（剩余 {1}%）",
+"Gọi mạng ra internet (không vào được máy này và mạng nội bộ)": "访问互联网（不能访问本机和内网）",
+"Giao việc cho agent ngay khi bạn bấm trong plugin, không hỏi lại": "在插件中点击后立即启动 agent，不再询问",
+"File ẩn, plugin không đọc được: {0}": "隐藏文件，插件无法读取：{0}",
+"Nội dung sẽ gửi cho agent": "将发送给 agent 的内容",
+"Plugin đã bị sửa sau khi bạn xem. Hãy xem lại mã rồi duyệt.": "插件在您查看后被修改。请重新查看代码后再批准。",
+"Plugin vừa bị sửa, hãy xem lại": "插件刚被修改，请重新查看",
+"Plugin {0} dừng liên tục. Thử lại sau một phút.": "插件 {0} 反复崩溃。请一分钟后重试。",
+"Plugin chỉ được ra internet, không vào mạng nội bộ ({0})": "插件只能访问互联网，不能访问内网（{0}）",
+"Plugin không có quyền net": "插件没有网络权限"
 }

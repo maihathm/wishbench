@@ -1062,7 +1062,6 @@
 "lỗi cấu hình": "has a configuration error",
 "Trang tổng hợp": "Views",
 "Hộp thư": "Inbox",
-"Gọi mạng ra internet (Node chưa chặn được mạng: chỉ nên duyệt plugin bạn đọc mã)": "Network access to the internet (Node cannot block the network yet: only approve plugins whose code you have read)",
 "Đọc {0}/": "Read {0}/",
 "Ghi vào {0}/": "Write to {0}/",
 "Ghi vào papers/ (kể cả ghi chú của bạn)": "Write to papers/ (including your notes)",
@@ -1479,5 +1478,14 @@
 "còn: 5 giờ {0}% · tuần {1}%": "left: 5h {0}% · week {1}%",
 "còn {0}%": "{0}% left",
 "{0}: còn {1}% quota {2}": "{0}: {1}% of the {2} quota left",
-"{0}: sắp hết quota (còn {1}%)": "{0}: quota nearly used up ({1}% left)"
+"{0}: sắp hết quota (còn {1}%)": "{0}: quota nearly used up ({1}% left)",
+"Gọi mạng ra internet (không vào được máy này và mạng nội bộ)": "Internet access (cannot reach this machine or your local network)",
+"Giao việc cho agent ngay khi bạn bấm trong plugin, không hỏi lại": "Start agents as soon as you click in the plugin, without asking again",
+"File ẩn, plugin không đọc được: {0}": "Hidden files, the plugin cannot read them: {0}",
+"Nội dung sẽ gửi cho agent": "What will be sent to the agent",
+"Plugin đã bị sửa sau khi bạn xem. Hãy xem lại mã rồi duyệt.": "The plugin changed after you reviewed it. Review the code again, then approve.",
+"Plugin vừa bị sửa, hãy xem lại": "The plugin was just modified, please look again",
+"Plugin {0} dừng liên tục. Thử lại sau một phút.": "Plugin {0} keeps crashing. Try again in a minute.",
+"Plugin chỉ được ra internet, không vào mạng nội bộ ({0})": "Plugins can only reach the internet, not the local network ({0})",
+"Plugin không có quyền net": "The plugin has no network permission"
 }

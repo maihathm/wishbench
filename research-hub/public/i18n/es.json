@@ -1062,7 +1062,6 @@
 "lỗi cấu hình": "tiene un error de configuración",
 "Trang tổng hợp": "Vistas",
 "Hộp thư": "Bandeja de entrada",
-"Gọi mạng ra internet (Node chưa chặn được mạng: chỉ nên duyệt plugin bạn đọc mã)": "Acceso a internet (Node aún no puede bloquear la red: aprueba solo plugins cuyo código hayas leído)",
 "Đọc {0}/": "Leer {0}/",
 "Ghi vào {0}/": "Escribir en {0}/",
 "Ghi vào papers/ (kể cả ghi chú của bạn)": "Escribir en papers/ (incluidas tus notas)",
@@ -1482,5 +1481,14 @@
 "còn: 5 giờ {0}% · tuần {1}%": "queda: 5 h {0}% · semana {1}%",
 "còn {0}%": "queda {0}%",
 "{0}: còn {1}% quota {2}": "{0}: queda {1}% de la cuota {2}",
-"{0}: sắp hết quota (còn {1}%)": "{0}: cuota casi agotada (queda {1}%)"
+"{0}: sắp hết quota (còn {1}%)": "{0}: cuota casi agotada (queda {1}%)",
+"Gọi mạng ra internet (không vào được máy này và mạng nội bộ)": "Acceso a internet (no puede llegar a este equipo ni a tu red local)",
+"Giao việc cho agent ngay khi bạn bấm trong plugin, không hỏi lại": "Iniciar agentes en cuanto haces clic en el plugin, sin volver a preguntar",
+"File ẩn, plugin không đọc được: {0}": "Archivos ocultos, el plugin no puede leerlos: {0}",
+"Nội dung sẽ gửi cho agent": "Lo que se enviará al agente",
+"Plugin đã bị sửa sau khi bạn xem. Hãy xem lại mã rồi duyệt.": "El plugin cambió después de que lo revisaste. Revisa el código otra vez y luego apruébalo.",
+"Plugin vừa bị sửa, hãy xem lại": "El plugin acaba de modificarse, vuelve a revisarlo",
+"Plugin {0} dừng liên tục. Thử lại sau một phút.": "El plugin {0} se cierra una y otra vez. Inténtalo de nuevo en un minuto.",
+"Plugin chỉ được ra internet, không vào mạng nội bộ ({0})": "Los plugins solo pueden salir a internet, no a la red local ({0})",
+"Plugin không có quyền net": "El plugin no tiene permiso de red"
 }

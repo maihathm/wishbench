@@ -37,7 +37,7 @@
 - Rejects symlinks, odd paths, more than 200 files or 2 MB, an invalid `plugin.json`, an `id` that does not match, or permissions that differ from this list.
 - Skips dot-files and any `data/` folder.
 
-Then the normal approval flow applies: the plugin runs in a child process under the Node permission model (only the declared folders, no child processes, 128 MB), its UI in a sandboxed iframe. **The `net` permission cannot be restricted yet**: a plugin that can read your data and use the network could send that data elsewhere. The Hub marks that combination as high risk.
+Then the normal approval flow applies: the plugin runs in a child process under the Node permission model (only the declared folders, no child processes, 128 MB), its UI in a sandboxed iframe. Without `net` the plugin cannot open connections; with `net` it can reach the public internet but not your machine or LAN. A plugin that can read your data **and** use the network could still send that data elsewhere, so the Hub marks that combination as high risk.
 
 ## Removing a plugin from the market
 

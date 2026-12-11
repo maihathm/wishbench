@@ -1849,7 +1849,7 @@ function preferredModelFor(agent, explicit = {}) {
 }
 
 // Hộp thoại chọn agent + model + effort dùng chung cho mọi tác vụ AI (plugin, xử lý inbox…). Trả về {agent, model, effort} hoặc null nếu hủy.
-async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', okLabel = MODEL_T.runAgent, agent = '', model = null, effort = null } = {}) {
+async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', prompt = '', okLabel = MODEL_T.runAgent, agent = '', model = null, effort = null } = {}) {
   if (!Object.keys(status.agents || {}).length) await refreshStatus();
   const avail = availableAgents();
   if (!avail.length) { toast(__("Agent chưa sẵn sàng")); return null; }
@@ -1859,6 +1859,7 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', okLab
   document.body.insertAdjacentHTML('beforeend', `<div class="dlgwrap" id="agentPickDlg"><form class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <h3>${esc(title)}</h3>
     ${subtitle ? `<p class="small muted dlgsub">${esc(subtitle)}</p>` : ''}
+    ${prompt ? `<details class="small" open><summary>${__("Nội dung sẽ gửi cho agent")}</summary><pre class="code dlgprompt">${esc(prompt)}</pre></details>` : ''}
     <label class="afield"><span>Agent</span><select id="dlgAgent">${avail.map(([k, a]) => `<option value="${esc(k)}">${esc(a.label)}</option>`).join('')}</select></label>
     <label class="afield" id="dlgModelWrap"><span>${MODEL_T.model}</span><select id="dlgModel"></select></label>
     <label class="afield" id="dlgEffortWrap" hidden><span>${MODEL_T.effort}</span><select id="dlgEffort"></select></label>
@@ -3946,6 +3947,7 @@ async function renderPlugins() {
         <div class="row small">${__("Quyền:")} ${p.permissions.length ? p.permissions.map(perm).join(' ') : __("<span class=\"muted\">không xin quyền nào</span>")}</div>
         ${p.permissions.length ? `<ul class="small muted" style="margin:6px 0">${p.permissions.map((x) => `<li>${esc(trServer(d.perms[x]) || x)}</li>`).join('')}</ul>` : ''}
         ${p.problems.length ? `<p class="errtext small">${__("Lỗi:")} ${esc(p.problems.join('; '))}</p>` : ''}
+        ${p.ignored.length ? `<p class="muted small">${__("File ẩn, plugin không đọc được: {0}", [esc(p.ignored.join(', '))])}</p>` : ''}
         <div class="row" style="margin-top:8px"><button class="small" data-code="${esc(p.id)}" data-proposed="1">${__("Xem mã ({0} file)", [p.files.length])}</button><span class="grow"></span><button class="small errtext" data-reject="${esc(p.id)}">${__("Bỏ")}</button><button class="primary small" data-approve="${esc(p.id)}" ${p.problems.length ? 'disabled' : ''}>${__("Duyệt & bật")}</button></div>
         <div class="pcode" hidden></div>
       </div>`).join('')}` : ''}
@@ -3970,6 +3972,8 @@ async function renderPlugins() {
         </div>
         <div class="pcode" hidden></div>
       </div>`).join('') : __("<div class=\"empty\">Chưa có plugin nào.</div>")}`;
+  // Mã băm của bản đang hiện; duyệt đúng bản này, file bị sửa sau đó thì Hub từ chối.
+  const seen = Object.fromEntries([...d.proposed.map((p) => [`prop:${p.id}`, p.sha]), ...d.installed.map((p) => [`inst:${p.id}`, p.sha])]);
   const act = async (fn, msg) => { try { await fn(); if (msg) toast(msg); await loadPluginNav(); renderPlugins(); } catch (e) { toast(e.message); } };
   const isOwner = !auth.user || auth.user.role === 'owner';
   const loadMarket = async (fresh) => {
@@ -4037,6 +4041,7 @@ async function renderPlugins() {
       if (!box.hidden) { box.hidden = true; return; }
       try {
         const f = await api(`/api/plugins/${b.dataset.code}/files${b.dataset.proposed ? '?proposed=1' : ''}`);
+        seen[`${b.dataset.proposed ? 'prop' : 'inst'}:${b.dataset.code}`] = f.sha;
         box.hidden = false; box.innerHTML = (f.current ? __("<p class=\"small muted\">Đang hiện thay đổi so với bản đang cài.</p>") : '') + codeView(f.files, f.current);
         mountCode(box, f.files, f.current);
       } catch (err) { toast(err.message); }
@@ -4051,9 +4056,9 @@ async function renderPlugins() {
       const fromMarket = d.proposed.find((x) => x.id === b.dataset.approve)?.source;
       if (fromMarket && !confirm(__("Plugin \"{0}\" đến từ chợ và CHƯA ĐƯỢC KIỂM DUYỆT. Mã sẽ chạy trên máy này với các quyền đã liệt kê. Bạn đã tự đọc mã chưa?", [b.dataset.approve]))) return;
       if (!fromMarket && !confirm(`${__("Duyệt plugin \"{0}\"? Mã sẽ chạy trên PC lab với các quyền đã liệt kê. Hãy chắc bạn đã đọc mã.", [b.dataset.approve])}`)) return;
-      act(() => api(`/api/plugins/${b.dataset.approve}/approve`, { method: 'POST', json: { proposed: true } }), __("Đã duyệt và bật"));
+      act(() => api(`/api/plugins/${b.dataset.approve}/approve`, { method: 'POST', json: { proposed: true, sha: seen[`prop:${b.dataset.approve}`] } }), __("Đã duyệt và bật"));
     }
-    if (b.dataset.reapprove) { if (confirm(__("Duyệt lại bản đang có trên đĩa? Hãy xem mã trước."))) act(() => api(`/api/plugins/${b.dataset.reapprove}/approve`, { method: 'POST', json: {} }), __("Đã duyệt lại")); }
+    if (b.dataset.reapprove) { if (confirm(__("Duyệt lại bản đang có trên đĩa? Hãy xem mã trước."))) act(() => api(`/api/plugins/${b.dataset.reapprove}/approve`, { method: 'POST', json: { sha: seen[`inst:${b.dataset.reapprove}`] } }), __("Đã duyệt lại")); }
     if (b.dataset.reject) { if (confirm(__("Bỏ đề xuất này? Thư mục được chuyển vào .trash/plugins/."))) act(() => api(`/api/plugins/${b.dataset.reject}/reject`, { method: 'POST' }), __("Đã bỏ")); }
     if (b.dataset.toggle) act(() => api(`/api/plugins/${b.dataset.toggle}/enable`, { method: 'POST', json: { on: !!b.dataset.on } }));
     if (b.dataset.improve) { $('#pedit').value = b.dataset.improve; $('#peditl').textContent = `${__("Sửa plugin:")} ${b.dataset.name}`; $('#pwant').focus(); window.scrollTo(0, 0); }
@@ -4124,11 +4129,12 @@ async function renderPluginPage(id) {
       const reqModel = typeof d.model === 'string' && MODEL_OK.test(d.model) ? d.model : null;
       const reqEffort = typeof d.effort === 'string' && d.effort.length <= 20 ? d.effort : null;
       let pick = null;
-      if (d.direct === true && reqAgent) {
+      // Chạy ngay không hỏi: chỉ khi người dùng đã duyệt quyền `agent`. Còn lại luôn hiện đúng nội dung sẽ gửi.
+      if (d.direct === true && reqAgent && p.permissions.includes('agent')) {
         pick = { agent: reqAgent, model: reqModel, effort: reqEffort };
         saveAgentPick(pick);
       } else {
-        pick = await agentPickDialog({ title: MODEL_T.pickTitle, subtitle: title, okLabel: MODEL_T.runAgent, agent: reqAgent, model: reqModel, effort: reqEffort });
+        pick = await agentPickDialog({ title: MODEL_T.pickTitle, subtitle: `${p.name}: ${title}`, prompt: text, okLabel: MODEL_T.runAgent, agent: reqAgent, model: reqModel, effort: reqEffort });
         if (!pick) return reply(false, null, MODEL_T.cancelled);
       }
       try {
