@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 // Share disk I/O and parsing, while giving each caller its own editable result.
 export function chatFileReader(parse, missing, maxFileBytes = 1024 * 1024) {
   const cache = new Map();
-  return async file => {
+  const read = async file => {
     const stat = await fs.stat(file, { bigint: true }).catch(() => null);
     if (!stat) { cache.delete(file); return structuredClone(missing); }
     // A bulk usage scan can traverse gigabytes. Give large logs a fresh parse, without retaining or cloning them.
@@ -23,4 +23,6 @@ export function chatFileReader(parse, missing, maxFileBytes = 1024 * 1024) {
       return structuredClone(missing);
     }
   };
+  read.invalidate = file => cache.delete(file);
+  return read;
 }

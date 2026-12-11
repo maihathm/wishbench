@@ -19,6 +19,9 @@ test('metadata and event results are isolated on first read, concurrent reads an
     assert.deepEqual(second, value);
     assert.deepEqual(await read(file), value);
     assert.equal(parses, 1);
+    read.invalidate(file);
+    assert.deepEqual(await read(file), value);
+    assert.equal(parses, 2);
     await fs.writeFile(file, '{}');
     assert.deepEqual(await read(file), {});
   }

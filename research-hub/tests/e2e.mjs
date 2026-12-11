@@ -109,6 +109,8 @@ echo "CFG=$CLAUDE_CONFIG_DIR" >> "${path.join(TMP, 'fake-env')}"
 IN=$(cat); printf '%s\n' "$IN" >> "${path.join(TMP, 'fakebin', 'stdin-log')}"
 if grep -q "Viết bản tin AI ngày" <<< "$IN"; then node "${path.join(TMP, 'fakebin', 'fake-news.mjs')}" <<< "$IN"; fi
 if grep -q "SỬA_FILE" <<< "$IN"; then echo "dòng agent thêm" >> notes/y-tuong.md; echo "agent tạo" > notes/agent-moi.md; fi
+if grep -q "Thêm một mục MỚI vào cuối papers/2017-vaswani-attention/notes.md" <<< "$IN"; then echo "Summary fixture" >> papers/2017-vaswani-attention/notes.md; fi
+if grep -q "RESTART_FIXTURE" <<< "$IN"; then echo "partial" > notes/restart-fixture.md; sleep 20; echo "orphan" >> notes/restart-fixture.md; fi
 if grep -q "HAI_CHO" <<< "$IN"; then sed -i -e 's/^dòng 2$/DÒNG 2 AGENT/' -e 's/^dòng 28$/DÒNG 28 AGENT/' notes/hai-cho.md; fi
 M=claude-fake-default; A=("$@"); for ((i=0;i<\${#A[@]};i++)); do [ "\${A[$i]}" = "--model" ] && M="\${A[$((i+1))]}"; done
 echo '{"type":"system","subtype":"init","session_id":"fake-session-1","model":"'"$M"'"}'
@@ -212,8 +214,9 @@ const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'claude-home'), 
   HUB_AUTH: 'none', HUB_USERS: path.join(TMP, 'hub-users.json'), HUB_SESSIONS: path.join(TMP, 'hub-sessions.json'), HUB_SECRETS: path.join(TMP, 'hub-secrets.json') };
 delete env.HUB_OWNER;
 delete env.ANTHROPIC_API_KEY;
+const startHub = () => spawn(process.execPath, ['server.js'], { cwd: APP, env: { ...env, PORT: String(PB + 1), RESEARCH_WATCH_MS: '1500' }, stdio: ['ignore', 'pipe', 'pipe'] });
 const procs = [
-  spawn(process.execPath, ['server.js'], { cwd: APP, env: { ...env, PORT: String(PB + 1), RESEARCH_WATCH_MS: '1500' }, stdio: ['ignore', 'pipe', 'pipe'] }),
+  startHub(),
   spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../share-service'), env: { ...env, PORT: String(PB + 2) }, stdio: ['ignore', 'pipe', 'pipe'] }),
   spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../ingest'), env: { ...env, PORT: String(PB + 0), INGEST_USERS: path.join(TMP, 'users.json') }, stdio: ['ignore', 'pipe', 'pipe'] }),
 ];
@@ -2780,6 +2783,9 @@ try {
     const mp = await m.newPage();
     mp.on('pageerror', (e) => consoleErrors.push(`cv mobile: ${e.message}`));
     await mp.goto(`${HUB}/#/chat/${qChat.id}`);
+    await mp.locator('.msg.me').first().waitFor();
+    const composer = await mp.locator('#composer').boundingBox();
+    assert(composer && composer.y >= 0 && composer.y + composer.height <= 844 && await mp.evaluate(() => scrollY === 0), 'composer outside initial phone viewport');
     await mp.locator('#fullConv').click();
     await mp.locator('.cvwin .cturn').first().waitFor();
     await mp.fill('#cvQ', 'xếp hàng');
@@ -2868,6 +2874,60 @@ try {
       await ctx.close();
     }
     assert(!problems.length, problems.join(' || '));
+  });
+
+  const post = (url, body = {}) => keep(url, { method: 'POST', body: JSON.stringify(body) });
+  await step('Concurrent sends reserve one chat and start one agent', async () => {
+    const { id } = (await post('/api/chats', { agent: 'claude' })).json;
+    const send = () => post(`/api/chats/${id}/messages`, { text: 'CONCURRENT_FIXTURE' });
+    const replies = await Promise.all([send(), send()]);
+    assert(replies.map(r => r.status).sort().join() === '202,409', 'expected one accepted send');
+    const { events } = await idleChat(id);
+    assert(events.filter(e => e.t === 'user').length === 1 && events.filter(e => e.state === 'running').length === 1, 'duplicate turn');
+    assert(fs.readFileSync(path.join(FAKE, 'stdin-log'), 'utf8').split('CONCURRENT_FIXTURE').length === 2, 'spawn count');
+  });
+
+  await step('Stop while the before-snapshot is pending prevents spawn', async () => {
+    const { id } = (await post('/api/chats', { agent: 'claude' })).json;
+    const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    const gate = path.join(TMP, 'hold-snapshot');
+    const shim = path.join(FAKE, 'git');
+    fs.writeFileSync(gate, '');
+    fs.writeFileSync(shim, `#!/bin/sh
+if [ -f "${gate}" ]; then
+  touch "${gate}.ready"
+  while [ -f "${gate}" ]; do sleep 0.05; done
+fi
+exec "${git}" "$@"
+`, { mode: 0o755 });
+    const sent = post(`/api/chats/${id}/messages`, { text: 'STOP_BEFORE_SPAWN_FIXTURE' });
+    try {
+      for (let i = 0; i < 200 && !fs.existsSync(gate + '.ready'); i++) await new Promise(resolve => setTimeout(resolve, 25));
+      assert(fs.existsSync(gate + '.ready'), 'snapshot never reached gate');
+      await post(`/api/chats/${id}/stop`);
+    } finally { fs.rmSync(gate); fs.rmSync(shim); }
+    await sent;
+    assert((await idleChat(id)).lastRun?.outcome === 'stopped', 'stop lost during preparation');
+    assert(!fs.readFileSync(path.join(FAKE, 'stdin-log'), 'utf8').includes('STOP_BEFORE_SPAWN_FIXTURE'), 'agent launched after stop');
+  });
+
+  await step('Restart reconciles an interrupted run and preserves its diff', async () => {
+    const { id } = (await post('/api/chats', { agent: 'claude' })).json;
+    await post(`/api/chats/${id}/messages`, { text: 'RESTART_FIXTURE' });
+    const marker = path.join(ROOT, 'notes/restart-fixture.md');
+    for (let i = 0; i < 200 && !fs.existsSync(marker); i++) await new Promise(resolve => setTimeout(resolve, 25));
+    assert(fs.existsSync(marker), 'agent did not start');
+    await post(`/api/chats/${id}/queue`, { text: 'hold on restart' });
+    const exited = new Promise(resolve => procs[0].once('exit', resolve));
+    procs[0].kill('SIGKILL');
+    await exited;
+    procs[0] = startHub();
+    procs[0].stdout.on('data', d => serverLog.push(String(d)));
+    procs[0].stderr.on('data', d => serverLog.push(String(d)));
+    await waitUp(HUB + '/api/status');
+    const c = await api(`/api/chats/${id}`);
+    assert(!c.running && c.queuePaused === 'restart' && c.events.filter(e => e.outcome === 'interrupted').length === 1, 'missing terminal restart record');
+    assert(c.events.some(e => e.t === 'changes' && e.files.some(f => f.path === 'notes/restart-fixture.md')), 'missing reviewable change');
   });
 
   await step('Không có lỗi JavaScript trên trang', async () => {

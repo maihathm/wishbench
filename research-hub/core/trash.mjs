@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises';
+import disk from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -15,7 +15,7 @@ function decode(rel) {
   return { origin, date: stamp[1] + ':' + stamp[2] + ':' + stamp[3] + '.' + stamp[4] };
 }
 
-export function trashStore(root) {
+export function trashStore(root, fs = disk) {
   const base = path.join(root, '.trash');
   async function checked(rel, createDirs = false) {
     let abs = root;

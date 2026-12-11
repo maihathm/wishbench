@@ -114,6 +114,8 @@ test('upload routes in an isolated Hub', async t => {
     execFileSync('git', ['--git-dir=' + gitDir, '--work-tree=' + root, 'add', '-f', '--', '.tmp'], { cwd: root });
     const sha = await snapshots({ root, gitDir }).snap('test');
     assert.equal(await snap.show(sha, '.tmp/uploads/marker.md'), null);
+    const duringRehearsal = await snap.snap('rehearsal', new Map([['notes/large.md', 'oversized']]));
+    assert.equal(await snap.show(duringRehearsal, '.tmp/uploads/marker.md'), null);
     await fs.symlink(staging, path.join(root, 'blog'), 'junction');
     const shared = await fetch(base + '/api/shares/import', { method: 'POST',
       headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ path: 'blog/marker.md' }) });

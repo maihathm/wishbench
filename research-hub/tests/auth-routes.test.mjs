@@ -32,6 +32,12 @@ test('security and account settings', async t => {
       ? Promise.resolve(Response.json({ message: { title: ['Crossref fixture'], abstract: '<jats:p>A &amp; B</jats:p>' } }))
       : localFetch(url, options);
   `);
+  // Recovery will append to this legacy chat after a torn record and publish a notice.
+  const legacy = 'ownerless-chat', ts = new Date().toISOString();
+  await fs.mkdir(path.join(root, 'chats'));
+  await fs.writeFile(path.join(root, 'chats', legacy + '.json'), JSON.stringify({ id: legacy, title: legacy, updated: ts, agent: 'claude' }));
+  await fs.writeFile(path.join(root, 'chats', legacy + '.jsonl'), JSON.stringify({ t: 'user', ts, text: 'legacy' }) + '\n{"t":');
+  await fs.writeFile(path.join(dir, 'shadow.git.runs.json'), JSON.stringify({ runs: { [legacy]: { id: 'interrupted-run', started: ts } } }));
   const child = spawn(process.execPath, ['--import', pathToFileURL(citationFixture).href, 'server.js'], { cwd: path.resolve(import.meta.dirname, '..'), stdio: 'ignore',
     env: { ...process.env, HOME: dir, USERPROFILE: dir, HUB_AUTH: 'password', HOST: '127.0.0.1', PORT: String(port),
       HUB_ROOT: root, HUB_USERS: users.file, HUB_SESSIONS: path.join(config, 'sessions.json'), HUB_SECRETS: secrets,
@@ -77,6 +83,16 @@ test('security and account settings', async t => {
       assert.deepEqual((await get('search?q=' + other)).hits, []);
       assert.equal((await request('chats/' + other, cookie)).status, 404);
       assert.equal((await request('chats/' + id, cookie)).status, 200);
+    }
+  });
+  await t.test('recovered legacy run costs and notices follow chat visibility', async () => {
+    const member = (await request('auth/login', '', { name: 'alice', password })).headers.get('set-cookie').split(';')[0];
+    const history = await (await request('chats/' + legacy, current)).json();
+    assert.deepEqual(history.events.map(e => [e.t, e.n]), [['user', 0], ['error', 1], ['state', 2]]);
+    for (const [url, field] of [['run-costs', null], ['status', 'notices']]) {
+      const rows = async cookie => { const data = await (await request(url, cookie)).json(); return field ? data[field] : data; };
+      assert.ok((await rows(current)).some(row => row.chat === legacy && row.outcome === 'interrupted'));
+      assert.ok(!(await rows(member)).some(row => row.chat === legacy), 'legacy chat exposed in ' + url);
     }
   });
   await t.test('wiki endpoints reject invalid target names', async () => {

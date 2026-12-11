@@ -1,4 +1,6 @@
 import { localizePlugin, pluginReviewUI, pluginApiPath } from './plugin-review.js';
+import { mountCosts } from './run-costs.js';
+import { mountTemplates, runNotifications } from './run-workflows.js';
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
 import { validWikiTarget, backlinkHref } from './wiki.js';
 import { mountSecurity } from './security.js';
@@ -509,7 +511,12 @@ function convTurns(events) {
       last.list.push({ name: String(ev.name || '').replace(/\s*✕\s*$/, ''), detail: String(ev.detail || ''), bad: /✕|bị chặn|denied|blocked/i.test(`${ev.name} ${ev.detail}`) });
     } else if (ev.t === 'changes') ensure().items.push({ k: 'changes', files: (ev.files || []).map((f) => f.path), more: ev.more || 0, ts: ev.ts });
     else if (ev.t === 'reverted') ensure().items.push({ k: 'reverted', files: ev.paths || [], more: 0, ts: ev.ts });
-    else if (ev.t === 'error') ensure().items.push({ k: 'error', text: trServer(String(ev.text || '')), ts: ev.ts });
+    else if (ev.t === 'error') {
+      const items = ensure().items;
+      const last = items.at(-1);
+      if (last?.k === 'text' && last.text === ev.text) items.pop();
+      items.push({ k: 'error', text: trServer(String(ev.text || '')), ts: ev.ts });
+    }
   }
   return turns;
 }
@@ -1029,8 +1036,8 @@ function attentionTile(items) {
 
 // ---------------- Quota agent ----------------
 const usd = (v) => (v >= 1 ? `$${v.toFixed(2)}` : v >= 0.01 ? `$${v.toFixed(3)}` : v > 0 ? '<$0.01' : '$0');
-const usageText = (ev) => [ev.input || ev.output ? `↑${ktok((ev.input || 0) + (ev.cacheWrite || 0))} ↓${ktok(ev.output || 0)}` : '', ev.usd != null ? `${ev.est ? '≈' : ''}${usd(ev.usd)}` : ''].filter(Boolean).join(' · ');
-const usageTitle = (ev) => [__("Token vào {0}, ra {1}", [ev.input || 0, ev.output || 0]), ev.cacheRead ? __("đọc cache {0}", [ev.cacheRead]) : '', ev.usd != null && ev.est ? __("Chi phí tương đương giá API; với gói Pro/Max không bị trừ tiền") : ''].filter(Boolean).join(' · ');
+const usageText = (ev) => [ev.reported === false ? __("Nhà cung cấp không báo mức sử dụng") : '', ev.input || ev.output ? `↑${ktok((ev.input || 0) + (ev.cacheWrite || 0))} ↓${ktok(ev.output || 0)}` : '', ev.usd != null ? `${ev.est ? '≈' : ''}${usd(ev.usd)}` : ''].filter(Boolean).join(' · ');
+const usageTitle = (ev) => [ev.reported === false ? __("Nhà cung cấp không báo mức sử dụng") : __("Token vào {0}, ra {1}", [ev.input || 0, ev.output || 0]), ev.cacheRead ? __("đọc cache {0}", [ev.cacheRead]) : '', ev.usd != null && ev.est ? __("Chi phí tương đương giá API; với gói Pro/Max không bị trừ tiền") : ''].filter(Boolean).join(' · ');
 const ktok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
 const whenTime = (t) => { const d = new Date(t); const same = d.toDateString() === new Date().toDateString(); return d.toLocaleString(LOCALE, same ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' }); };
 // Quota hiển thị theo phần CÒN LẠI (giống Codex, Antigravity): khung đã qua giờ reset coi như còn 100%.
@@ -1253,7 +1260,7 @@ async function renderTasks() {
         <div class="blist">${items.slice(0, ui.more[k] || TASKS_PAGE).map((c) => `<a class="bcard" href="#/tasks/${c.id}" data-id="${c.id}">
           <div class="btitle"><span class="dot ${k === 'running' ? 'run' : k === 'error' ? 'bad' : k === 'review' ? 'warn' : 'ok'}"></span><b class="clamp2" title="${esc(c.title)}">${esc(c.title)}</b></div>
           <div class="small muted bmeta">${esc(c.agentLabel)}${c.model ? ` · <span class="mono bmodel" title="${MODEL_T.model}">${esc(c.model)}</span>` : ''} · ${ago(c.updated)}${c.files ? ` · ${c.files} file` : ''}</div>
-          ${k === 'error' && c.error ? `<div class="small errtext clamp2 bdesc">${esc(c.error)}</div>` : c.answer ? `<div class="small clamp2 bdesc">${esc(c.answer.replace(/[*#`>]/g, ''))}</div>` : ''}
+          ${k === 'error' && c.error ? `<div class="small errtext clamp2 bdesc">${esc(trServer(c.error))}</div>` : c.answer ? `<div class="small clamp2 bdesc">${esc(c.answer.replace(/[*#`>]/g, ''))}</div>` : ''}
         </a>`).join('') || __("<p class=\"small muted\">Trống</p>")}${items.length > (ui.more[k] || TASKS_PAGE) ? `<button type="button" class="small ghost actmore" data-bmore="${k}">${__("Xem thêm {0} việc", [Math.min(TASKS_PAGE, items.length - (ui.more[k] || TASKS_PAGE))])}</button>` : ''}</div>
       </section>`;
       }).join('')}</div>`;
@@ -1438,6 +1445,8 @@ async function renderTaskDetail(id) {
       <div class="row small muted">${esc(d.agentLabel)}${d.running ? __(" · <span class=\"dot run\"></span> đang chạy") : ''}
         <span class="grow"></span><a class="btn small" href="#/chat/${d.id}">${__("Mở chat")}</a>
         ${d.review === 'pending' ? __("<button class=\"small primary\" id=\"tReviewed\">Đánh dấu đã xem</button>") : d.runs.length ? __("<button class=\"small\" id=\"tPending\">Chuyển lại Cần xem</button>") : ''}</div></div>
+      ${d.outcomes?.length ? `<details class="card"><summary>${__("Lịch sử chạy")}</summary>${d.outcomes.map(o => `<p class="small">${fmtTime(o.at)} · ${esc(({ success: __("Hoàn tất"), interrupted: __("Gián đoạn"), stopped: __("Đã dừng"), failed: __("Lỗi") })[o.outcome] || o.outcome)}</p>`).join('')}</details>` : ''}
+      ${d.rehearsals?.length ? `<div class="card"><a href="#/chat/${id}?review=rehearsal">${__("Xem diễn tập đang chờ duyệt")}</a></div>` : ''}
       ${runs.length ? runs.map((r) => {
         const rev = new Set(r.reverted);
         const left = r.files.filter((f) => !rev.has(f.path)).length;
@@ -1452,7 +1461,7 @@ async function renderTaskDetail(id) {
               ${rev.has(f.path) ? __("<span class=\"small muted\">đã hoàn tác</span>") : `<button class="small" data-undo title="${esc(__("Đưa file về như trước lần chạy; bản hiện tại vào .trash/agent-undo/"))}">${icon('undo')}</button>`}
               ${f.status !== 'D' && !rev.has(f.path) ? `<a class="small" href="#/files/${f.path.split('/').map(encodeURIComponent).join('/')}" title="${esc(__("Mở trong Tệp"))}">${__("Mở")}</a>` : ''}</div>
             <div class="tdiff" hidden></div></div>`).join('')}${r.more ? `<p class="small muted">${__("và {0} file khác", [r.more])}</p>` : ''}</div></div>`;
-      }).join('') : __("<div class=\"card\"><p class=\"muted\">Cuộc này chưa có lần chạy nào làm đổi file.</p></div>")}`;
+      }).join('') : d.rehearsals?.length ? '' : __("<div class=\"card\"><p class=\"muted\">Cuộc này chưa có lần chạy nào làm đổi file.</p></div>")}`;
     $('#tReviewed')?.addEventListener('click', () => setReview('done'));
     $('#tPending')?.addEventListener('click', () => setReview('pending'));
   };
@@ -1987,7 +1996,9 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     <div class="small sumbar" id="sumInfo" hidden></div>
     <div class="msgwrap"><div class="msgs" id="msgs">${CHAT_EMPTY}</div><button type="button" class="tobottom" id="tobottom" hidden aria-label="${esc(__("Xuống cuối"))}">↓</button></div>
     <div class="qwrap" id="qwrap" hidden></div>
+    <p class="small muted" id="rehearsalWarning" hidden>${__("Thay đổi từ bên ngoài Wishbench trong lúc diễn tập có thể bị cất cùng thay đổi của agent.")}</p>
     <div class="composer" id="composer">
+      <div class="promptmenu" id="promptmenu" hidden></div>
       <div class="atts" id="atts" hidden></div>
       <textarea id="inp" rows="1" placeholder="${esc(matchMedia('(pointer: coarse)').matches ? __("Nhắn cho agent…") : __("Nhắn cho agent… (Enter gửi, Shift+Enter xuống dòng)"))}"></textarea>
       <div class="crow">
@@ -2003,6 +2014,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
 
   const msgs = $('#msgs', el), inp = $('#inp', el), cerr = $('#cerr', el);
   // Đính kèm chờ gửi: {kind: 'img'|'file', file?, url?, ref?} — ref là tên đã có trên server (nhánh mới điền sẵn).
+  mountTemplates(inp, $('#promptmenu', el), { __, api, esc });
   let pending = [];
   const fmtSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
   const drawAtts = () => {
@@ -2046,7 +2058,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     const t = $('#ctok', el); if (!t) return;
     t.hidden = !tot.turns;
     if (!tot.turns) return;
-    t.textContent = `Σ ${ktok(tot.input + tot.cacheWrite + tot.output)} token${tot.usd ? ` · ${tot.est ? '≈' : ''}${usd(tot.usd)}` : ''}`;
+    t.textContent = tot.unreported && !(tot.input || tot.output || tot.usd) ? __("Nhà cung cấp không báo mức sử dụng") : `Σ ${ktok(tot.input + tot.cacheWrite + tot.output)} token${tot.usd ? ` · ${tot.est ? '≈' : ''}${usd(tot.usd)}` : ''}`;
     t.title = [__("Cả cuộc chat ({0} lượt)", [tot.turns]), __("Token vào {0}, ra {1}", [tot.input + tot.cacheWrite, tot.output]), tot.cacheRead ? __("đọc cache {0}", [tot.cacheRead]) : '', tot.est ? __("Chi phí tương đương giá API; với gói Pro/Max không bị trừ tiền") : ''].filter(Boolean).join(' · ');
   };
   const firstAvail = preferredAgent(agents.filter(([, a]) => a.available));
@@ -2131,8 +2143,8 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       try {
         const r = await api(`/api/chats/${chatId}/handoff`, { method: 'POST', json: { agent: go.dataset.hgo, ...pick } });
         toast(r.queued ? __("Đã bàn giao, agent mới đang chạy. {0} tin chờ gửi đã chuyển sang và đang tạm dừng.", [r.queued]) : __("Đã bàn giao, agent mới đang chạy"));
-        if (onCreate) onCreate(r.id);
-        if (location.hash.startsWith('#/chat')) location.hash = `#/chat/${r.id}`; else open(r.id);
+        if (location.hash.startsWith('#/chat')) location.hash = `#/chat/${r.id}`;
+        else open(r.id);
       } catch (err) { cerr.textContent = err.message; }
     };
   };
@@ -2140,6 +2152,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
   const showSummary = (sm) => {
     const box = $('#sumInfo', el);
     box.hidden = !sm;
+    if (sm?.pending) { box.textContent = __("Đang lưu tóm tắt…"); return; }
     if (sm) box.innerHTML = `${__("📝 Tóm tắt lưu ở")} <a href="#/files/${encodeURIComponent(sm.path)}">${esc(sm.path)}</a> ${__("· {0}. Ghi nhớ agent đề xuất nằm ở <a href=\"#/memory\">Memory</a>.", [ago(sm.at)])}`;
   };
   const renderMsgBody = (d) => {
@@ -2152,7 +2165,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
   function add(ev) {
     const stick = atBottom();
     $('#cempty', el)?.remove();
-    if (ev.t === 'user') { $('#agentSel', el).disabled = true; msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${(ev.images || []).length ? `<div class="mimgs">${ev.images.map((n) => `<a href="/api/chats/${chatId}/images/${n}" target="_blank" rel="noopener"><img src="/api/chats/${chatId}/images/${n}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy"></a>`).join('')}</div>` : ''}${fileChips(chatId, ev.files)}${esc(ev.text)}${chatId && ev.n != null ? `<div class="mact"><button type="button" class="ghost small" data-branch="${ev.n}" title="${esc(__("Mở cuộc chat mới từ trước tin nhắn này, điền sẵn tin để sửa; cuộc cũ giữ nguyên"))}">⑂ ${__("Rẽ nhánh")}</button><button type="button" class="ghost small" data-rewind="${ev.n}" title="${esc(__("Như rẽ nhánh, và hoàn tác các file agent đã đổi từ lượt này trở đi"))}">↶ ${__("Tua lại")}</button></div>` : ''}</div>`); }
+    if (ev.t === 'user') { $('#agentSel', el).disabled = true; msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${(ev.images || []).length ? `<div class="mimgs">${ev.images.map((n) => `<a href="/api/chats/${chatId}/images/${n}" target="_blank" rel="noopener"><img src="/api/chats/${chatId}/images/${n}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy"></a>`).join('')}</div>` : ''}${fileChips(chatId, ev.files)}${esc(ev.text)}${chatId && ev.n != null ? `<div class="mact"><button type="button" class="ghost small" data-branch="${ev.n}" title="${esc(__("Mở cuộc chat mới từ trước tin nhắn này, điền sẵn tin để sửa; cuộc cũ giữ nguyên"))}">${__("Sửa và thử lại")}</button><button type="button" class="ghost small" data-rewind="${ev.n}" title="${esc(__("Như rẽ nhánh, và hoàn tác các file agent đã đổi từ lượt này trở đi"))}">↶ ${__("Tua lại")}</button></div>` : ''}</div>`); }
     else if (ev.t === 'text') {
       hasAnswer = true;
       const last = msgs.lastElementChild;
@@ -2173,6 +2186,8 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       $('summary', box).innerHTML = `<span class="tico">⚙</span><b>${box.dataset.n} ${__("bước")}</b>${+box.dataset.bad ? ` <span class="errtext">${__("· {0} bị chặn", [box.dataset.bad])}</span>` : ''}<span class="ellipsis muted">· ${esc(nm)} ${esc(ev.detail)}</span>`;
     }
     else if (ev.t === 'error') {
+      const last = msgs.lastElementChild;
+      if (last?.classList.contains('ai') && last.dataset.raw === ev.text) last.remove();
       const lim = /usage limit|rate.?limit|hit your limit|limit reached|quota|too many requests|\b429\b|overloaded/i.test(ev.text || '');
       msgs.insertAdjacentHTML('beforeend', `<div class="msg error">${esc(trServer(ev.text))}${lim ? __("<div style=\"margin-top:6px\"><span class=\"hwrap\"><button type=\"button\" class=\"small\" data-handoff>⇄ Hết quota? Chuyển sang agent/tài khoản khác</button></span></div>") : ''}</div>`);
     }
@@ -2183,9 +2198,11 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     else if (ev.t === 'reverted') msgs.insertAdjacentHTML('beforeend', `<div class="chg">${icon('undo')}<span class="grow">${__("Đã hoàn tác {0} file:", [ev.paths.length])} <span class="muted">${ev.paths.slice(0, 4).map(esc).join(', ')}${ev.paths.length > 4 ? '…' : ''}</span></span></div>`);
     else if (ev.t === 'rehearsal') {
       const ST = { A: __("mới"), M: __("sửa"), D: __("xóa") };
-      msgs.insertAdjacentHTML('beforeend', `<div class="chg reh" data-b="${esc(ev.before)}" data-a="${esc(ev.after)}"><div class="row" style="width:100%"><span class="pill warn">${__("Diễn tập")}</span><span class="grow">${__("Agent định đổi <b>{0} file</b>; các thay đổi đang được cất, file chưa đổi.", [ev.files.length])}</span>
+      msgs.insertAdjacentHTML('beforeend', `<div class="chg reh" data-b="${esc(ev.before)}" data-a="${esc(ev.after)}"><div class="row" style="width:100%"><span class="pill warn">${__("Diễn tập")}</span><span class="grow">${__("Đã cất thay đổi của {0} file", [(ev.stashed || ev.files).length])}</span>
         <span class="rehact"><button type="button" class="small primary" data-reh="apply">${__("Áp dụng")}</button><button type="button" class="small ghost" data-reh="discard">${__("Bỏ")}</button></span></div>
         <div class="rfiles">${ev.files.map((f) => `<div class="rfile"><div class="row"><span class="pill">${ST[f.status] || esc(f.status)}</span><code class="grow ellipsis">${esc(f.path)}</code><button type="button" class="small ghost" data-rshow="${esc(f.path)}">${__("Xem")}</button></div><div class="tdiff" hidden></div></div>`).join('')}</div>
+        ${ev.uncovered?.length ? `<p class="small">${__("Không được cất, vẫn còn trên đĩa:")} ${ev.uncovered.map(esc).join(', ')}</p>` : ''}
+        ${ev.removed?.length ? `<p class="small">${__("Không được cất, đã bị xóa:")} ${ev.removed.map(esc).join(', ')}</p>` : ''}
         ${(ev.conflicts || []).length ? `<p class="small errtext">${__("{0} file không cất được (đã bị sửa trong lúc chạy), vẫn giữ thay đổi:", [ev.conflicts.length])} ${ev.conflicts.map((c) => esc(c.path)).join(', ')}</p>` : ''}</div>`);
     }
     else if (ev.t === 'rehearsal-done') {
@@ -2201,14 +2218,19 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     else if (ev.t === 'model') runModel = ev.model || runModel;
     else if (ev.t === 'usage') {
       // Token và chi phí của lượt này, ghi ở chân câu trả lời cuối.
-      const last = [...msgs.querySelectorAll('.msg.ai')].at(-1);
+      const answer = [...msgs.querySelectorAll('.msg.ai')].at(-1);
+      const user = [...msgs.querySelectorAll('.msg.me')].at(-1);
+      const last = answer && (!user || user.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING) ? answer : null;
       const txt = usageText(ev);
+      tot.unreported ||= ev.reported === false;
       tot.turns++; tot.input += ev.input || 0; tot.output += ev.output || 0; tot.cacheRead += ev.cacheRead || 0; tot.cacheWrite += ev.cacheWrite || 0;
       if (ev.usd != null) { tot.usd += ev.usd; tot.est ||= !!ev.est; }
       drawTot();
+      if (!last && txt) msgs.insertAdjacentHTML('beforeend', `<p class="small muted">${esc(txt)}</p>`);
       if (last && txt) { let u = $('.musage', last); if (!u) { u = document.createElement('span'); u.className = 'musage'; const mm = $('.mmodel', last); if (mm) mm.after(u); else $('.mact', last)?.prepend(u); } u.textContent = txt; u.title = usageTitle(ev); }
     }
-    else if (ev.t === 'state') { if (ev.state === 'running') { runModel = ev.model || null; runEffort = ev.effort || null; } setRunning(ev.state === 'running'); }
+    else if (ev.t === 'summary') showSummary(ev.summary);
+    else if (ev.t === 'state') { if (ev.state === 'idle' && $('#sumInfo', el).textContent === __("Đang lưu tóm tắt…")) showSummary(null); if (ev.state === 'running') { runModel = ev.model || null; runEffort = ev.effort || null; } setRunning(ev.state === 'running'); }
     if (stick || ev.t === 'user') msgs.scrollTop = msgs.scrollHeight;
     $('#tobottom', el).hidden = atBottom();
     $('#fullConv', el).hidden = !chatId;
@@ -2256,12 +2278,14 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
 
   function connect() {
     if (!chatId || !alive) return;
+    clearTimeout(reconnectTimer);
     es?.close();
     es = new EventSource(`/api/chats/${chatId}/stream?after=${count}`);
     es.onmessage = (m) => {
       const ev = JSON.parse(m.data);
       const idx = ev.n ?? count;
-      if (idx < count) return; // đã hiện rồi
+      if (idx < count) return;
+      if (idx > count) { connect(); return; }
       count = idx + 1;
       add(ev);
     };
@@ -2291,6 +2315,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       setQueue(c);
       showSummary(c.summary);
       msgs.scrollTop = msgs.scrollHeight;
+      if (location.hash.endsWith('?review=rehearsal')) msgs.querySelector('.reh:not(.rdone)')?.scrollIntoView({ block: 'nearest' });
       connect();
       // Nhánh vừa tạo: điền sẵn tin nhắn đã chọn để sửa rồi gửi.
       try {
@@ -2309,12 +2334,16 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     } catch (e) { cerr.textContent = e.message; }
   }
 
+  let sending = false;
   async function send() {
+    if (!alive || sending || (chatId && location.hash.startsWith('#/chat/') && location.hash.slice(7).split('?')[0] !== chatId)) return;
     const text = inp.value.trim();
+    if (text.length > 20000) { cerr.textContent = __("Tin nhắn vượt quá 20.000 ký tự"); return; }
     if (!text && !pending.length) { cerr.textContent = __("Nhập tin nhắn trước"); inp.focus(); return; }
     // Agent đang trả lời (hoặc hàng đợi đang gửi dở) thì xếp hàng; server gửi lần lượt khi agent xong.
     const toQueue = !!chatId && (isRunning || (queue.length > 0 && !qPaused));
     cerr.textContent = '';
+    sending = true;
     try {
       if (!chatId) {
         const pick = { agent: $('#agentSel', el).value, ...picker.value() };
@@ -2344,14 +2373,15 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       inp.value = ''; grow();
       if (toQueue) setQueue(await api(`/api/chats/${chatId}/queue`, { method: 'POST', json: { text, images, files } }));
       else await api(`/api/chats/${chatId}/messages`, { method: 'POST', json: { text, images, files, ...(rehearse ? { rehearse: true } : {}) } });
-      if (rehearse) $('#rehearse', el).setAttribute('aria-pressed', 'false');
+      if (rehearse) { $('#rehearse', el).setAttribute('aria-pressed', 'false'); $('#rehearsalWarning', el).hidden = true; }
       $('#agentSel', el).disabled = true;
       pending.forEach((p) => { if (p.url && p.file) URL.revokeObjectURL(p.url); }); pending = []; drawAtts();
     } catch (e) { cerr.textContent = e.message; inp.value = inp.value || text; }
+    finally { sending = false; }
   }
 
   $('#send', el).onclick = send;
-  $('#rehearse', el).onclick = (e) => { const b = e.currentTarget; b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); inp.focus(); };
+  $('#rehearse', el).onclick = (e) => { const b = e.currentTarget; b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); $('#rehearsalWarning', el).hidden = b.getAttribute('aria-pressed') !== 'true'; inp.focus(); };
   // Diễn tập: xem diff từng file, Áp dụng (ghi lại thay đổi đã cất) hoặc Bỏ.
   msgs.addEventListener('click', async (e) => {
     const card = e.target.closest('.reh'); if (!card || !chatId) return;
@@ -2450,8 +2480,8 @@ async function renderChat(id) {
   st.fold = {};
   try { const f = JSON.parse(localStorage.getItem('chatlist.fold') || '{}'); if (f && typeof f === 'object') st.fold = f; } catch {}
   view.innerHTML = `
-    <div class="chatwrap">
-      <div class="card chatside">
+    <div class="chatwrap ${id ? 'chatselected' : ''}">
+      <div class="card chatside"><button type="button" class="small chat-switch" aria-expanded="false">${__("Cuộc trò chuyện")} ▾</button>
         <div class="row" style="margin-bottom:8px"><b class="grow">${__("Cuộc trò chuyện")}</b><a href="#/chat"><button class="small">${icon('plus')} ${__("Mới")}</button></a></div>
         <input id="cq" type="search" placeholder="${esc(__("Tìm cuộc trò chuyện"))}" style="width:100%">
         <div class="ckinds">${CHAT_KIND.map(([k, t]) => `<button type="button" class="chip ${st.kind === k ? 'on' : ''}" data-kind="${k}">${t}</button>`).join('')}</div>
@@ -2459,6 +2489,8 @@ async function renderChat(id) {
       </div>
       <div class="card" id="chatBox"></div>
     </div>`;
+  const switcher = view.querySelector('.chat-switch');
+  switcher.onclick = () => switcher.setAttribute('aria-expanded', String(switcher.getAttribute('aria-expanded') !== 'true'));
   let papers = [], chats = [];
   const kindOf = (c) => (/^research:/.test(c.context || '') ? 'lab' : c.context ? 'paper' : 'free');
   const ctxName = (c) => (c.context ? papers.find((p) => p.slug === c.context)?.title || c.context.replace(/^research:/, 'Pipeline ') : '');
@@ -2552,10 +2584,10 @@ async function renderChat(id) {
   }
   await list(listP);
   if (ctx) label = papers.find((p) => p.slug === ctx)?.title || ctx.replace(/^research:/, 'Pipeline ');
-  if (!$('#chatBox')) return; // đã chuyển trang trong lúc tải danh sách chat
+  if (!live() || !$('#chatBox')) return; // đã chuyển trang trong lúc tải danh sách chat
   mountChat($('#chatBox'), {
     chatId: id || null, context: ctx, contextLabel: label, title: initTitle, preload: id ? { id, p: chatP } : null,
-    onCreate: (newId) => { history.replaceState(null, '', newId ? `#/chat/${newId}` : '#/chat'); list(); },
+    onCreate: (newId) => { view.querySelector('.chatwrap')?.classList.toggle('chatselected', !!newId); history.replaceState(null, '', newId ? `#/chat/${newId}` : '#/chat'); list(); },
     onEvent: (ev) => { if (ev.t === 'state' || ev.t === 'agent') list(); },
     onNew: () => { if (location.hash === '#/chat') route(); else location.hash = '#/chat'; },
   });
@@ -3977,9 +4009,12 @@ function devBadge() {
   b.querySelector('.devbadge')?.remove();
   if (status.hubMode?.value === 'dev') b.insertAdjacentHTML('beforeend', __("<span class=\"devbadge\" title=\"Chế độ DEV: agent được sửa mã trong apps/ và chạy test, không được commit hay push\">DEV</span>"));
 }
+let runAlerts;
 async function refreshStatus() {
   try {
     status = await api('/api/status');
+    runAlerts ||= runNotifications({ __, user: auth.user?.name || 'local' });
+    runAlerts.update(status.notices || []);
     $('#agentStatus').textContent = `PC lab · ${status.running ? `${status.running} ${__("việc đang chạy")}` : __("rảnh")}`;
     const ta = document.querySelector('.top nav [data-nav="tasks"]');
     if (ta) { ta.querySelector('.nbadge')?.remove(); if (status.review) ta.insertAdjacentHTML('beforeend', `<span class="nbadge" title="${esc(__("Việc chờ bạn xem"))}">${status.review}</span>`); }
@@ -4666,9 +4701,11 @@ async function renderSettings() {
       ${auth.mode === 'password' && auth.user ? `<div class="row"><span class="grow">${__("Đang đăng nhập: <b>{0}</b>", [esc(auth.user.name)])}</span><button class="small" id="sPw">${icon('key')} ${__("Đổi mật khẩu")}</button></div>` : ''}
     </div>
     ${appearanceCard()}
+    <div class="card setsec" id="runNotify"><label><input type="checkbox" role="switch"> ${__("Thông báo trên màn hình khi agent hoàn tất hoặc cần bạn xem")}</label></div>
     ${modeCard()}
     <div id="secBox"></div>
     <div id="usersBox"></div>`;
+  runAlerts?.settings($('#runNotify'));
   const security = mountSecurity($('#secBox'), { __, api, esc, toast, icon, ago, fmtTime, formDialog, auth, isOwner: isOwner() || auth.mode !== 'password', trServer });
   mountModeCard(security.loadChecks);
   $('#sPw')?.addEventListener('click', () => passwordDialog(() => {
@@ -4827,12 +4864,13 @@ async function renderConnections() {
   const kinds = d.kinds;
   const provRows = d.providers.map((p) => `<div class="crow2" data-prov="${esc(p.id)}"><span class="grow"><b>${esc(p.label)}</b> <span class="small muted mono">api:${esc(p.id)}</span><br>
       <span class="small muted">${esc(kinds[p.kind]?.label || p.kind)} · ${esc(p.model)}${p.baseURL ? ` · <span class="mono">${esc(p.baseURL)}</span>` : ''} · ${p.hasKey ? `${__("khóa")} ${esc(p.keyHint)}` : __("không có khóa")}</span>
-      <br><span class="small ${p.capMonth && p.month.usd >= 0.8 * p.capMonth ? 'errtext' : 'muted'}" data-pspend="${esc(p.id)}">${__("Tháng này:")} ${p.priceIn != null || p.priceOut != null ? usd(p.month.usd) : `${ktok(p.month.input + p.month.output)} token`}${p.capMonth ? ` / ${usd(p.capMonth)}` : ''} · ${__("{0} lượt", [p.month.runs])}${p.priceIn == null && p.priceOut == null ? ` · ${__("chưa đặt giá")}` : ''}</span>
+      <br><span class="small ${p.capMonth && p.month.usd >= 0.8 * p.capMonth ? 'errtext' : 'muted'}" data-pspend="${esc(p.id)}">${__("Tháng này:")} ${p.month.unreported && !p.month.usd && !p.month.input && !p.month.output ? __("Nhà cung cấp không báo mức sử dụng") : p.priceIn != null || p.priceOut != null ? usd(p.month.usd) : `${ktok(p.month.input + p.month.output)} token`}${p.capMonth ? ` / ${usd(p.capMonth)}` : ''} · ${__("{0} lượt", [p.month.runs])}${p.month.unreported && (p.month.input || p.month.output || p.month.usd) ? ' · ' + __("Nhà cung cấp không báo mức sử dụng") : ''}${p.priceIn == null && p.priceOut == null ? ` · ${__("chưa đặt giá")}` : ''}</span>
       <span class="small ptest" data-ptest-out="${esc(p.id)}"></span></span>
       ${p.available ? __("<span class=\"pill ok\">Sẵn sàng</span>") : __("<span class=\"pill warn\">Thiếu khóa</span>")}
       ${own ? `<button class="small" data-ptest="${esc(p.id)}">${__("Kiểm tra")}</button><button class="small" data-pedit="${esc(p.id)}">${__("Sửa")}</button><button class="small ghost errtext" data-prm="${esc(p.id)}">${__("Gỡ")}</button>` : ''}</div>`).join('');
   view.innerHTML = `<h2 class="pageh">${__("Kết nối")}</h2>
     <p class="muted small" style="margin:-4px 0 14px">${__("Mọi cách Wishbench chạy agent: CLI trên máy (Claude Code, Codex, Antigravity), tài khoản agent phụ để chia quota, và khóa API cho agent chạy ngay trong Hub. Agent nào sẵn sàng sẽ hiện trong Chat, Việc agent và Bàn giao.")}${own ? '' : __(" Bạn đang xem với vai trò thành viên: chỉ chủ Hub thay đổi được.")}</p>
+    <details class="card" id="runCosts"><summary>${__("Chi phí từng lượt trong tháng")}</summary><div></div></details>
     <h3 class="sech">${__("Agent CLI trên máy")}</h3>
     <div class="cgrid">${d.clis.map(cliCard).join('')}</div>
     <h3 class="sech">${A.title}</h3>
@@ -4871,6 +4909,7 @@ async function renderConnections() {
         <p class="small faint" id="pfHint" style="margin:0 0 8px"></p>
         <div class="row"><span class="err grow" id="pfErr"></span><button type="button" class="ghost" id="pfCancel" hidden>${__("Hủy sửa")}</button><button class="primary" id="pfGo">${__("Thêm kết nối")}</button></div></form>` : ''}
     </div>`;
+  mountCosts($('#runCosts'), { __, api, esc, usd, fmtTime });
 
   view.onclick = async (e) => {
     const lt = e.target.closest('[data-lacct]');
@@ -4958,6 +4997,6 @@ else {
   document.querySelector('#palBtn')?.addEventListener('click', openPalette);
   document.querySelector('#themeBtn')?.addEventListener('click', toggleTheme);
   themeBtn();
-  every(refreshStatus, 30000);
+  setInterval(refreshStatus, 30000);
   route();
 }

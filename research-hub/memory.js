@@ -30,7 +30,7 @@ const clean = (s, n) => String(s ?? '').replace(/[\r\u0000]/g, '').trim().slice(
 // File trong memory/ không khớp sổ (agent tự chép vào bằng mv/cp, hay Codex ghi thẳng) không vào mục lục và không vào prompt.
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 
-export function memoryStore({ root, appendLog, today, registry = process.env.MEMORY_REGISTRY || path.join(os.homedir(), '.config/mynas-hub/memory-approved.json'),
+export function memoryStore({ root, io = fsp, appendLog, today, registry = process.env.MEMORY_REGISTRY || path.join(os.homedir(), '.config/mynas-hub/memory-approved.json'),
   historyFile = process.env.MEMORY_HISTORY || path.join(path.dirname(registry), 'memory-history.jsonl') }) {
   const DIR = path.join(root, 'memory');
   // Nhật ký thay đổi memory (ngoài workspace, cạnh sổ duyệt): mỗi dòng {id, ts, action, slug, by, source, before, after}.
@@ -43,10 +43,10 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
     const st = await fsp.stat(historyFile).catch(() => null);
     if (st && st.size > HIST_MAX) {
       const keep = (await fsp.readFile(historyFile, 'utf8')).trim().split('\n').slice(-300).join('\n') + '\n';
-      await fsp.writeFile(`${historyFile}.tmp`, keep, { mode: 0o600 });
-      await fsp.rename(`${historyFile}.tmp`, historyFile);
+      await io.writeFile(`${historyFile}.tmp`, keep, { mode: 0o600 });
+      await io.rename(`${historyFile}.tmp`, historyFile);
     }
-    await fsp.appendFile(historyFile, JSON.stringify(row) + '\n', { mode: 0o600 });
+    await io.appendFile(historyFile, JSON.stringify(row) + '\n', { mode: 0o600 });
     return row;
   }
   async function readHistory() {
@@ -99,8 +99,8 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
       lines.push(`## ${label}`, '', ...g.map((x) => `- [${x.name}](${x.slug}.md): ${x.description}`), '');
     }
     const tmp = path.join(DIR, `.MEMORY.${process.pid}.tmp`);
-    await fsp.writeFile(tmp, lines.join('\n'));
-    await fsp.rename(tmp, path.join(DIR, 'MEMORY.md'));
+    await io.writeFile(tmp, lines.join('\n'));
+    await io.rename(tmp, path.join(DIR, 'MEMORY.md'));
     return items;
   }
 
@@ -118,13 +118,13 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
   async function copyToTrash(p, sub) {
     const dest = path.join(TRASH, sub, `${path.basename(p, '.md')}.${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
     await fsp.mkdir(path.dirname(dest), { recursive: true });
-    await fsp.copyFile(p, dest);
+    await io.copyFile(p, dest);
   }
 
   async function toTrash(p, sub) {
     const dest = path.join(TRASH, sub, `${path.basename(p, '.md')}.${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
     await fsp.mkdir(path.dirname(dest), { recursive: true });
-    await fsp.rename(p, dest);
+    await io.rename(p, dest);
   }
 
   // Người dùng tạo hoặc sửa một ghi nhớ trong kho.
@@ -134,7 +134,7 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
     if (!clean(body, 20000)) throw err(400, 'Nội dung trống');
     const before = await readText(slug);
     if (fs.existsSync(p)) await toTrash(p, 'old');
-    await fsp.writeFile(p, render({ name: clean(name, 120) || slug, description: clean(description, 300), type: TYPES[type] ? type : 'project', updated: today(), source: clean(source, 200) }, clean(body, 20000)));
+    await io.writeFile(p, render({ name: clean(name, 120) || slug, description: clean(description, 300), type: TYPES[type] ? type : 'project', updated: today(), source: clean(source, 200) }, clean(body, 20000)));
     await register(slug);
     await writeIndex();
     await journal({ action: action || (create ? 'add' : 'edit'), slug, by, source: clean(source, 200), before, after: await readText(slug) });
@@ -155,7 +155,7 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
     const target = file(slug);
     const before = await readText(slug);
     if (fs.existsSync(target)) await toTrash(target, 'old');
-    await fsp.writeFile(target, render({ name: clean(m.name, 120) || slug, description: clean(m.description, 300), type: TYPES[m.type] ? m.type : 'project', updated: today(), source: clean(m.source, 200) }, clean(m.body, 20000)));
+    await io.writeFile(target, render({ name: clean(m.name, 120) || slug, description: clean(m.description, 300), type: TYPES[m.type] ? m.type : 'project', updated: today(), source: clean(m.source, 200) }, clean(m.body, 20000)));
     await toTrash(p, 'approved-proposals');
     await register(slug);
     await writeIndex();
@@ -206,8 +206,8 @@ export function memoryStore({ root, appendLog, today, registry = process.env.MEM
     else if (e.before != null) {
       if (cur != null) await copyToTrash(p, 'undo');
       const tmp = `${p}.${process.pid}.tmp`;
-      await fsp.writeFile(tmp, e.before);
-      await fsp.rename(tmp, p);
+      await io.writeFile(tmp, e.before);
+      await io.rename(tmp, p);
     }
     await register(e.slug);
     await writeIndex();

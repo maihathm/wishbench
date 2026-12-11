@@ -132,7 +132,7 @@ async function scan(dir) {
   return result;
 }
 
-export function pluginManager({ root, appendLog = async () => {}, registry = process.env.PLUGIN_REGISTRY || path.join(os.homedir(), '.config/mynas-hub/plugins-approved.json') }) {
+export function pluginManager({ root, io = fsp, appendLog = async () => {}, registry = process.env.PLUGIN_REGISTRY || path.join(os.homedir(), '.config/mynas-hub/plugins-approved.json') }) {
   const DIR = path.join(root, 'plugins');
   const PROPOSED = path.join(DIR, '_proposed');
   const readReg = () => { try { return JSON.parse(fs.readFileSync(registry, 'utf8')); } catch { return { approved: {}, disabled: [] }; } };
@@ -242,17 +242,17 @@ export function pluginManager({ root, appendLog = async () => {}, registry = pro
       if (!fromInstalled) {
         if (fs.existsSync(dest)) {
           await fsp.mkdir(path.dirname(trash), { recursive: true });
-          await fsp.rename(dest, trash);
+          await io.rename(dest, trash);
           archived = true;
         }
-        await fsp.rename(src, dest);
+        await io.rename(src, dest);
         moved = true;
         if (archived && fs.existsSync(path.join(trash, 'data'))) {
           if (fs.existsSync(path.join(dest, 'data'))) {
-            await fsp.rename(path.join(dest, 'data'), trash + '-proposal-data');
+            await io.rename(path.join(dest, 'data'), trash + '-proposal-data');
             archivedData = true;
           }
-          await fsp.rename(path.join(trash, 'data'), path.join(dest, 'data'));
+          await io.rename(path.join(trash, 'data'), path.join(dest, 'data'));
           movedData = true;
         }
       }
@@ -262,10 +262,10 @@ export function pluginManager({ root, appendLog = async () => {}, registry = pro
       reg.disabled = reg.disabled.filter(x => x !== id);
       writeReg(reg);
     } catch (error) {
-      if (movedData) await fsp.rename(path.join(dest, 'data'), path.join(trash, 'data'));
-      if (archivedData) await fsp.rename(trash + '-proposal-data', path.join(dest, 'data'));
-      if (moved) await fsp.rename(dest, src);
-      if (archived) await fsp.rename(trash, dest);
+      if (movedData) await io.rename(path.join(dest, 'data'), path.join(trash, 'data'));
+      if (archivedData) await io.rename(trash + '-proposal-data', path.join(dest, 'data'));
+      if (moved) await io.rename(dest, src);
+      if (archived) await io.rename(trash, dest);
       throw error;
     }
     await appendLog('Bạn', `Duyệt plugin ${id}${m.version ? ` v${m.version}` : ''} (quyền: ${(m.permissions || []).join(', ') || 'không'})`);
@@ -277,7 +277,7 @@ export function pluginManager({ root, appendLog = async () => {}, registry = pro
     if (!fs.existsSync(src)) throw err(404, 'Không có đề xuất này');
     const trash = path.join(root, '.trash', 'plugins', `_proposed-${id}.${new Date().toISOString().replace(/[:.]/g, '-')}`);
     await fsp.mkdir(path.dirname(trash), { recursive: true });
-    await fsp.rename(src, trash);
+    await io.rename(src, trash);
     await appendLog('Bạn', `Bỏ đề xuất plugin ${id}`);
   }
   async function setEnabled(id, on) {

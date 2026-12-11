@@ -27,12 +27,12 @@ export async function createNamedFile(dir, candidate, create) {
 }
 
 const copyInstead = new Set(['EXDEV', 'EPERM', 'EACCES', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EMLINK']);
-export function storeUpload(source, dir, candidate) {
+export function storeUpload(source, dir, candidate, io = fs) {
   return createNamedFile(dir, candidate, async dest => {
-    try { await fs.link(source, dest); }
+    try { await io.link(source, dest); }
     catch (e) {
       if (!copyInstead.has(e.code)) throw e;
-      await fs.copyFile(source, dest, constants.COPYFILE_EXCL);
+      await io.copyFile(source, dest, constants.COPYFILE_EXCL);
     }
   });
 }

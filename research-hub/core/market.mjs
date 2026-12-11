@@ -101,7 +101,7 @@ export function parseTar(buf) {
   return out;
 }
 
-export function createMarket({ proposedDir, installedDir, appendLog = async () => {}, fetchImpl = fetch,
+export function createMarket({ proposedDir, io = fsp, installedDir, appendLog = async () => {}, fetchImpl = fetch,
   sourcesFile = process.env.PLUGIN_SOURCES || path.join(os.homedir(), '.config/mynas-hub/plugin-sources.json'),
   tarballBase = process.env.HUB_MARKET_TARBALL_BASE || 'https://codeload.github.com' } = {}) {
   const tier = e => e.market === DEFAULT_MARKET && e.repo === 'maihathm/wishbench-plugins' && tarballBase === 'https://codeload.github.com' ? 'maintainer' : 'community';
@@ -186,19 +186,19 @@ export function createMarket({ proposedDir, installedDir, appendLog = async () =
         const p = path.join(tmp, f.rel);
         if (!p.startsWith(tmp + path.sep)) throw err(400, `Đường dẫn lạ trong gói: ${f.rel}`);
         await fsp.mkdir(path.dirname(p), { recursive: true });
-        await fsp.writeFile(p, f.data, { flag: 'wx', mode: 0o644 });
+        await io.writeFile(p, f.data, { flag: 'wx', mode: 0o644 });
       }
       const sha = await hashDir(tmp);
       if (e.sha256 && e.sha256 !== sha) throw err(400, 'SHA-256 không khớp với chợ');
       const record = { pending: { sha, tier: e.tier, market: e.market, repo: e.repo, commit: e.commit, path: e.path, version: m.version || '', author: e.author, at: new Date().toISOString(), by } };
-      await fsp.rename(tmp, dest);
+      await io.rename(tmp, dest);
       try {
         const sources = readSources();
         sources[id] = sources[id]?.market ? { ...sources[id], ...record } : record;
         writeSources(sources);
       }
-      catch (error) { await fsp.rename(dest, tmp); throw error; }
-    } finally { await fsp.rm(tmp, { recursive: true, force: true }); }
+      catch (error) { await io.rename(dest, tmp); throw error; }
+    } finally { await io.rm(tmp, { recursive: true, force: true }); }
     await appendLog(by || 'Bạn', `Tải plugin ${id} từ chợ (${e.repo}@${e.commit.slice(0, 7)}, chưa kiểm duyệt) vào Chờ duyệt`);
     return { id, files: files.length };
   }
