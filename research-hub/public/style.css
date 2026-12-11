@@ -443,6 +443,18 @@ a.tile.kpi:hover { border-color: var(--border-strong); }
   .chatwrap > .chat .msgs { height: auto; flex: 1 1 0; min-height: 120px; }
 }
 @media (max-width: 860px) { .msgs { height: 58vh; } .chatwrap > .card:first-child { position: static; max-height: 30vh; } .msg { max-width: 90%; } }
+.chat-switch { display: none; }
+.promptmenu { display: grid; max-height: 160px; overflow: auto; }
+.promptmenu button { text-align: left; }
+@media (max-width: 860px) {
+  .chatselected { gap: 6px; }
+  .chatselected .chatside { padding: 4px; }
+  .chatselected .chat-switch { display: block; width: 100%; }
+  .chatselected .chat-switch[aria-expanded="false"] ~ * { display: none; }
+  .chatselected > .chat { height: calc(100dvh - 128px); display: flex; flex-direction: column; min-height: 0; }
+  .chatselected .msgwrap { flex: 1 1 0; min-height: 0; overflow: hidden; }
+  .chatselected .msgwrap .msgs { height: 100%; min-height: 0; }
+}
 .paper .msgs { height: 52vh; }
 
 /* Tab dạng nút gạt (Chia sẻ / Xuất bản / Nhật ký, các tab trong trang Nghiên cứu) */

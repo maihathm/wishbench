@@ -98,7 +98,7 @@ export function parseTar(buf) {
   return out;
 }
 
-export function createMarket({ proposedDir, installedDir, appendLog = async () => {}, fetchImpl = fetch,
+export function createMarket({ proposedDir, io = fsp, installedDir, appendLog = async () => {}, fetchImpl = fetch,
   sourcesFile = process.env.PLUGIN_SOURCES || path.join(os.homedir(), '.config/mynas-hub/plugin-sources.json'),
   tarballBase = process.env.HUB_MARKET_TARBALL_BASE || 'https://codeload.github.com' } = {}) {
   let cache = null; // {at, data}
@@ -180,9 +180,9 @@ export function createMarket({ proposedDir, installedDir, appendLog = async () =
         const p = path.join(tmp, f.rel);
         if (!p.startsWith(tmp + path.sep)) throw err(400, `Đường dẫn lạ trong gói: ${f.rel}`);
         await fsp.mkdir(path.dirname(p), { recursive: true });
-        await fsp.writeFile(p, f.data, { mode: 0o644 });
+        await io.writeFile(p, f.data, { mode: 0o644 });
       }
-      await fsp.rename(tmp, dest);
+      await io.rename(tmp, dest);
     } catch (x) {
       await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
       throw x;

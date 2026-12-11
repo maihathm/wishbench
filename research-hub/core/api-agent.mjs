@@ -160,7 +160,7 @@ function coalescer(emit) {
 }
 
 // ---------- Anthropic ----------
-async function runAnthropic({ provider, system, messages, signal, emit, tools }) {
+async function runAnthropic({ provider, system, messages, signal, emit, tools, beforeCall, onUsage }) {
   // apiKey/authToken luôn truyền tường minh để SDK không tự lấy ANTHROPIC_API_KEY của máy chủ.
   const client = new Anthropic({ apiKey: provider.key || 'no-key', authToken: null, baseURL: provider.baseURL || undefined, maxRetries: 2 });
   const msgs = messages.map((m) => ({ role: m.role, content: m.text }));
@@ -169,10 +169,12 @@ async function runAnthropic({ provider, system, messages, signal, emit, tools })
   const tx = coalescer(emit);
   try {
     for (let i = 0; i < MAX_ITER; i++) {
+      await beforeCall();
       const stream = client.messages.stream({ model: provider.model, max_tokens: MAX_TOKENS, system, tools: TOOLS, messages: msgs, thinking: { type: 'adaptive' } }, { signal });
       stream.on('text', (d) => tx.push(d));
       const message = await stream.finalMessage();
       tx.close();
+      await onUsage(message.usage && Number.isFinite(message.usage.input_tokens) && Number.isFinite(message.usage.output_tokens) ? { input: message.usage.input_tokens, output: message.usage.output_tokens } : null, i + 1);
       usage.input += message.usage?.input_tokens || 0;
       usage.output += message.usage?.output_tokens || 0;
       for (const b of message.content) if (b.type === 'text' && b.text.trim()) texts.push(b.text);
@@ -223,14 +225,16 @@ async function openaiCall(provider, body, signal) {
   if (!data) throw new Error('API trả về không phải JSON');
   return data;
 }
-async function runOpenAI({ provider, system, messages, signal, emit, tools }) {
+async function runOpenAI({ provider, system, messages, signal, emit, tools, beforeCall, onUsage }) {
   const msgs = [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.text }))];
   const fnTools = TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
   const usage = { input: 0, output: 0 };
   const texts = [], used = [];
   try {
     for (let i = 0; i < MAX_ITER; i++) {
+      await beforeCall();
       const data = await openaiCall(provider, { model: provider.model, messages: msgs, tools: fnTools, max_tokens: MAX_TOKENS }, signal);
+      await onUsage(data.usage && Number.isFinite(data.usage.prompt_tokens) && Number.isFinite(data.usage.completion_tokens) ? { input: data.usage.prompt_tokens, output: data.usage.completion_tokens } : null, i + 1);
       usage.input += data.usage?.prompt_tokens || 0;
       usage.output += data.usage?.completion_tokens || 0;
       const choice = data.choices?.[0];
@@ -264,7 +268,7 @@ async function runOpenAI({ provider, system, messages, signal, emit, tools }) {
 }
 
 /** Chạy một lượt. history: [{role:'user'|'assistant', text}], đã gồm tin mới ở cuối. */
-export async function runApiAgent({ provider, system, history, signal, emit, deps, label }) {
+export async function runApiAgent({ provider, system, history, signal, emit, deps, label, beforeCall = async () => {}, onUsage = async () => {} }) {
   const tools = apiTools(deps, { label });
   // Hai tin cùng vai liền nhau (lượt trước lỗi chẳng hạn) thì gộp lại để API nhận được.
   const messages = [];
@@ -276,7 +280,7 @@ export async function runApiAgent({ provider, system, history, signal, emit, dep
   }
   while (messages.length && messages[0].role !== 'user') messages.shift();
   const fn = provider.kind === 'anthropic' ? runAnthropic : runOpenAI;
-  return fn({ provider, system, messages, signal, emit, tools });
+  return fn({ provider, system, messages, signal, emit, tools, beforeCall, onUsage });
 }
 
 /** "Kiểm tra": một request rất nhỏ (max_tokens 16). */

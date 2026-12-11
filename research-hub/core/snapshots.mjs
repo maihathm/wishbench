@@ -13,7 +13,7 @@ const BIN_EXT = 'pdf png jpg jpeg gif webp heic svgz ico mp3 mp4 mov webm zip gz
 const SHA_RE = /^[0-9a-f]{40}$/;
 const MAX_PATCH = 300 * 1024;
 
-export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(os.homedir(), '.config/mynas-hub/shadow.git') }) {
+export function snapshots({ root, io = fsp, gitDir = process.env.SHADOW_GIT || path.join(os.homedir(), '.config/mynas-hub/shadow.git') }) {
   const base = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'core.quotepath=false', '-c', 'core.autocrlf=false',
     '-c', 'user.name=Wishbench Hub', '-c', 'user.email=hub@localhost', '-c', 'gc.auto=0', `--git-dir=${gitDir}`, `--work-tree=${root}`];
   const env = { PATH: process.env.PATH, HOME: os.homedir(), LANG: 'C.UTF-8', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', ...baseEnv() };
@@ -45,10 +45,33 @@ export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(o
   let chain = Promise.resolve();
   const serial = (fn) => { const r = chain.then(fn, fn); chain = r.catch(() => {}); return r; };
 
-  function snap(label) {
+  // Git ignores common binary formats. Keep a lightweight manifest so rehearsal can name them.
+  async function uncovered() {
+    const files = new Map();
+    const skip = new Set(['node_modules', '_site', '.git', '.jekyll-cache', '_data']);
+    async function visit(rel) {
+      const abs = path.join(root, rel);
+      const st = await fsp.lstat(abs).catch(e => { if (e.code !== 'ENOENT') throw e; });
+      if (!st || st.isSymbolicLink()) return;
+      if (st.isDirectory()) {
+        for (const name of await fsp.readdir(abs)) {
+          if (!skip.has(name) && !name.startsWith('.')) await visit(rel + '/' + name);
+        }
+      } else if (st.isFile() && (st.size > 16 * 1024 * 1024 || BIN_EXT.includes(path.extname(rel).slice(1).toLowerCase()))) {
+        files.set(rel, st.size + ':' + st.mtimeMs + ':' + st.ctimeMs);
+      }
+    }
+    for (const name of TRACKED) await visit(name);
+    return files;
+  }
+
+  function snap(label, omitted) {
     return serial(async () => {
       await init();
-      await git(['add', '-A']);
+      if (omitted?.size) {
+        const specs = ['.', ...Array.from(omitted.keys(), p => ':(exclude,literal)' + p)];
+        await git(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: specs.join('\0') + '\0' });
+      } else await git(['add', '-A']);
       await git(['commit', '-q', '--allow-empty', '--no-verify', '-m', String(label).slice(0, 200)]);
       return (await git(['rev-parse', 'HEAD'])).trim();
     });
@@ -78,7 +101,10 @@ export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(o
   }
 
   async function show(sha, p) {
-    try { return await git(['show', `${sha}:${p}`], { buffer: true }); } catch { return null; }
+    try { return await git(['show', `${sha}:${p}`], { buffer: true }); } catch (error) {
+      if (await git(['ls-tree', '-z', sha, '--', p])) throw error;
+      return null;
+    }
   }
 
   // Hoàn tác: chỉ khi file hiện tại còn y như bản agent để lại (b). Nếu sau đó đã có ai sửa thì báo xung đột, không đụng.
@@ -100,11 +126,11 @@ export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(o
       if (cur) {
         const dest = path.join(trash, stamp, p);
         await fsp.mkdir(path.dirname(dest), { recursive: true });
-        await fsp.rename(abs, dest);
+        await io.rename(abs, dest);
       }
       if (atA) {
         await fsp.mkdir(path.dirname(abs), { recursive: true });
-        await fsp.writeFile(abs, atA);
+        await io.writeFile(abs, atA);
       }
       done.push(p);
     }
@@ -185,9 +211,9 @@ export function snapshots({ root, gitDir = process.env.SHADOW_GIT || path.join(o
     const dest = path.join(trash, stamp, p);
     await fsp.mkdir(path.dirname(dest), { recursive: true });
     await fsp.copyFile(abs, dest);
-    await fsp.writeFile(abs, next);
+    await io.writeFile(abs, next);
     return { done: ok, conflicts };
   }
 
-  return { gitDir, init, snap, changes, patch, show, revert, okPath, hunks, revertHunks };
+  return { gitDir, init, snap, uncovered, changes, patch, show, revert, okPath, hunks, revertHunks };
 }

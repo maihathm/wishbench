@@ -86,7 +86,7 @@ async function scan(dir) {
   return out;
 }
 
-export function pluginManager({ root, appendLog = async () => {}, registry = process.env.PLUGIN_REGISTRY || path.join(os.homedir(), '.config/mynas-hub/plugins-approved.json') }) {
+export function pluginManager({ root, io = fsp, appendLog = async () => {}, registry = process.env.PLUGIN_REGISTRY || path.join(os.homedir(), '.config/mynas-hub/plugins-approved.json') }) {
   const DIR = path.join(root, 'plugins');
   const PROPOSED = path.join(DIR, '_proposed');
   const readReg = () => { try { return JSON.parse(fs.readFileSync(registry, 'utf8')); } catch { return { approved: {}, disabled: [] }; } };
@@ -192,12 +192,12 @@ export function pluginManager({ root, appendLog = async () => {}, registry = pro
         const data = path.join(dest, 'data');
         const keepData = fs.existsSync(data);
         // data/ của bản đề xuất (tạo khi chạy thử) nhường chỗ cho data/ thật của bản đang cài.
-        if (keepData && fs.existsSync(path.join(src, 'data'))) await fsp.rename(path.join(src, 'data'), `${trash}-proposed-data`);
-        if (keepData) await fsp.rename(data, `${src}/.data-keep`);
-        await fsp.rename(dest, trash);
-        await fsp.rename(src, dest);
-        if (keepData) await fsp.rename(path.join(dest, '.data-keep'), path.join(dest, 'data'));
-      } else await fsp.rename(src, dest);
+        if (keepData && fs.existsSync(path.join(src, 'data'))) await io.rename(path.join(src, 'data'), `${trash}-proposed-data`);
+        if (keepData) await io.rename(data, `${src}/.data-keep`);
+        await io.rename(dest, trash);
+        await io.rename(src, dest);
+        if (keepData) await io.rename(path.join(dest, '.data-keep'), path.join(dest, 'data'));
+      } else await io.rename(src, dest);
     }
     if (await hashDir(dest) !== sha) throw changed();
     const reg = readReg();
@@ -213,7 +213,7 @@ export function pluginManager({ root, appendLog = async () => {}, registry = pro
     if (!fs.existsSync(src)) throw err(404, 'Không có đề xuất này');
     const trash = path.join(root, '.trash', 'plugins', `_proposed-${id}.${new Date().toISOString().replace(/[:.]/g, '-')}`);
     await fsp.mkdir(path.dirname(trash), { recursive: true });
-    await fsp.rename(src, trash);
+    await io.rename(src, trash);
     await appendLog('Bạn', `Bỏ đề xuất plugin ${id}`);
   }
   async function setEnabled(id, on) {

@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 export const EDIT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(md|html?)$/i;
 export const EDIT_MAX = 2 * 1024 * 1024;
 
-export function versionStore(sharesDir) {
+export function versionStore(sharesDir, io = fsp) {
   const base = path.join(sharesDir, '.versions');
   const dirOf = (artifact) => {
     if (!EDIT_RE.test(artifact || '')) throw Object.assign(new Error('Chỉ file .md hoặc .html nằm thẳng trong shares/ mới có phiên bản'), { status: 400 });
@@ -21,8 +21,8 @@ export function versionStore(sharesDir) {
   }
   async function writeIndex(artifact, idx) {
     const tmp = path.join(dirOf(artifact), `.index.${crypto.randomBytes(3).toString('hex')}.tmp`);
-    await fsp.writeFile(tmp, JSON.stringify(idx, null, 1));
-    await fsp.rename(tmp, path.join(dirOf(artifact), 'index.json'));
+    await io.writeFile(tmp, JSON.stringify(idx, null, 1));
+    await io.rename(tmp, path.join(dirOf(artifact), 'index.json'));
   }
   const fileOf = (artifact, v) => path.join(dirOf(artifact), `v${String(v).padStart(4, '0')}${path.extname(artifact).toLowerCase()}`);
   async function read(artifact, v) {
@@ -41,7 +41,7 @@ export function versionStore(sharesDir) {
     if (now === null) throw Object.assign(new Error('Artifact không còn'), { status: 404 });
     const add = async (t, meta) => {
       const v = (idx.at(-1)?.v || 0) + 1;
-      await fsp.writeFile(fileOf(artifact, v), t);
+      await io.writeFile(fileOf(artifact, v), t);
       idx.push({ v, at: new Date().toISOString(), size: Buffer.byteLength(t), sha: sha(t), lines: t.split('\n').length, ...meta });
       return v;
     };
@@ -50,8 +50,8 @@ export function versionStore(sharesDir) {
     if (sha(text) === idx.at(-1).sha) { await writeIndex(artifact, idx); return { v: idx.at(-1).v, unchanged: true }; }
     const v = await add(text, { by: String(by).trim().slice(0, 60) || 'Người xem', note: String(note).trim().slice(0, 300), via });
     const tmp = `${cur}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-    await fsp.writeFile(tmp, text);
-    await fsp.rename(tmp, cur);
+    await io.writeFile(tmp, text);
+    await io.rename(tmp, cur);
     await writeIndex(artifact, idx);
     return { v };
   }
