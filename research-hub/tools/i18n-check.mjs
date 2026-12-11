@@ -9,7 +9,8 @@ import path from 'node:path';
 
 const HUB = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(HUB, 'public/i18n');
-const app = fs.readFileSync(path.join(HUB, 'public/app.js'), 'utf8');
+const app = fs.readdirSync(path.join(HUB, 'public')).filter((file) => file.endsWith('.js'))
+  .map((file) => fs.readFileSync(path.join(HUB, 'public', file), 'utf8')).join('\n');
 const used = new Set();
 for (const m of app.matchAll(/__\(("(?:[^"\\]|\\.)*")/g)) used.add(JSON.parse(m[1]));
 for (const m of app.matchAll(/__\('((?:[^'\\]|\\.)*)'/g)) used.add(m[1].replace(/\\'/g, "'"));

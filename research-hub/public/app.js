@@ -1,5 +1,7 @@
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
 
+import { firstMessage, shellUI, mountDialog, keyboardNav, goKeys } from './shell.js';
+
 // ---------------- Ngôn ngữ ----------------
 // Chuỗi nguồn trong mã là tiếng Việt; public/i18n/<lang>.json ánh xạ chuỗi nguồn -> bản dịch.
 // Thiếu bản dịch: dùng tiếng Anh, rồi chuỗi nguồn. {0}, {1}… là chỗ chèn; bản dịch dạng {one, other} chọn theo số {0}.
@@ -58,6 +60,8 @@ async function setLang(l) {
 const langSelect = (id) => `<select id="${id}" aria-label="Language">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === LANG ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
 // Chữ có sẵn trong index.html.
 function i18nStatic() {
+  document.getElementById('skip').textContent = __("Đến nội dung chính");
+  document.getElementById('navToggle').title = __("Chuyển trang");
   if (LANG === 'vi') return;
   document.querySelectorAll('.top nav a, .navlabel').forEach((a) => { const n = [...a.childNodes].find((x) => x.nodeType === 3 && x.textContent.trim()); if (n) n.textContent = __(n.textContent.trim()); });
   const pb = document.getElementById('palBtn');
@@ -67,6 +71,7 @@ i18nStatic();
 const view = document.getElementById('view');
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ui = shellUI(__, esc);
 const STATUS = { todo: __("Chưa đọc"), reading: __("Đang đọc"), done: __("Đã đọc") };
 let status = { agents: {} };
 let auth = { mode: 'none', user: null }; // chế độ đăng nhập và người đang dùng (từ /api/auth/me)
@@ -850,30 +855,33 @@ function navIcons() {
 
 async function renderOverview() {
   const live = alive();
-  view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
+  view.innerHTML = ui.loading();
+  const send = firstMessage(api);
+  let generation = 0;
   const draw = async () => {
-    // Phần chính (/api/overview) nhanh nên vẽ ngay; "Cần xử lý" và quota có thể chậm (đọc log agent)
-    // nên vẽ bản lần trước (hoặc ô đang tải) rồi thay ô đó khi dữ liệu mới về.
-    const attP = api('/api/attention').then((a) => { for (const it of a.items || []) { it.title = trServer(it.title); it.sub = trServer(it.sub); } return (ovLast.att = a); }).catch(() => ovLast.att || { items: [] });
-    const useP = api('/api/usage').then((u) => (ovLast.use = u)).catch(() => ovLast.use || null);
+    const seq = ++generation;
+    const current = () => live() && seq === generation;
+    const attP = api('/api/attention').then((a) => {
+      for (const it of a.items) { it.title = trServer(it.title); it.sub = trServer(it.sub); }
+      return { ...a, checked: Date.now() };
+    }).catch(() => null);
+    const useP = api('/api/usage').catch(() => null);
     let o;
-    try { o = await api('/api/overview'); if (!live()) return; } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    try { o = await api('/api/overview'); }
+    catch (err) { if (current() && !$('#ovMetrics')) view.innerHTML = ui.empty(err.message); return; }
+    if (!current()) return;
     const att = ovLast.att, use = ovLast.use;
-    const keepAsk = $('#askText')?.value || '';
-    const keepAgent = $('#askAgent')?.value;
-    const keepModel = $('#askModel')?.value && $('#askModel').value !== '__other' ? $('#askModel').value : '';
-    const keepEffort = $('#askEffort')?.value || '';
     const P = o.papers;
     const agentsOn = o.agents.filter((a) => a.available);
     const runningJobs = o.agents.reduce((n, a) => n + a.running, 0);
     const days = Math.floor(o.uptime / 86400);
     const cpu = pct(o.load, o.cores);
-    view.innerHTML = `
-      <section class="hero">
-        <h1>${greeting()}${o.ownerName ? `, ${esc(o.ownerName)}` : ''}.</h1>
-        <p class="muted">${__("Không gian nghiên cứu và hạ tầng cá nhân · {0} · {1} chạy {2} ngày", [new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }), esc(o.host), days])}</p>
-      </section>
-
+    if (!$('#ovMetrics')) {
+      view.innerHTML = `<section class="hero"><h1>${greeting()}${o.ownerName ? `, ${esc(o.ownerName)}` : ''}.</h1>
+        <p class="muted">${esc(new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(o.host)} · ${__("{0} ngày hoạt động", [days])}</p></section>
+        <div id="ovAsk"></div><div id="ovAttention"></div><div id="ovMetrics"></div>`;
+    }
+    const dashboard = `
       <section class="kpis">
         <a class="tile kpi" href="#/library"><div class="kh">${icon('book')}${__("Thư viện")}</div>${__("<b>{0} paper</b>{1}<small>{2} đã đọc · {3} đang đọc · {4} chưa đọc</small>", [P.total, bar(pct(P.done, P.total), 101), P.done, P.reading, P.todo])}</a>
         <div class="tile kpi"><div class="kh">${icon('drive')}${__("Ổ dữ liệu")}</div>${__("<b>{0} / {1}</b>{2}<small>{3}% đã dùng</small>", [gb(o.disk.used), gb(o.disk.total), bar(pct(o.disk.used, o.disk.total), 85), pct(o.disk.used, o.disk.total)])}</div>
@@ -885,7 +893,6 @@ async function renderOverview() {
       </section>
 
       <section class="bento">
-        ${attentionTile(att ? att.items : null)}
         <div class="span2 stack">
         ${researchTile(o.research)}
         <div class="tile">
@@ -939,30 +946,67 @@ async function renderOverview() {
         </div>
 
       </section>
-      <form id="ask" class="ask askbar">
-        ${icon('bot')}
-        <input id="askText" placeholder="${esc(__("Nhờ agent: tóm tắt paper, thêm paper từ link, viết nháp blog…"))}" autocomplete="off" value="${esc(keepAsk)}">
-        <select id="askAgent" class="small" aria-label="${esc(__("Chọn agent"))}">${agentsOn.map((a) => `<option value="${a.id}">${esc(a.label)}</option>`).join('')}</select>
-        <select id="askModel" class="small modelsel" aria-label="${MODEL_T.model}"></select>
-        <select id="askEffort" class="small modelsel" aria-label="${MODEL_T.effort}" hidden></select>
-        <button class="primary" aria-label="${esc(__("Gửi"))}">${icon('send')}</button>
-      </form>`;
-    const bindAttn = () => $('#attn')?.addEventListener('click', async (e) => {
+    `;
+    const metrics = $('#ovMetrics');
+    if (!metrics.contains(document.activeElement)) metrics.innerHTML = dashboard;
+    $('#ovAttention').onclick = async (e) => {
+      if (e.target.closest('[data-att-retry]')) { draw(); return; }
       if (!e.target.closest('[data-att-inbox]')) return;
       const pick = await agentPickDialog({ title: MODEL_T.processInbox, okLabel: MODEL_T.runAgent });
       if (!pick) return;
       try { const r = await api('/api/inbox/process', { method: 'POST', json: pick }); location.hash = `#/chat/${r.task}`; } catch (err) { toast(err.message); }
+    };
+    const attBox = $('#ovAttention');
+    if (!attBox.firstChild) attBox.innerHTML = attentionTile(att?.items);
+    attP.then((result) => {
+      if (!current()) return;
+      if (result) ovLast.att = result;
+      const warning = result ? '' : ui.empty(__("Không kiểm tra được việc đang chờ.") + (att ? ' ' + __("Cập nhật lần cuối: {0}", [fmtTime(att.checked)]) : ''),
+        `<button class="small" data-att-retry>${__("Thử lại")}</button>`);
+      const html = warning + (result || att ? attentionTile((result || att).items) : '');
+      if (attBox.dataset.html !== html) {
+        const focused = attBox.contains(document.activeElement) ? document.activeElement : null;
+        attBox.innerHTML = html;
+        attBox.dataset.html = html;
+        if (focused) ([...attBox.querySelectorAll('a,button')].find((el) => el.outerHTML === focused.outerHTML) || attBox.querySelector('a,button'))?.focus({ preventScroll: true });
+      }
     });
-    bindAttn();
-    // Thay đúng ô do lần vẽ này tạo ra (lần vẽ sau đã thay ô thì bỏ qua).
-    const swap = (el, html) => { if (!el?.isConnected) return false; const t = document.createElement('template'); t.innerHTML = html; el.replaceWith(t.content); return true; };
-    const attEl = $('#attn'), useEl = $('#usage');
-    attP.then((a) => { if (a !== att && swap(attEl, attentionTile(a.items))) bindAttn(); });
-    useP.then((u) => { if (u !== use) swap(useEl, usageTile(u)); });
-    const initAskAgent = preferredAgent(agentsOn.map((a) => [a.id, a]), keepAgent);
-    if (initAskAgent && $('#askAgent').querySelector(`option[value="${CSS.escape(initAskAgent)}"]`)) $('#askAgent').value = initAskAgent;
+    useP.then((result) => {
+      if (!current() || !result) return;
+      ovLast.use = result;
+      const tile = $('#usage');
+      if (tile && !tile.contains(document.activeElement)) tile.outerHTML = usageTile(result);
+    });
+    const askBox = $('#ovAsk');
+    if (!agentsOn.length) {
+      if (!askBox.querySelector('.shell-empty')) askBox.innerHTML = ui.empty(__("Chưa có agent sẵn sàng."), `<a href="#/connections">${__("Kết nối agent")}</a><a href="#/library?add=1">${__("Thêm paper")}</a>`);
+      return;
+    }
+    if (askBox.querySelector('form')) {
+      const select = $('#askAgent'), old = select.value;
+      if (JSON.stringify([...select.options].map((o) => [o.value, o.label])) !== JSON.stringify(agentsOn.map((a) => [a.id, a.label]))) {
+        select.replaceChildren(...agentsOn.map((a) => new Option(a.label, a.id)));
+        if (agentsOn.some((a) => a.id === old)) select.value = old;
+        else select.dispatchEvent(new Event('change'));
+      }
+      return;
+    }
+    askBox.innerHTML = `      <form id="ask" class="ask askbar">
+        ${icon('bot')}
+        <input id="askText" aria-label="${esc(__("Nhờ agent"))}" placeholder="${esc(__("Nhờ agent"))}…" autocomplete="off">
+        <select id="askAgent" class="small" aria-label="${esc(__("Chọn agent"))}">${agentsOn.map((a) => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join('')}</select>
+        <button id="askOptions" class="small ghost" type="button" aria-expanded="false" aria-controls="askPicks">${__("Tùy chọn")}</button>
+        <div id="askPicks">
+        <select id="askModel" class="small modelsel" aria-label="${MODEL_T.model}"></select>
+        <select id="askEffort" class="small modelsel" aria-label="${MODEL_T.effort}" hidden></select></div>
+        <button type="submit" class="primary" aria-label="${esc(__("Gửi"))}">${icon('send')}</button>
+      </form>`;
+    const options = $('#askOptions');
+    options.onclick = () => options.setAttribute('aria-expanded', String(options.getAttribute('aria-expanded') !== 'true'));
+    const initAskAgent = preferredAgent(agentsOn.map((a) => [a.id, a]));
+    $('#askAgent').value = initAskAgent;
     const askPick = bindModelPicker($('#askModel'), $('#askEffort'));
-    if ($('#askAgent').value) askPick.load($('#askAgent').value, keepAgent ? { model: keepModel, effort: keepEffort } : preferredModelFor($('#askAgent').value));
+    askPick.load(initAskAgent, preferredModelFor(initAskAgent));
     $('#askAgent').onchange = () => askPick.load($('#askAgent').value);
     $('#ask').onsubmit = async (e) => {
       e.preventDefault();
@@ -971,26 +1015,30 @@ async function renderOverview() {
       try {
         const pick = { agent: $('#askAgent').value, ...askPick.value() };
         saveAgentPick(pick);
-        const chat = await api('/api/chats', { method: 'POST', json: pick });
-        await api(`/api/chats/${chat.id}/messages`, { method: 'POST', json: { text } });
-        location.hash = `#/chat/${chat.id}`;
+        const button = e.target.querySelector('[type=submit]');
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          const id = await send(pick, text);
+          if (id && live()) location.hash = `#/chat/${id}`;
+        } finally { button.disabled = false; }
       } catch (err) { toast(err.message); }
     };
   };
   await draw();
-  // Tự cập nhật số liệu, nhưng không vẽ lại khi người dùng đang gõ.
-  const t = every(() => { if (document.activeElement?.id !== 'askText' && !$('#askText')?.value) draw(); }, 30000);
+  if (!live()) return;
+  const t = every(draw, 30000);
   cleanup.push(() => clearInterval(t));
 }
 
 const ATT_ICON = { question: 'chat', blocker: 'alert', review: 'pen', error: 'alert', memory: 'brain', plugin: 'chip', draft: 'pen', inbox: 'folder', research: 'flask', quota: 'pulse', spend: 'plug', routine: 'clock', comment: 'chat' };
 const ovLast = { att: undefined, use: undefined };
 function attentionTile(items) {
-  if (items == null) return `<div class="tile span4 attn calm" id="attn">${icon('check')}<span class="grow small muted">${__("Đang kiểm tra việc cần xử lý…")}</span></div>`;
+  if (items == null) return `<div class="tile span4 attn calm shell-loading" role="status" id="attn"><span class="grow small muted">${__("Đang kiểm tra việc cần xử lý…")}</span></div>`;
   if (!items?.length) return `<div class="tile span4 attn calm" id="attn">${icon('check')}<span class="grow"><b>${__("Không có gì chờ bạn.")}</b> <span class="small muted">${__("Câu hỏi của researcher, việc agent cần xem, đề xuất chờ duyệt sẽ hiện ở đây.")}</span></span></div>`;
   const act = items.filter((i) => i.level === 'act').length;
   return `<div class="tile span4 attn" id="attn">
-    <h3>${icon('alert')} ${__("Cần xử lý")} <span class="small muted">${act ? `${act} ${__("việc cần bạn")}` : ''}</span></h3>
+    <h3>${icon('alert')} ${__("Đang chờ bạn")} <span class="small muted">${act ? `${act} ${__("việc cần bạn")}` : ''}</span></h3>
     <div class="attlist">${items.slice(0, 12).map((i) => `<div class="attit lv-${i.level}">
       <span class="attic">${icon(ATT_ICON[i.kind] || 'alert')}</span>
       <a class="grow" href="${esc(i.href)}"><b class="clamp2" title="${esc(i.title)}">${esc(i.title)}</b>${i.sub ? `<span class="small muted clamp2">${esc(i.sub)}</span>` : ''}</a>
@@ -1491,7 +1539,7 @@ async function renderLibrary() {
   view.innerHTML = `
     <div class="row" style="margin-bottom:10px">
       <input id="q" class="grow" placeholder="${esc(__("Tìm tiêu đề, tác giả, tag"))}" value="${esc(st.q)}">
-      <select id="sort">
+      <select id="sort" aria-label="${esc(__("Sắp xếp"))}">
         <option value="added">${__("Mới thêm")}</option><option value="last">${__("Đọc gần đây")}</option>
         <option value="year">${__("Năm")}</option><option value="title">${__("Tên A–Z")}</option>
       </select>
@@ -1561,9 +1609,9 @@ async function renderLibrary() {
     L = L.slice(0, libShown);
     $('#list').innerHTML = L.length ? L.map((p) => `
       <div class="prow" data-slug="${esc(p.slug)}">
-        <button class="star ${p.star ? 'on' : ''}" data-star="${esc(p.slug)}" aria-label="${esc(__("Đánh dấu"))}">${p.star ? '★' : '☆'}</button>
+        <button class="star ${p.star ? 'on' : ''}" data-star="${esc(p.slug)}" aria-pressed="${!!p.star}" aria-label="${esc(__("Đánh dấu: {0}", [p.title]))}">${p.star ? '★' : '☆'}</button>
         <div style="min-width:0">
-          <div class="ptitle">${esc(p.title)}</div>
+          <a class="ptitle" href="#/p/${encodeURIComponent(p.slug)}">${esc(p.title)}</a>
           <div class="pmeta">${esc(p.authors.slice(0, 3).join(', '))}${p.authors.length > 3 ? ' et al.' : ''}${p.venue || p.year ? ' · ' : ''}${esc(p.venue)} ${esc(p.year ?? '')}
             ${p.progress?.page ? ` · ${p.progress.total ? __("tr. {0}/{1}", [p.progress.page, p.progress.total]) : __("tr. {0}", [p.progress.page])}` : ''}
             ${p.tags.length ? '<br>' + p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('') : ''}</div>
@@ -1586,6 +1634,7 @@ async function renderLibrary() {
     const b = e.target.closest('[data-f]'); if (b) { st.f = b.dataset.f; libShown = LIB_PAGE; save(); draw(); }
   };
   $('#addBtn').onclick = () => { $('#addForm').hidden = !$('#addForm').hidden; };
+  if (new URLSearchParams(location.hash.split('?')[1]).get('add') === '1') { $('#addForm').hidden = false; $('#addTitle').focus(); }
   $('#list').onclick = async (e) => {
     if (e.target.closest('#libMore')) { libShown += LIB_PAGE; draw(); return; }
     const s = e.target.closest('[data-star]');
@@ -1597,7 +1646,7 @@ async function renderLibrary() {
       return;
     }
     const r = e.target.closest('.prow');
-    if (r) location.hash = `#/p/${r.dataset.slug}`;
+    if (r && !e.target.closest('a')) location.hash = `#/p/${r.dataset.slug}`;
   };
   const err = (m) => { $('#addErr').textContent = m; };
   const libPick = bindModelPicker($('#libModel'), $('#libEffort'));
@@ -1808,9 +1857,9 @@ function bindModelPicker(modelSel, effortSel, { onChange } = {}) {
     modelSel.disabled = false;
     last = { model: modelSel.value, effort: effortSel?.value || '' };
   };
-  modelSel.onchange = () => {
+  modelSel.onchange = async () => {
     if (modelSel.value === '__other') {
-      const v = (prompt(MODEL_T.ask, '') || '').trim();
+      const v = (await ui.ask(MODEL_T.ask, { initial: '', label: __("Chọn") }) || '').trim();
       if (!v) { modelSel.value = last.model; return; }
       if (!MODEL_OK.test(v)) { toast(MODEL_T.bad); modelSel.value = last.model; return; }
       if (![...modelSel.options].some((o) => o.value === v)) modelSel.querySelector('option[value="__other"]').insertAdjacentHTML('beforebegin', `<option value="${esc(v)}">${esc(v)}</option>`);
@@ -4150,18 +4199,30 @@ async function renderPluginPage(id) {
 }
 
 // ---------------- Bảng lệnh (Ctrl+K) ----------------
-const PAGES = [['#/', __("Tổng quan")], ['#/library', __("Thư viện")], ['#/research', __("Nghiên cứu")], ['#/chat', __("Chat mới")], ['#/tasks', __("Việc agent: xem thay đổi, hoàn tác")], ['#/gpu', __("GPU: máy rảnh, VRAM, job đang chạy")],['#/files', __("Tệp")], ['#/files/notes', __("Ghi chú")], ['#/memory', 'Memory'], ['#/shares', __("Chia sẻ")], ...(status.publish ? [['#/publish', __("Xuất bản web")]] : []), ['#/activity', __("Nhật ký")], ['#/plugins', __("Tiện ích: quản lý, thêm tính năng bằng agent")], ['#/connections', __("Kết nối: Claude Code, Codex, Antigravity, khóa API")], ['#/settings', __("Cài đặt: tài khoản, người dùng, đổi mật khẩu")]];
+const pages = () => [['#/', __("Tổng quan")], ['#/library', __("Thư viện")], ['#/research', __("Nghiên cứu")], ['#/chat', __("Chat mới")], ['#/tasks', __("Việc agent: xem thay đổi, hoàn tác")], ['#/gpu', __("GPU: máy rảnh, VRAM, job đang chạy")],['#/files', __("Tệp")], ['#/files/notes', __("Ghi chú")], ['#/memory', 'Memory'], ['#/shares', __("Chia sẻ")], ...(status.publish ? [['#/publish', __("Xuất bản web")]] : []), ['#/activity', __("Nhật ký")], ['#/plugins', __("Tiện ích: quản lý, thêm tính năng bằng agent")], ['#/connections', __("Kết nối: Claude Code, Codex, Antigravity, khóa API")], ['#/settings', __("Cài đặt: tài khoản, người dùng, đổi mật khẩu")]];
 async function openPalette() {
   if ($('#pal')) return;
-  document.body.insertAdjacentHTML('beforeend', `<div class="palwrap" id="pal"><div class="pal" role="dialog" aria-label="${esc(__("Tìm nhanh"))}"><input id="palq" placeholder="${esc(__("Tìm paper, file, ghi chú, cuộc chat, trang… (không cần dấu)"))}" autocomplete="off"><div class="pallist" id="pall"></div><div class="small muted palfoot">${__("↑↓ chọn · Enter mở · Esc đóng")}</div></div></div>`);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'pal';
+  dialog.id = 'pal';
+  dialog.setAttribute('aria-label', __("Tìm nhanh"));
+  dialog.innerHTML = `<input id="palq" autofocus role="combobox" aria-expanded="true" aria-controls="pall" aria-autocomplete="list" aria-label="${esc(__("Tìm nhanh"))}" placeholder="${esc(__("Tìm paper, file, ghi chú, cuộc chat, trang… (không cần dấu)"))}" autocomplete="off"><div class="pallist" id="pall" role="listbox" aria-label="${esc(__("Tìm nhanh"))}"></div><div class="small muted palfoot">${__("↑↓ chọn · Enter mở · Esc đóng")}<button class="small ghost" type="button" data-close>${__("Đóng")}</button></div>`;
+  mountDialog(dialog);
+  dialog.querySelector('[data-close]').onclick = () => dialog.close();
   const q = $('#palq'), list = $('#pall');
   let items = [], sel = 0, papers = [], chats = [], t;
   const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-  const close = () => $('#pal')?.remove();
-  const go = (it) => { close(); if (it.href) location.hash = it.href; };
+  const close = () => dialog.close();
+  dialog.addEventListener('close', () => clearTimeout(t), { once: true });
+  const go = (it) => {
+    if (it.help) dialog.addEventListener('close', showShortcuts, { once: true });
+    close(); if (it.href) location.hash = it.href;
+  };
   const draw = () => {
     sel = Math.min(sel, Math.max(0, items.length - 1));
-    list.innerHTML = items.length ? items.map((it, i) => `<button type="button" class="palit ${i === sel ? 'on' : ''}" data-i="${i}"><span class="palk">${esc(it.kind)}</span><span class="grow ellipsis">${esc(it.title)}</span>${it.sub ? `<span class="small muted ellipsis palsub">${esc(it.sub)}</span>` : ''}</button>`).join('') : __("<div class=\"muted small\" style=\"padding:12px\">Không thấy gì.</div>");
+    list.innerHTML = items.length ? items.map((it, i) => `<button type="button" role="option" tabindex="-1" id="pal-opt-${i}" aria-selected="${i === sel}" class="palit ${i === sel ? 'on' : ''}" data-i="${i}"><span class="palk">${esc(it.kind)}</span><span class="grow ellipsis">${esc(it.title)}</span>${it.sub ? `<span class="small muted ellipsis palsub">${esc(it.sub)}</span>` : ''}</button>`).join('') : __("<div class=\"muted small\" style=\"padding:12px\">Không thấy gì.</div>");
+    if (items.length) q.setAttribute('aria-activedescendant', 'pal-opt-' + sel);
+    else q.removeAttribute('aria-activedescendant');
     list.querySelector('.palit.on')?.scrollIntoView({ block: 'nearest' });
   };
   const local = (s) => {
@@ -4169,7 +4230,7 @@ async function openPalette() {
     const has = (x) => f.every((w) => fold(x).includes(w));
     const plugs = (pluginCache?.installed || []).filter((p) => p.status === 'ok' && p.ui).map((p) => ({ kind: __("Tiện ích"), title: p.name, href: `#/plugins/${p.id}` }));
     return [
-      ...[...PAGES.map(([h, t2]) => ({ kind: 'Trang', title: t2, href: h })), ...plugs].filter((x) => !f.length || has(x.title)),
+      ...[...pages().map(([href, title]) => ({ kind: __("Trang"), title, href, sub: shortcutFor[href] })), { kind: __("Trợ giúp"), title: __("Phím tắt"), sub: '?', help: true }, ...plugs].filter((x) => !f.length || has(x.title + ' ' + (x.sub || ''))),
       ...papers.filter((p) => f.length && has(`${p.title} ${p.slug} ${(p.tags || []).join(' ')}`)).slice(0, 8).map((p) => ({ kind: 'Paper', title: p.title, sub: `${p.year || ''} · ${p.status}`, href: `#/p/${p.slug}` })),
       ...chats.filter((c) => f.length && has(c.title)).slice(0, 6).map((c) => ({ kind: 'Chat', title: c.title, sub: ago(c.updated), href: `#/chat/${c.id}` })),
     ];
@@ -4177,12 +4238,12 @@ async function openPalette() {
   const run = async () => {
     const s = q.value.trim();
     items = local(s); draw();
-    if (s.length < 2) return;
     clearTimeout(t);
+    if (s.length < 2 || !dialog.open) return;
     t = setTimeout(async () => {
       try {
         const r = await api(`/api/search?q=${encodeURIComponent(s)}`);
-        if (q.value.trim() !== s) return;
+        if (!dialog.open || q.value.trim() !== s) return;
         items = [...local(s), ...r.hits.map((h) => ({ kind: h.kind === 'name' ? __("Tệp") : __("Nội dung"), title: h.title || h.path.split('/').pop(), sub: h.kind === 'text' ? `${h.path}:${h.line} · ${h.text}` : h.path, href: `#/files/${h.path.split('/').map(encodeURIComponent).join('/')}` }))];
         draw();
       } catch {}
@@ -4192,18 +4253,28 @@ async function openPalette() {
   q.onkeydown = (e) => {
     if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); draw(); e.preventDefault(); }
     if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
-    if (e.key === 'Enter' && items[sel]) go(items[sel]);
-    if (e.key === 'Escape') close();
+    if (e.key === 'Enter' && items[sel]) { e.preventDefault(); go(items[sel]); }
   };
   list.onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) go(items[+b.dataset.i]); };
-  $('#pal').onclick = (e) => { if (e.target.id === 'pal') close(); };
   q.focus();
   run();
   try { [papers, chats] = await Promise.all([api('/api/papers'), api('/api/chats')]); run(); } catch {}
 }
-document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#pal') ? $('#pal').remove() : openPalette(); }
-});
+const shortcutFor = Object.fromEntries(Object.entries(goKeys).map(([key, hash]) => [hash, 'g ' + key]));
+let showShortcuts;
+function selectNav(nav) {
+  const toggle = $('#navToggle');
+  document.querySelectorAll('[data-nav]').forEach((a) => {
+    const on = a.dataset.nav === nav;
+    a.classList.toggle('on', on);
+    if (on) {
+      a.setAttribute('aria-current', 'page');
+      toggle.textContent = a.textContent.trim();
+      toggle.setAttribute('aria-label', __("Chuyển trang") + " · " + toggle.textContent);
+    } else a.removeAttribute('aria-current');
+  });
+  toggle.setAttribute('aria-expanded', 'false');
+}
 
 // Mỗi lần đổi trang tăng số này; việc vẽ chậm (chờ API) kiểm tra còn đúng trang không trước khi ghi đè nội dung.
 let routeSeq = 0;
@@ -4213,7 +4284,7 @@ async function route() {
   cleanup.forEach((f) => f()); cleanup = [];
   const parts = (location.hash.replace(/^#\/?/, '').split('?')[0] || '').split('/');
   const nav = parts[0] === 'plugins' && parts[1] ? `plugin-${decodeURIComponent(parts[1])}` : ['chat', 'tasks', 'gpu', 'library', 'research', 'files', 'memory', 'plugins', 'connections', 'settings'].includes(parts[0]) ? parts[0] : ['shares', 'publish', 'activity'].includes(parts[0]) ? 'shares' : parts[0] === 'p' ? 'library' : 'home';
-  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === nav));
+  selectNav(nav);
   navIcons();
   window.scrollTo(0, 0);
   if (parts[0] === 'p' && parts[1]) return renderPaper(decodeURIComponent(parts[1]));
@@ -4292,20 +4363,21 @@ function renderUserMenu() {
 
 // Hộp thoại nhỏ (đổi mật khẩu, đặt lại mật khẩu…): fields [{id, label, type}], onOk(values) trả Promise.
 function formDialog(title, fields, onOk, okLabel = __("Lưu")) {
-  document.querySelector('.dlgwrap')?.remove();
-  document.body.insertAdjacentHTML('beforeend', `<div class="dlgwrap"><form class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>
+  const wrap = document.createElement('dialog');
+  wrap.className = 'shell-dialog';
+  wrap.setAttribute('aria-label', title);
+  wrap.innerHTML = `<form class="dlg"><h3>${esc(title)}</h3>
     ${fields.map((f) => `<label class="afield"><span>${esc(f.label)}</span><input id="dlg-${f.id}" type="${f.type || 'text'}" autocomplete="${f.ac || 'off'}"></label>`).join('')}
-    <div class="err" id="dlgErr" role="alert"></div><div class="row" style="justify-content:flex-end"><button type="button" class="ghost" id="dlgNo">${__("Hủy")}</button><button class="primary" id="dlgOk">${esc(okLabel)}</button></div></form></div>`);
-  const wrap = $('.dlgwrap'), close = () => wrap.remove();
-  $('#dlgNo').onclick = close;
-  wrap.onclick = (e) => { if (e.target === wrap) close(); };
-  wrap.onkeydown = (e) => { if (e.key === 'Escape') close(); };
+    <div class="err" id="dlgErr" role="alert"></div><div class="row" style="justify-content:flex-end"><button type="button" class="ghost" id="dlgNo">${__("Hủy")}</button><button class="primary" id="dlgOk">${esc(okLabel)}</button></div></form>`;
+  mountDialog(wrap);
+  const close = () => wrap.close();
+  $('#dlgNo', wrap).onclick = close;
   $(`#dlg-${fields[0].id}`).focus();
   $('.dlg', wrap).onsubmit = async (e) => {
     e.preventDefault();
     const v = Object.fromEntries(fields.map((f) => [f.id, $(`#dlg-${f.id}`).value]));
     $('#dlgOk').disabled = true;
-    try { await onOk(v); close(); } catch (x) { $('#dlgErr').textContent = x.message; $('#dlgOk').disabled = false; }
+    try { await onOk(v); close(); } catch (x) { if (!wrap.open) return; $('#dlgErr').textContent = x.message; $('#dlgOk').disabled = false; }
   };
 }
 function passwordDialog() {
@@ -4321,7 +4393,7 @@ function passwordDialog() {
 const APPEAR_T = {
   title: __("Giao diện"), saved: __("Đã lưu"), saving: __("Đang lưu…"),
   theme: __("Chế độ"), themes: { system: __("Theo hệ thống"), light: __("Sáng"), dark: __("Tối") },
-  accent: __("Màu nhấn"), accents: { blue: __("Xanh dương"), violet: __("Tím"), green: __("Xanh lá"), orange: 'Cam', pink: __("Hồng"), teal: __("Xanh ngọc") }, custom: __("Màu riêng (mã #rrggbb)"), badHex: __("Mã màu phải dạng #rrggbb"),
+  accent: __("Màu nhấn"), accents: { blue: __("Xanh dương"), violet: __("Tím"), green: __("Xanh lá"), orange: __("Cam"), pink: __("Hồng"), teal: __("Xanh ngọc") }, custom: __("Màu riêng (mã #rrggbb)"), badHex: __("Mã màu phải dạng #rrggbb"),
   density: __("Mật độ"), densities: { comfortable: __("Thoáng"), compact: __("Gọn") },
   bg: __("Nền"), none: __("Không"), image: __("Ảnh của bạn"), presets: { aurora: __("Cực quang"), dusk: __("Hoàng hôn"), meadow: __("Đồng cỏ"), sand: __("Cát"), ocean: __("Đại dương"), graphite: __("Than chì") },
   upload: __("Tải ảnh lên"), uploadHint: __("PNG, JPG hoặc WebP, tối đa 5 MB. Ảnh chỉ bạn thấy, lưu ngoài Wishbench."), removeImg: __("Bỏ ảnh"), uploaded: __("Đã đặt ảnh nền"), removed: __("Đã bỏ ảnh nền"), tooBig: __("Ảnh tối đa 5 MB"),
@@ -4352,11 +4424,16 @@ function themeBtn() {
 }
 async function toggleTheme() {
   const theme = isDark() ? 'light' : 'dark';
-  const p = { ...(prefsCur || cachedPrefs() || {}), theme };
-  window.hubApplyPrefs?.(p); window.hubSavePrefsCache?.(p);
-  if (prefsCur) prefsCur.theme = theme;
-  if (document.getElementById('appear')) route(); // trang Cài đặt đang mở: vẽ lại lựa chọn
-  try { const r = await api('/api/prefs', { method: 'PUT', json: { theme } }); prefsCur = r; } catch (e) { toast(e.message); }
+  const btn = $('#themeBtn');
+  btn.disabled = true;
+  const previous = prefsCur || cachedPrefs() || {};
+  const p = { ...previous, theme };
+  window.hubApplyPrefs?.(p);
+  try { prefsCur = await api('/api/prefs', { method: 'PUT', json: { theme } }); window.hubSavePrefsCache?.(prefsCur); }
+  catch (e) { window.hubApplyPrefs?.(previous); toast(e.message); }
+  finally { btn.disabled = false; }
+  if ($('#appear')) route();
+
 }
 // Cập nhật biểu tượng mỗi khi chế độ đổi (nút này, trang Cài đặt, máy chủ, hay hệ điều hành).
 new MutationObserver(themeBtn).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -4379,7 +4456,7 @@ function appearanceCard() {
           ${Object.entries(T.presets).map(([k, v]) => `<button type="button" class="bgtile" data-bg-opt="preset" data-bgp="${k}"><span>${v}</span></button>`).join('')}
           <button type="button" class="bgtile bgimg" data-bg-opt="image" id="apImgTile" hidden><span>${T.image}</span></button>
         </div>
-        <div class="row apimg"><label class="btn small" tabindex="0">${T.upload}<input type="file" id="apImg" accept="image/png,image/jpeg,image/webp" hidden></label><button type="button" class="small ghost" id="apImgRm" hidden>${T.removeImg}</button><span class="small muted grow">${T.uploadHint}</span></div>
+        <div class="row apimg"><button type="button" class="small" id="apUpload">${T.upload}</button><input type="file" id="apImg" accept="image/png,image/jpeg,image/webp" hidden><button type="button" class="small ghost" id="apImgRm" hidden>${T.removeImg}</button><span class="small muted grow">${T.uploadHint}</span></div>
         <div class="apsliders" id="apSliders">
           <label class="slider"><span>${T.dim}</span><input type="range" id="apDim" min="20" max="90" step="1"><output id="apDimV"></output></label>
           <label class="slider"><span>${T.blur}</span><input type="range" id="apBlur" min="0" max="30" step="1"><output id="apBlurV"></output></label>
@@ -4395,7 +4472,7 @@ function mountAppearance() {
   if (!box) return;
   const T = APPEAR_T;
   let p = structuredClone(prefsCur || cachedPrefs() || { theme: 'system', accent: 'blue', density: 'comfortable', bg: { kind: 'none', preset: 'aurora', dim: 50, blur: 8, image: null } });
-  const state = (s) => { $('#apState').textContent = s; };
+  const state = (s) => { box.querySelector('#apState').textContent = s; };
   const draw = () => {
     box.querySelectorAll('[data-theme-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeOpt === p.theme)));
     box.querySelectorAll('[data-density-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.densityOpt === p.density)));
@@ -4412,12 +4489,19 @@ function mountAppearance() {
     $('#apBlur').value = p.bg.blur; $('#apBlurV').textContent = `${p.bg.blur}px`;
   };
   const apply = () => { window.hubApplyPrefs?.(p); window.hubSavePrefsCache?.(p); draw(); };
-  let seq = 0;
-  const save = async (patch) => {
+  let saved = structuredClone(p), seq = 0, queue = Promise.resolve();
+  const save = (patch) => {
     const my = ++seq;
     state(T.saving);
-    try { const r = await api('/api/prefs', { method: 'PUT', json: patch }); if (my === seq) { p = r; prefsCur = r; apply(); state(T.saved); } }
-    catch (e) { state(''); toast(e.message); }
+    queue = queue.then(async () => {
+      try {
+        saved = await api('/api/prefs', { method: 'PUT', json: patch });
+        prefsCur = saved;
+        if (my === seq && box.isConnected) { p = structuredClone(saved); apply(); state(T.saved); }
+      } catch (e) {
+        if (my === seq && box.isConnected) { p = structuredClone(saved); apply(); state(e.message); }
+      }
+    });
   };
   box.onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -4441,6 +4525,7 @@ function mountAppearance() {
     $(id).oninput = (e) => { p.bg[k] = +e.target.value; window.hubApplyPrefs?.(p); $(`${id}V`).textContent = `${p.bg[k]}${unit}`; };
     $(id).onchange = (e) => save({ bg: { [k]: +e.target.value } });
   }
+  $('#apUpload').onclick = () => $('#apImg').click();
   $('#apImg').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
@@ -4463,7 +4548,7 @@ const MODE_T = {
   risk: __("Chạy node/npm nghĩa là agent chạy được mã tùy ý với quyền của tài khoản chạy Hub. Chỉ bật trên máy riêng, máy ảo, VPS hoặc container mà bạn kiểm soát, và xem diff ở Việc agent trước khi push."),
   locked: __("Đang bị khóa bởi biến môi trường HUB_MODE."),
   ownerOnly: __("Chỉ chủ Hub đổi được chế độ."),
-  confirm: __("Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát."),
+  confirm: __("Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, và chạy mã tùy ý bằng node/npm. Bạn tự xem lại thay đổi, commit và push. Chỉ bật trên máy bạn kiểm soát."),
   toDev: __("Đã bật chế độ DEV"), toUser: __("Đã về chế độ người dùng"),
 };
 function modeCard() {
@@ -4482,7 +4567,7 @@ function mountModeCard() {
     const b = e.target.closest('[data-mode]');
     if (!b || b.disabled || b.getAttribute('aria-checked') === 'true') return;
     const mode = b.dataset.mode;
-    if (mode === 'dev' && !confirm(MODE_T.confirm)) return;
+    if (mode === 'dev' && !await ui.ask(MODE_T.confirm, { label: MODE_T.dev })) return;
     try {
       status.hubMode = await api('/api/mode', { method: 'PUT', json: { mode } });
       toast(mode === 'dev' ? MODE_T.toDev : MODE_T.toUser);
@@ -4535,7 +4620,7 @@ async function renderSettings() {
       await api(`/api/users/${encodeURIComponent(r.dataset.reset)}/password`, { method: 'POST', json: { password: v.pw } });
       toast(__("Đã đặt lại mật khẩu, các phiên của người này đã bị đăng xuất"));
     });
-    if (m && confirm(`${__("Bỏ người dùng {0}? Mọi phiên đăng nhập của người này bị đăng xuất.", [m.dataset.rm])}`)) {
+    if (m && await ui.ask(__("Bỏ người dùng {0}? Mọi phiên đăng nhập của người này bị đăng xuất.", [m.dataset.rm]), { label: __("Bỏ"), destructive: true })) {
       try { await api(`/api/users/${encodeURIComponent(m.dataset.rm)}/remove`, { method: 'POST' }); toast(__("Đã bỏ")); load(); } catch (x) { toast(x.message); }
     }
   };
@@ -4639,14 +4724,15 @@ function mountCredImport() {
 const copyRow = (cmd) => `<div class="cmdrow"><code class="grow">${esc(cmd)}</code><button type="button" class="ghost small" data-copy="${esc(cmd)}" title="${esc(__("Chép lệnh"))}" aria-label="${esc(__("Chép lệnh"))}">${icon('copy')}</button></div>`;
 async function renderConnections() {
   const live = alive();
-  view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
-  let d, use = null;
-  try { [d, use] = await Promise.all([api('/api/connections'), api('/api/usage').catch(() => null)]); }
-  catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  view.innerHTML = ui.loading();
+  const usageRequest = api('/api/usage').catch(() => null);
+  let d;
+  try { d = await api('/api/connections'); }
+  catch (e) { if (live()) view.innerHTML = ui.empty(e.message); return; }
   if (!live()) return;
   const own = d.canEdit;
   const signed = (c) => !c.installed ? '' : c.signedIn === true ? __("<span class=\"pill ok\">Đã đăng nhập</span>") : c.signedIn === false ? __("<span class=\"pill warn\">Chưa đăng nhập</span>") : __("<span class=\"pill\">Đăng nhập: không rõ</span>");
-  const quota = (id) => { const a = use?.agents?.find((x) => x.id === id); const h = a && usageHint(a); return h ? `<p class="small ${h.warn ? 'errtext' : 'muted'}" style="margin:6px 0 0">Quota: ${esc(h.text)}</p>` : ''; };
+  const quota = (id) => `<p class="small muted conn-quota" data-quota="${esc(id)}"></p>`;
   const cliCard = (c) => `<div class="card ccard" data-cli="${esc(c.id)}">
     <div class="row clihead"><span class="pico">${icon('bot')}</span><b class="grow">${esc(c.label)}</b>${c.installed ? `<span class="pill ok" title="${esc(c.version || '')}">${__("Đã cài đặt")}${c.version ? ` · ${esc(c.version.replace(/^[^\d]*/, '').split(/\s/)[0])}` : ''}</span>` : __("<span class=\"pill\">Chưa cài</span>")}${signed(c)}</div>
     ${c.installed ? '' : c.install ? `<p class="small muted cstep">${__("1. Cài trên máy chạy Hub")}</p>${copyRow(c.install)}` : `<p class="small muted cstep">${__("1. Tải và cài từ")} <a href="${esc(c.docs)}" target="_blank" rel="noopener noreferrer">${esc(c.docs.replace(/^https?:\/\//, ''))}</a></p>`}
@@ -4665,6 +4751,7 @@ async function renderConnections() {
       ${own ? `<button class="small" data-ptest="${esc(p.id)}">${__("Kiểm tra")}</button><button class="small" data-pedit="${esc(p.id)}">${__("Sửa")}</button><button class="small ghost errtext" data-prm="${esc(p.id)}">${__("Gỡ")}</button>` : ''}</div>`).join('');
   view.innerHTML = `<h2 class="pageh">${__("Kết nối")}</h2>
     <p class="muted small" style="margin:-4px 0 14px">${__("Mọi cách Wishbench chạy agent: CLI trên máy (Claude Code, Codex, Antigravity), tài khoản agent phụ để chia quota, và khóa API cho agent chạy ngay trong Hub. Agent nào sẵn sàng sẽ hiện trong Chat, Việc agent và Bàn giao.")}${own ? '' : __(" Bạn đang xem với vai trò thành viên: chỉ chủ Hub thay đổi được.")}</p>
+    ${own ? `<button type="button" class="small" id="jumpProvider">${__("Thêm kết nối API")}</button>` : ''}
     <h3 class="sech">${__("Agent CLI trên máy")}</h3>
     <div class="cgrid">${d.clis.map(cliCard).join('')}</div>
     <h3 class="sech">${A.title}</h3>
@@ -4704,6 +4791,16 @@ async function renderConnections() {
         <div class="row"><span class="err grow" id="pfErr"></span><button type="button" class="ghost" id="pfCancel" hidden>${__("Hủy sửa")}</button><button class="primary" id="pfGo">${__("Thêm kết nối")}</button></div></form>` : ''}
     </div>`;
 
+  const quotaNodes = [...view.querySelectorAll('[data-quota]')];
+  usageRequest.then((use) => {
+    for (const node of quotaNodes) {
+      if (!node.isConnected) continue;
+      const agent = use?.agents?.find((a) => a.id === node.dataset.quota);
+      const hint = agent && usageHint(agent);
+      if (hint) { node.textContent = 'Quota: ' + hint.text; node.classList.toggle('errtext', !!hint.warn); }
+    }
+  });
+  $('#jumpProvider')?.addEventListener('click', () => $('#pfKind').focus());
   view.onclick = async (e) => {
     const lt = e.target.closest('[data-lacct]');
     if (lt) {
@@ -4715,8 +4812,8 @@ async function renderConnections() {
     if (c) { navigator.clipboard.writeText(c.dataset.copy).then(() => toast(__("Đã chép lệnh")), () => toast(c.dataset.copy)); return; }
     const b = e.target.closest('button'); if (!b) return;
     try {
-      if (b.dataset.accrm && confirm(A.confirmRemove(b.dataset.acctype, b.dataset.accrm))) { await api(`/api/connections/accounts/${encodeURIComponent(b.dataset.acctype)}/${encodeURIComponent(b.dataset.accrm)}/remove`, { method: 'POST' }); toast(A.removed); await refreshStatus(); renderConnections(); }
-      if (b.dataset.prm && confirm(`${__("Gỡ kết nối {0}? Khóa bị xóa khỏi secrets.json.", [b.dataset.prm])}`)) { await api(`/api/providers/${encodeURIComponent(b.dataset.prm)}/remove`, { method: 'POST' }); toast(__("Đã gỡ")); await refreshStatus(); renderConnections(); }
+      if (b.dataset.accrm && await ui.ask(A.confirmRemove(b.dataset.acctype, b.dataset.accrm), { label: A.remove, destructive: true })) { await api(`/api/connections/accounts/${encodeURIComponent(b.dataset.acctype)}/${encodeURIComponent(b.dataset.accrm)}/remove`, { method: 'POST' }); toast(A.removed); await refreshStatus(); renderConnections(); }
+      if (b.dataset.prm && await ui.ask(__("Gỡ kết nối {0}? Khóa bị xóa khỏi secrets.json.", [b.dataset.prm]), { label: __("Gỡ"), destructive: true })) { await api(`/api/providers/${encodeURIComponent(b.dataset.prm)}/remove`, { method: 'POST' }); toast(__("Đã gỡ")); await refreshStatus(); renderConnections(); }
       if (b.dataset.ptest) {
         const out = view.querySelector(`[data-ptest-out="${CSS.escape(b.dataset.ptest)}"]`);
         out.className = 'small ptest muted'; out.textContent = __(" · đang kiểm tra…"); b.disabled = true;
@@ -4758,7 +4855,8 @@ async function renderConnections() {
     $('#pfKey').placeholder = p.hasKey ? `${__("để trống = giữ khóa cũ ({0})", [p.keyHint])}` : '';
     $('#pfTitle').textContent = `${__("Sửa kết nối")} ${p.id}`; $('#pfGo').textContent = __("Lưu"); $('#pfCancel').hidden = false;
     kindHint();
-    pf.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('#pfLabel').focus({ preventScroll: true });
+    $('#pfLabel').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
   }
   $('#pfKind').onchange = kindHint;
   $('#pfCancel').onclick = reset;
@@ -4785,8 +4883,25 @@ else {
   document.body.classList.toggle('role-member', auth.user?.role === 'member');
   renderUserMenu();
   window.addEventListener('hashchange', route);
+  showShortcuts = keyboardNav({ __, esc, palette: openPalette, pages });
+  $('#skip').onclick = (e) => { e.preventDefault(); view.focus(); };
+  const toggle = $('#navToggle');
+  toggle.onclick = () => {
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) ($('#workspaceNav [aria-current]') || $('#workspaceNav a'))?.focus();
+  };
+  const closeNav = () => toggle.setAttribute('aria-expanded', 'false');
+  document.addEventListener('click', (e) => { if (!e.target.closest('#navToggle, .top nav') || e.target.closest('.top nav a')) closeNav(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') { closeNav(); toggle.focus(); }
+  });
+  document.addEventListener('focusin', (e) => { if (!e.target.closest('.top nav, #navToggle')) closeNav(); });
   await Promise.all([refreshStatus(), loadPrefs()]);
-  await loadPluginNav();
+  loadPluginNav().then(() => {
+    const active = [...document.querySelectorAll('[data-plugin]')].find((a) => a.hash === location.hash);
+    if (active) selectNav(active.dataset.nav);
+  });
   document.querySelector('#palBtn')?.addEventListener('click', openPalette);
   document.querySelector('#themeBtn')?.addEventListener('click', toggleTheme);
   themeBtn();
