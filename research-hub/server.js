@@ -2208,7 +2208,7 @@ app.get('/api/attention', wrap(async (req, res) => {
 app.get('/api/search', wrap(async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 100);
   if (q.length < 2) return res.json({ hits: [] });
-  const r = await searchWorkspace(req.user, q, { limit: 12, budgetMs: 1200, content: q.length >= 3 });
+  const r = await searchWorkspace(req.user, q, { limit: 12, budgetMs: 1200, content: q.length >= 3, snippets: true });
   res.json({ hits: r.hits, truncated: r.truncated });
 }));
 app.get('/api/wiki/resolve', wrap(async (req, res) => {
@@ -2232,7 +2232,7 @@ async function paperListForDupes() {
   return (await Promise.all(dirs.filter(d => d.isDirectory() && SLUG_RE.test(d.name)).map(d => readPaper(d.name)))).filter(Boolean);
 }
 function citationFromInput(x) {
-  return { title: String(x.title || '').trim(), authors: Array.isArray(x.authors) ? x.authors.map(String) : [], year: Number(x.year) || null, venue: String(x.venue || ''), abstract: String(x.abstract || ''), doi: extractDoi(x.doi || x.url || ''), arxiv: extractArxivId(x.arxiv || x.url || ''), url: String(x.url || '') };
+  return { title: String(x.title || '').trim(), authors: Array.isArray(x.authors) ? x.authors.map(String) : [], firstFamily: String(x.firstFamily || '').trim(), year: Number(x.year) || null, venue: String(x.venue || ''), abstract: String(x.abstract || ''), doi: extractDoi(x.doi || x.url || ''), arxiv: extractArxivId(x.arxiv || x.url || ''), url: String(x.url || '') };
 }
 app.post('/api/citations/preview', wrap(async (req, res) => {
   const source = String(req.body?.source || '').trim();
@@ -2264,7 +2264,7 @@ app.post('/api/citations/create', wrap(async (req, res) => {
   for (const raw of items) {
     const c = citationFromInput(raw), duplicate = findDuplicate(c, [...papers, ...created]);
     if (duplicate) { skipped.push({ title: c.title, slug: duplicate.slug }); continue; }
-    const last = c.authors[0] ? c.authors[0].split(/\s+/).pop() : 'unknown';
+    const last = c.firstFamily || c.authors[0]?.split(/\s+/).pop() || 'unknown';
     const year = /^\d{4}$/.test(String(c.year)) ? c.year : 'nd';
     const base = `${year}-${slugify(last) || 'x'}-${slugify(c.title) || 'paper'}`.slice(0, 70).replace(/-+$/, '');
     const slug = await createNamedFile(PAPERS, i => i === 1 ? base : `${base}-${i}`, dest => fsp.mkdir(dest));

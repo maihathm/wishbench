@@ -1535,7 +1535,8 @@ async function renderLibrary() {
         <select id="libEffort" class="small modelsel" aria-label="${MODEL_T.effort}" hidden></select>
       </div>
       <div class="row">
-        <input id="addUrl" class="grow" placeholder="${esc(__("Dán link arXiv, DOI hoặc PDF, agent sẽ tự điền thông tin"))}">
+        <input id="addUrl" class="grow" placeholder="${esc(__("Mã arXiv, DOI hoặc URL"))}">
+        <button id="previewUrl" class="primary">${__("Xem trước")}</button>
         <button id="addByUrl">${__("Nhờ agent thêm")}</button>
       </div>
       <div class="row" style="margin-top:8px;align-items:flex-start">
@@ -1651,8 +1652,10 @@ async function renderLibrary() {
   if (initLibAgent) { $('#libAgent').value = initLibAgent; libPick.load(initLibAgent, preferredModelFor(initLibAgent)); }
   $('#libAgent').onchange = () => libPick.load($('#libAgent').value);
   $('#addByUrl').onclick = async () => {
-    const url = $('#addUrl').value.trim();
-    if (!/^https?:\/\//i.test(url) || /arxiv\.org\//i.test(url) || /^10\.\d{4,9}\//i.test(url) || /doi\.org\//i.test(url)) { $('#addCitation').value = url; return $('#previewCitation').click(); }
+    let url = $('#addUrl').value.trim();
+    if (/^(?:arxiv:\s*)?\d{4}\.\d{4,5}(?:v\d+)?$/i.test(url)) url = 'https://arxiv.org/abs/' + url.replace(/^arxiv:\s*/i, '');
+    if (/^(?:doi:\s*)?10\.\d{4,9}\//i.test(url)) url = 'https://doi.org/' + url.replace(/^doi:\s*/i, '');
+    if (!/^https?:\/\//i.test(url)) return err(__("Link phải bắt đầu bằng http(s)://"));
     const pick = { agent: $('#libAgent').value, ...libPick.value() };
     saveAgentPick(pick);
     try { const r = await api('/api/papers', { method: 'POST', json: { url, ...pick } }); $('#addUrl').value = ''; err(''); toast(__("Đã giao cho agent. Theo dõi ở mục Chat.")); location.hash = `#/chat/${r.task}`; } catch (e) { err(e.message); }
@@ -1679,8 +1682,11 @@ async function renderLibrary() {
   };
   $('#addUrl').oninput = $('#addTitle').oninput = () => err('');
   let citationItems = [];
-  $('#previewCitation').onclick = async () => {
-    const source = $('#addCitation').value.trim(); if (!source) return err(__("Dán BibTeX hoặc mã trích dẫn trước"));
+  $('#previewUrl').onclick = () => previewCitation($('#addUrl').value.trim());
+  $('#previewCitation').onclick = () => previewCitation($('#addCitation').value.trim() || $('#addUrl').value.trim());
+  async function previewCitation(source) {
+    err('');
+    if (!source) return err(__("Dán BibTeX hoặc mã trích dẫn trước"));
     try {
       const r = await api('/api/citations/preview', { method: 'POST', json: { source } }); citationItems = r.items;
       $('#citationPreview').hidden = false;
@@ -1691,7 +1697,7 @@ async function renderLibrary() {
         try { const made = await api('/api/citations/create', { method: 'POST', json: { items: chosen } }); toast(__("Đã thêm paper")); if (made.created[0]) location.hash = `#/p/${made.created[0].slug}`; else await load(); } catch (e) { err(e.message); }
       };
     } catch (e) { err(e.message); }
-  };
+  }
 
   await load();
   const t = every(load, 30000);
@@ -4064,7 +4070,7 @@ async function renderPlugins() {
     </section>
     ${isOwner && d.removed.length ? d.removed.map(p => `<div class="row card small"><span class="grow">${esc(p.name)}</span><button data-restore="${esc(p.id)}">${__("Khôi phục")}</button></div>`).join('') : ''}
     <section class="plugin-section"><h3 class="sech row"><span class="grow">${__("Chợ plugin")}</span><button class="small" id="mktRefresh">${__("Làm mới")}</button></h3>
-    <div class="card mkt-warn small">${__("Nguồn cho biết tác giả. Bạn vẫn cần xem mã và quyền.")} ${__("Plugin trong chợ <b>chưa được ai kiểm duyệt</b>. Tải về chỉ đưa mã vào <b>Chờ duyệt</b>; bạn phải tự đọc mã và quyền rồi mới bật. Chợ không bao giờ tự bật hay tự cập nhật plugin.")} <a href="https://github.com/maihathm/wishbench/blob/main/registry/README.md" target="_blank" rel="noopener noreferrer">${__("Đưa plugin của bạn lên chợ")}</a></div>
+    <div class="card mkt-warn small">${__("Nguồn cho biết tác giả. Bạn vẫn cần xem mã và quyền.")} ${__("Tải xuống sẽ đưa mã vào <b>Chờ duyệt</b>. Chợ không tự bật hoặc tự cập nhật tiện ích.")} <a href="https://github.com/maihathm/wishbench/blob/main/registry/README.md" target="_blank" rel="noopener noreferrer">${__("Đưa plugin của bạn lên chợ")}</a></div>
     <div id="mkt"><div class="empty small">${__("Đang tải chợ…")}</div></div>
     </section>
     <details class="card plugin-author" id="pluginAuthor">
@@ -4297,7 +4303,7 @@ async function openPalette() {
   const go = (it) => { close(); if (it.href) location.hash = it.href; };
   const draw = () => {
     sel = Math.min(sel, Math.max(0, items.length - 1));
-    list.innerHTML = items.length ? items.map((it, i) => `<button type="button" class="palit ${i === sel ? 'on' : ''}" data-i="${i}"><span class="palk">${esc(it.kind)}</span><span class="grow ellipsis">${esc(it.title)}</span>${it.sub ? `<span class="small muted ellipsis palsub">${it.mark || esc(it.sub)}</span>` : ''}</button>`).join('') : __("<div class=\"muted small\" style=\"padding:12px\">Không thấy gì.</div>");
+    list.innerHTML = items.length ? items.map((it, i) => `<button type="button" class="palit ${it.mark ? 'palhit' : ''} ${i === sel ? 'on' : ''}" data-i="${i}"><span class="palk">${esc(it.kind)}</span><span class="grow ellipsis">${esc(it.title)}</span>${it.sub ? `<span class="small muted ellipsis palsub">${it.mark || esc(it.sub)}</span>` : ''}</button>`).join('') : __("<div class=\"muted small\" style=\"padding:12px\">Không thấy gì.</div>");
     list.querySelector('.palit.on')?.scrollIntoView({ block: 'nearest' });
   };
   const local = (s) => {
@@ -4321,8 +4327,13 @@ async function openPalette() {
         if (q.value.trim() !== s) return;
         items = [...local(s), ...r.hits.map((h) => {
           const cm = /^chats\/([^/]+)\.(?:jsonl|json)$/.exec(h.path);
-          const raw = h.kind === 'text' ? `${h.path}:${h.line} · ${h.text}` : h.path;
-          const mark = h.kind === 'text' ? String(s).split(/\s+/).filter(Boolean).reduce((v, term) => { const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'); return v.replace(re, (m) => `<mark>${esc(m)}</mark>`); }, esc(raw)) : '';
+          const raw = h.kind === 'text' ? h.text : h.path;
+          let mark = '', end = 0;
+          for (const [a, b] of h.matches || []) {
+            mark += esc(raw.slice(end, a)) + '<mark>' + esc(raw.slice(a, b)) + '</mark>';
+            end = b;
+          }
+          if (mark) mark += esc(raw.slice(end)) + ' · ' + esc(h.path) + ':' + h.line;
           return { kind: cm ? __("Chat") : h.kind === 'name' ? __("Tệp") : __("Nội dung"), title: h.title || h.path.split('/').pop(), sub: raw, mark, href: cm ? `#/chat/${cm[1]}` : `#/files/${h.path.split('/').map(encodeURIComponent).join('/')}` };
         })];
         draw();
@@ -4377,6 +4388,7 @@ async function route() {
 
 // ---------------- Đăng nhập ----------------
 // Màn hình đăng nhập / tạo tài khoản chủ (lần chạy đầu, cần mã thiết lập in trong log máy chủ).
+const passwordRule = () => __("Dùng 8–1024 ký tự, trong đó có ít nhất 4 ký tự khác nhau. Tránh mật khẩu phổ biến và mật khẩu chỉ lặp lại một nhóm 1–4 ký tự.");
 function authScreen(setup) {
   document.body.classList.add('authmode');
   // Ảnh nền cần phiên đăng nhập: giữ chế độ/màu, bỏ ảnh.
@@ -4387,7 +4399,7 @@ function authScreen(setup) {
     <p class="small muted authsub">${setup ? __("Lần chạy đầu tiên. Nhập mã thiết lập 8 ký tự in trong log của máy chủ, rồi đặt tên và mật khẩu cho tài khoản chủ.") : __("Không gian nghiên cứu Wishbench")}</p>
     ${setup ? __("<label class=\"afield\"><span>Mã thiết lập</span><input id=\"aCode\" autocomplete=\"one-time-code\" maxlength=\"8\" spellcheck=\"false\" autocapitalize=\"characters\" class=\"mono\"></label>") : ''}
     <label class="afield"><span>${__("Tên đăng nhập")}</span><input id="aName" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
-    <label class="afield"><span>${__("Mật khẩu")}</span><input id="aPw" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}"></label>
+    <label class="afield"><span>${__("Mật khẩu")}</span><input id="aPw" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}" ${setup ? 'aria-describedby="aPwRule"' : ''}>${setup ? `<small class="muted" id="aPwRule">${esc(passwordRule())}</small>` : ''}</label>
     ${setup ? __("<label class=\"afield\"><span>Nhập lại mật khẩu</span><input id=\"aPw2\" type=\"password\" autocomplete=\"new-password\"></label>") : ''}
     <label class="afield" id="aCodeWrap" hidden><span>${__("Mã xác thực 6 số (hoặc mã dự phòng)")}</span><input id="aTotp" class="mono" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" maxlength="12"></label>
     <div class="err" id="aErr" role="alert"></div>
@@ -4444,7 +4456,7 @@ function renderUserMenu() {
 function formDialog(title, fields, onOk, okLabel = __("Lưu")) {
   document.querySelector('.dlgwrap')?.remove();
   document.body.insertAdjacentHTML('beforeend', `<div class="dlgwrap"><form class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>
-    ${fields.map((f) => `<label class="afield"><span>${esc(f.label)}</span><input id="dlg-${f.id}" type="${f.type || 'text'}" autocomplete="${f.ac || 'off'}"></label>`).join('')}
+    ${fields.map((f) => `<label class="afield"><span>${esc(f.label)}</span><input id="dlg-${f.id}" type="${f.type || 'text'}" autocomplete="${f.ac || 'off'}" ${f.hint ? `aria-describedby="dlg-${f.id}-hint"` : ''}>${f.hint ? `<small class="muted" id="dlg-${f.id}-hint">${esc(f.hint)}</small>` : ''}</label>`).join('')}
     <div class="err" id="dlgErr" role="alert"></div><div class="row" style="justify-content:flex-end"><button type="button" class="ghost" id="dlgNo">${__("Hủy")}</button><button class="primary" id="dlgOk">${esc(okLabel)}</button></div></form></div>`);
   const wrap = $('.dlgwrap'), close = () => wrap.remove();
   $('#dlgNo').onclick = close;
@@ -4459,7 +4471,7 @@ function formDialog(title, fields, onOk, okLabel = __("Lưu")) {
   };
 }
 function passwordDialog(onChanged) {
-  formDialog(__("Đổi mật khẩu"), [{ id: 'old', label: __("Mật khẩu hiện tại"), type: 'password', ac: 'current-password' }, { id: 'pw', label: __("Mật khẩu mới (ít nhất 8 ký tự)"), type: 'password', ac: 'new-password' }, { id: 'pw2', label: __("Nhập lại mật khẩu mới"), type: 'password', ac: 'new-password' }], async (v) => {
+  formDialog(__("Đổi mật khẩu"), [{ id: 'old', label: __("Mật khẩu hiện tại"), type: 'password', ac: 'current-password' }, { id: 'pw', label: __("Mật khẩu mới (ít nhất 8 ký tự)"), type: 'password', ac: 'new-password', hint: passwordRule() }, { id: 'pw2', label: __("Nhập lại mật khẩu mới"), type: 'password', ac: 'new-password' }], async (v) => {
     if (v.pw !== v.pw2) throw new Error(__("Hai mật khẩu mới không khớp"));
     await api('/api/auth/password', { method: 'POST', json: { old: v.old, password: v.pw } });
     toast(__("Đã đổi mật khẩu. Các phiên đăng nhập khác đã bị đăng xuất."));
@@ -4687,7 +4699,7 @@ async function renderSettings() {
   };
   box.onclick = async (e) => {
     const r = e.target.closest('[data-reset]'), m = e.target.closest('[data-rm]');
-    if (r) formDialog(`${__("Đặt lại mật khẩu cho")} ${r.dataset.reset}`, [{ id: 'pw', label: __("Mật khẩu mới (ít nhất 8 ký tự)"), type: 'password', ac: 'new-password' }], async (v) => {
+    if (r) formDialog(`${__("Đặt lại mật khẩu cho")} ${r.dataset.reset}`, [{ id: 'pw', label: __("Mật khẩu mới (ít nhất 8 ký tự)"), type: 'password', ac: 'new-password', hint: passwordRule() }], async (v) => {
       await api(`/api/users/${encodeURIComponent(r.dataset.reset)}/password`, { method: 'POST', json: { password: v.pw } });
       toast(__("Đã đặt lại mật khẩu, các phiên của người này đã bị đăng xuất"));
     });

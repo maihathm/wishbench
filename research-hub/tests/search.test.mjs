@@ -16,3 +16,15 @@ test('search includes chats and excludes private roots', async () => {
   assert.equal(r.hits.some((x) => x.path.startsWith('private/')), false);
   await fsp.rm(root, { recursive: true, force: true });
 });
+
+test('search snippets center the folded match and mark the original characters', async t => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wb-snippet-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  await fsp.mkdir(path.join(root, 'notes'));
+  await fsp.writeFile(path.join(root, 'notes/x.md'), 'study '.repeat(90) + 'CHÚ Ý'.normalize('NFD') + ' more context'.repeat(40));
+  const { hits: [hit] } = await search(root, 'chu y', { snippets: true });
+  assert.match(hit.text, /CHÚ Ý/u);
+  const marked = hit.matches.map(([a, b]) => hit.text.slice(a, b));
+  assert.deepEqual(marked, ['CHÚ Ý']);
+  assert.ok(hit.matches[0][0] <= 20);
+});

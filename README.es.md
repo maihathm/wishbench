@@ -325,7 +325,7 @@ Toda la configuración se hace con variables de entorno.
 | `HUB_PREFS_DIR` | hub | Ajustes de apariencia e imágenes de fondo de cada usuario | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | Registro de memorias aprobadas | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub, `mynas` | Registro de plugins aprobados (hashes de archivos) | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | Mercados de plugins (URL separadas por comas, `off` para desactivar). Los plugins del mercado siempre se marcan como No revisados | `registry/plugins.json` de Wishbench |
+| `HUB_PLUGIN_MARKETS` | hub | Mercados de plugins (URL separadas por comas, `off` para desactivar). Se muestran el editor y la política de revisión de código del catálogo | `registry/plugins.json` de Wishbench |
 | `PLUGIN_SOURCES` | hub | Origen de los plugins descargados del mercado (repo, commit) | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | Repositorio de instantáneas de ejecuciones de agentes | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub, `mynas` | Hosts GPU por SSH | `~/.config/mynas-hub/gpu-hosts.json` |

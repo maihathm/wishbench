@@ -325,7 +325,7 @@ Mọi cấu hình qua biến môi trường.
 | `HUB_PREFS_DIR` | hub | Tuỳ chọn giao diện và ảnh nền của từng người dùng | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | Sổ memory đã duyệt | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub, `mynas` | Sổ plugin đã duyệt (mã băm file) | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | Chợ plugin (URL cách nhau bằng dấu phẩy, `off` để tắt). Plugin từ chợ luôn mang nhãn Chưa kiểm duyệt | `registry/plugins.json` của Wishbench |
+| `HUB_PLUGIN_MARKETS` | hub | Chợ plugin (URL cách nhau bằng dấu phẩy, `off` để tắt). Hub hiển thị nhà phát hành và chính sách thẩm định mã của chợ | `registry/plugins.json` của Wishbench |
 | `PLUGIN_SOURCES` | hub | Nguồn gốc plugin tải từ chợ (repo, commit) | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | Kho chụp các lần agent chạy | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub, `mynas` | Danh sách máy GPU qua SSH | `~/.config/mynas-hub/gpu-hosts.json` |

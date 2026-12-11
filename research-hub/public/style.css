@@ -620,6 +620,7 @@ button.fitem:hover { background: var(--surface-2); }
 .chatacts .ghost .ic { width: 15px; height: 15px; }
 @media (min-width: 561px) { .chathead { flex-wrap: nowrap; } .chathead > .grow { flex: 1 1 0; min-width: 240px; } .chatacts { flex: 0 1 auto; } }
 @media (max-width: 560px) {
+  #addUrl { flex-basis: 100%; }
   .chathead { gap: 6px 4px; }
   .chathead > .grow { flex-basis: calc(100% - 50px); }
   .chatacts { max-width: none; width: 100%; justify-content: flex-start; }
@@ -666,6 +667,9 @@ button.fitem:hover { background: var(--surface-2); }
 .palsub { max-width: 45%; }
 .palfoot { padding: 6px 14px; border-top: 1px solid var(--border); }
 @media (max-width: 899px) { .palbtn { display: none; } .palsub { display: none; } }
+.palit.palhit { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
+.palhit .palsub { display: block; grid-column: 1 / -1; max-width: 100%; }
+
 
 /* Cần xử lý (Tổng quan) */
 .attn h3 { display: flex; align-items: baseline; gap: 8px; }

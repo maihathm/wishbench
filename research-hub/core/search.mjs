@@ -13,6 +13,34 @@ const cache = new Map();
 
 export const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 
+function snippet(line, terms) {
+  const source = line.trim().normalize('NFC'), flat = fold(source);
+  const phrase = terms.join(' ');
+  let first = flat.indexOf(phrase);
+  const words = first >= 0 ? [phrase] : terms;
+  if (first < 0) first = Math.min(...terms.map(t => flat.indexOf(t)).filter(i => i >= 0));
+  if (!Number.isFinite(first)) return { text: source.slice(0, 80), matches: [] };
+  const start = Math.max(0, first - 16), end = Math.min(flat.length, first + Math.max(...words.map(t => t.length)) + 16);
+  let text = start ? '…' : '', offset = 0;
+  const indices = [];
+  for (const ch of source) {
+    const next = offset + fold(ch).length;
+    if (next > start && offset < end) {
+      for (let i = Math.max(start, offset); i < Math.min(end, next); i++) indices[i - start] = text.length;
+      text += ch;
+    }
+    offset = next;
+    if (offset >= end) break;
+  }
+  indices[end - start] = text.length;
+  const matches = [];
+  for (let i = first; i < end; i++) {
+    const term = words.find(w => i + w.length <= end && flat.startsWith(w, i));
+    if (term) { matches.push([indices[i - start], indices[i + term.length - start]]); i += term.length - 1; }
+  }
+  return { text: text + (end < flat.length ? '…' : ''), matches };
+}
+
 async function* walk(root, rel, depth = 0) {
   if (depth > 8) return;
   let ents = [];
@@ -29,7 +57,7 @@ async function* walk(root, rel, depth = 0) {
  * @returns {Promise<{hits: {path, line, text, score, kind}[], scanned: number, truncated: boolean}>}
  * kind: 'name' (khớp tên file/đường dẫn) hoặc 'text' (khớp nội dung).
  */
-export async function search(root, query, { roots = SEARCH_ROOTS, limit = 30, budgetMs = 2500, names = true, content = true, chatIds, wikiTarget } = {}) {
+export async function search(root, query, { roots = SEARCH_ROOTS, limit = 30, budgetMs = 2500, names = true, content = true, snippets = false, chatIds, wikiTarget } = {}) {
   const terms = fold(query).split(/\s+/).filter(Boolean);
   if (!terms.length) return { hits: [], scanned: 0, truncated: false };
   const t0 = Date.now();
@@ -74,7 +102,7 @@ export async function search(root, query, { roots = SEARCH_ROOTS, limit = 30, bu
       }
       if (best < 0) continue;
       const title = /^title:\s*(.+)$/m.exec(text)?.[1] || /^"title"\s*:\s*"([^"]+)/m.exec(text)?.[1] || /^#\s+(.+)$/m.exec(text)?.[1] || '';
-      hits.push({ path: rel, line: best + 1, text: (lines[best] || '').trim().slice(0, 200), title: title.replace(/^["']|["']$/g, '').slice(0, 160), score: bestN * 10 + (terms.some((t) => fold(title).includes(t)) ? 15 : 0) + (top === 'notes' || top === 'papers' ? 3 : 0), kind: 'text' });
+      hits.push({ path: rel, line: best + 1, ...(snippets ? snippet(lines[best], terms) : { text: lines[best].trim().slice(0, 200) }), title: title.replace(/^["']|["']$/g, '').slice(0, 160), score: bestN * 10 + (terms.some((t) => fold(title).includes(t)) ? 15 : 0) + (top === 'notes' || top === 'papers' ? 3 : 0), kind: 'text' });
     }
     if (truncated) break;
   }

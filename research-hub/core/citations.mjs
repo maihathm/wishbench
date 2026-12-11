@@ -1,20 +1,37 @@
 const FIELD_RE = /^[A-Za-z][A-Za-z0-9_:-]*$/;
-const latex = {
-  '{\\"a}': 'ä', '{\\"o}': 'ö', '{\\"u}': 'ü', '{\\"A}': 'Ä', '{\\"O}': 'Ö', '{\\"U}': 'Ü',
-  '{\\\'e}': 'é', '{\\\'a}': 'á', '{\\\'i}': 'í', '{\\\'o}': 'ó', '{\\\'u}': 'ú',
-  '{\\`e}': 'è', '{\\`a}': 'à', '{\\~n}': 'ñ', '{\\c c}': 'ç', '{\\ss}': 'ß',
-};
+const accents = { "'": '\u0301', '\x60': '\u0300', '~': '\u0303', '"': '\u0308', '^': '\u0302', u: '\u0306', c: '\u0327', d: '\u0323', horn: '\u031b' };
 
 function unbrace(s) {
   let out = String(s || '').trim();
-  while (out.startsWith('{') && out.endsWith('}') && balanced(out.slice(1, -1))) out = out.slice(1, -1).trim();
-  out = out.replace(/\\[a-z]+\s*\{([^{}]*)\}/gi, (_, x) => x).replace(/\\([{}%_&#])/g, '$1');
-  const accent = { "'": { a: 'á', e: 'é', i: 'í', o: 'ó', u: 'ú' }, '`': { a: 'à', e: 'è', i: 'ì', o: 'ò', u: 'ù' }, '~': { a: 'ã', n: 'ñ', o: 'õ' }, '"': { a: 'ä', e: 'ë', i: 'ï', o: 'ö', u: 'ü' }, '^': { a: 'â', e: 'ê', i: 'î', o: 'ô', u: 'û' } };
-  out = out.replace(/\\([\'`~"^])\s*([A-Za-z])/g, (_, mark, ch) => accent[mark]?.[ch.toLowerCase()] || ch);
-  for (const [a, b] of Object.entries(latex)) out = out.split(a).join(b);
-  return out.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+  out = out.replace(/\\(ss|DJ|dj|i)\b/g, (_, name) => ({ ss: 'ß', DJ: 'Đ', dj: 'đ', i: 'i' })[name]);
+  // Decode the innermost accent first. A composed letter can then take a second accent.
+  const accent = /\\(['\x60~"^]|(?:horn|[ucd])\b)\s*(?:\{(\p{L}\p{M}*)\}|(\p{L}\p{M}*))/gu;
+  let previous;
+  do {
+    previous = out;
+    out = out.replace(accent, (_, mark, grouped, bare) => ((grouped || bare) + accents[mark]).normalize('NFC'));
+  } while (out !== previous);
+  return out.replace(/\\[a-z]+\s*\{([^{}]*)\}/gi, (_, x) => x).replace(/\\([{}%_&#])/g, '$1')
+    .replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
 }
-function balanced(s) { let n = 0; for (const c of String(s)) { if (c === '{') n++; else if (c === '}' && --n < 0) return false; } return n === 0; }
+
+// Only separators outside braces divide BibTeX names or their components.
+function splitAuthors(value, separator) {
+  let depth = 0, start = 0;
+  const parts = [];
+  for (const m of value.matchAll(separator)) {
+    if (m[0] === '{') depth++;
+    else if (m[0] === '}') depth--;
+    else if (depth === 0) { parts.push(value.slice(start, m.index)); start = m.index + m[0].length; }
+  }
+  return [...parts, value.slice(start)];
+}
+function authorName(raw) {
+  const parts = splitAuthors(raw, /[{},]/g).map(unbrace);
+  if (parts.length === 1) return { name: parts[0], family: parts[0].split(/\s+/).pop() };
+  const [family, middle, given] = parts;
+  return { name: [given ?? middle, family, given && middle].filter(Boolean).join(' '), family };
+}
 function skip(text, i) { while (i < text.length && /\s|,/.test(text[i])) i++; return i; }
 function readValue(text, start, macros) {
   let i = skip(text, start), raw = '';
@@ -59,7 +76,7 @@ export function parseBibtex(input) {
       p = skip(rest, p); const fm = /^([A-Za-z][A-Za-z0-9_:-]*)\s*=/.exec(rest.slice(p));
       if (!fm || !FIELD_RE.test(fm[1])) break;
       const name = fm[1].toLowerCase(); const [value, end] = readValue(rest, p + fm[0].length, macros);
-      fields[name] = unbrace(value); p = end; while (p < rest.length && /\s|,/.test(rest[p])) p++;
+      fields[name] = name === 'author' ? value : unbrace(value); p = end; while (p < rest.length && /\s|,/.test(rest[p])) p++;
     }
     entries.push({ key, type: kind, fields });
   }
@@ -78,9 +95,9 @@ export function extractDoi(value) {
 export function normalizeTitle(value) { return String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
 export function entryToCitation(entry) {
   const f = entry.fields || {}, arxiv = extractArxivId(f.arxiv || f.eprint || f.url || ''), doi = extractDoi(f.doi || f.url || '');
-  const authors = String(f.author || '').split(/\s+and\s+/i).map((x) => unbrace(x)).filter(Boolean);
+  const names = splitAuthors(String(f.author || ''), /[{}]|\s+and\s+/gi).map(authorName).filter(a => a.name);
   const year = Number(String(f.year || f.date || '').match(/\d{4}/)?.[0]) || null;
-  return { key: entry.key, type: entry.type, title: unbrace(f.title || ''), authors, year, venue: unbrace(f.journal || f.booktitle || f.publisher || ''), abstract: unbrace(f.abstract || ''), arxiv, doi, url: f.url || (doi ? `https://doi.org/${doi}` : arxiv ? `https://arxiv.org/abs/${arxiv}` : '') };
+  return { key: entry.key, type: entry.type, title: f.title || '', authors: names.map(a => a.name), firstFamily: names[0]?.family || '', year, venue: unbrace(f.journal || f.booktitle || f.publisher || ''), abstract: unbrace(f.abstract || ''), arxiv, doi, url: f.url || (doi ? `https://doi.org/${doi}` : arxiv ? `https://arxiv.org/abs/${arxiv}` : '') };
 }
 export function normalizeEntries(input) { return parseBibtex(input).map(entryToCitation).filter((x) => x.title || x.doi || x.arxiv); }
 export function findDuplicate(candidate, papers) {

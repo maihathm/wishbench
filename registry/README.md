@@ -3,7 +3,7 @@
 `plugins.json` is the default plugin market that every Wishbench Hub reads (a Hub can also read other markets: set `HUB_PLUGIN_MARKETS` to a comma-separated list of URLs, or `off`).
 
 > [!WARNING]
-> **Nothing listed here is reviewed.** Every plugin from the market is shown as **Untrusted** in the Hub, before and after you enable it.
+> **Nothing listed here is reviewed.** Every plugin from the market shows its publisher and the notice **Marketplace does not review code** in the Hub, before and after you enable it.
 > Downloading a plugin only puts its code in *Pending approval*. Nothing runs until you read the code and permissions and click approve.
 > The Hub never enables or updates a market plugin on its own.
 

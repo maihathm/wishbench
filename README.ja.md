@@ -325,7 +325,7 @@ Hub で **接続** ページを開きます。誰でも閲覧でき、変更で�
 | `HUB_PREFS_DIR` | hub | ユーザーごとの外観設定と背景画像 | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | 承認済みメモリの登録簿 | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub、`mynas` | 承認済みプラグインの登録簿（ファイルハッシュ） | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | プラグインマーケット（カンマ区切りの URL、`off` で無効）。マーケットのプラグインは常に「未審査」と表示 | Wishbench の `registry/plugins.json` |
+| `HUB_PLUGIN_MARKETS` | hub | プラグインマーケット（カンマ区切りの URL、`off` で無効）。公開元とマーケットのコード審査方針を表示 | Wishbench の `registry/plugins.json` |
 | `PLUGIN_SOURCES` | hub | マーケットからダウンロードしたプラグインの出所（リポジトリ、コミット） | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | エージェント実行のスナップショットリポジトリ | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub、`mynas` | SSH GPU ホスト一覧 | `~/.config/mynas-hub/gpu-hosts.json` |

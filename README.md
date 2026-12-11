@@ -327,7 +327,7 @@ All configuration is through environment variables.
 | `HUB_PREFS_DIR` | hub | Per-user appearance settings and background images | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | Approved-memory registry | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub, `mynas` | Approved-plugin registry (file hashes) | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | Plugin markets (comma-separated URLs, `off` to disable). Market plugins are always marked Untrusted | Wishbench `registry/plugins.json` |
+| `HUB_PLUGIN_MARKETS` | hub | Plugin markets (comma-separated URLs, `off` to disable). Publisher and marketplace review policy are shown separately | Wishbench `registry/plugins.json` |
 | `PLUGIN_SOURCES` | hub | Where market downloads came from (repo, commit) | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | Snapshot repo for agent runs | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub, `mynas` | SSH GPU hosts | `~/.config/mynas-hub/gpu-hosts.json` |

@@ -93,6 +93,14 @@ test('security and account settings', async t => {
     const meta = await fs.readFile(path.join(root, 'papers', created.created[0].slug, 'meta.yaml'), 'utf8');
     assert.ok(meta.includes('A & B') && !meta.includes('jats:'));
   });
+  await t.test('creating a previewed BibTeX paper uses its first family name for the slug', async () => {
+    for (const [author, family] of [['Nguyễn, Văn An', 'nguyen'], ['de la Cruz, Jr., Juan', 'de-la-cruz']]) {
+      const source = `@article{x,title={Study by ${family}},author={${author}},year={2025}}`;
+      const { items } = await (await request('citations/preview', current, { source })).json();
+      const result = await (await request('citations/create', current, { items })).json();
+      assert.equal(result.created[0].slug, `2025-${family}-study-by-${family}`);
+    }
+  });
   await t.test('concurrent non-Latin citations reserve valid, distinct paper directories', async () => {
     const titles = ['光の研究', '星の研究', '水の研究', '海の研究'];
     const result = await Promise.all(titles.map(async title => {

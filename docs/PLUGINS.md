@@ -133,7 +133,7 @@ Chợ có thể ghim thêm `sha256` (hashDir của thư mục plugin). Sai mã b
 
 Hub đọc chợ mặc định ở `registry/plugins.json` của repo Wishbench (thêm chợ khác bằng `HUB_PLUGIN_MARKETS`, `off` để tắt). Muốn đưa plugin lên: đặt plugin trong một repo GitHub công khai rồi mở pull request thêm một mục vào `registry/plugins.json`, ghim đúng một commit (xem [registry/README.md](../registry/README.md)).
 
-**Chợ không kiểm duyệt gì.** Mọi plugin từ chợ mang nhãn *Chưa kiểm duyệt* trên Hub, cả trước lẫn sau khi bật. Bấm *Tải về Chờ duyệt* chỉ tải đúng commit đã ghim, kiểm tra (không symlink, tối đa 200 file và 2 MB, `plugin.json` hợp lệ, quyền khớp với chợ) rồi đặt vào `plugins/_proposed/<id>/`. Chưa có gì chạy cho tới khi chủ Hub đọc mã và bấm duyệt. Nguồn bản chờ duyệt nằm trong `plugin-sources.json`; khi duyệt, Hub lưu nguồn của đúng mã băm vào `plugins-approved.json`. Hai sổ đều nằm ngoài workspace.
+**Chợ không kiểm duyệt gì.** Mọi plugin từ chợ mang nhãn *Chợ không thẩm định mã nguồn* trên Hub, cả trước lẫn sau khi bật. Bấm *Tải về Chờ duyệt* chỉ tải đúng commit đã ghim, kiểm tra (không symlink, tối đa 200 file và 2 MB, `plugin.json` hợp lệ, quyền khớp với chợ) rồi đặt vào `plugins/_proposed/<id>/`. Chưa có gì chạy cho tới khi chủ Hub đọc mã và bấm duyệt. Nguồn bản chờ duyệt nằm trong `plugin-sources.json`; khi duyệt, Hub lưu nguồn của đúng mã băm vào `plugins-approved.json`. Hai sổ đều nằm ngoài workspace.
 
 ## Skill viết plugin (cách code)
 

@@ -58,3 +58,15 @@ test('Crossref JATS abstracts retain paragraphs, inline text and XML characters'
   assert.equal(abstractText('<jats:p>A <jats:italic>猫</jats:italic> &amp; B</jats:p><jats:p>x&#x2082; &lt; y</jats:p>'), 'A 猫 & B\nx₂ < y');
   assert.equal(findDuplicate({ title: '研究 B' }, [{ title: '方法 B' }]), null);
 });
+
+test('BibTeX names preserve family names, suffixes and braced organizations', () => {
+  const [paper] = normalizeEntries('@article{x,title={X},author={Nguyễn, Văn An and Vaswani, Ashish and Shazeer, Noam and de la Cruz, Jr., Juan and {Institute, North and South}}}');
+  assert.deepEqual(paper.authors, ['Văn An Nguyễn', 'Ashish Vaswani', 'Noam Shazeer', 'Juan de la Cruz Jr.', 'Institute, North and South']);
+  assert.equal(paper.firstFamily, 'Nguyễn');
+});
+
+test('BibTeX accents retain case and compose nested and unbraced Vietnamese accents', () => {
+  const [paper] = normalizeEntries(String.raw`@article{x,title={{\"U}ber {\~{\^E}}},author={Nguy{\~{\^e}}n, V{\u{a}}n An and Nguy{\~\^e}n, An and {\DJ}{\d{a}}ng, Mai}}`);
+  assert.equal(paper.title, 'Über Ễ');
+  assert.deepEqual(paper.authors, ['Văn An Nguyễn', 'An Nguyễn', 'Mai Đạng']);
+});

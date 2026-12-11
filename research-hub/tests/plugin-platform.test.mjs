@@ -193,3 +193,15 @@ test('package checksum, provenance, update rejection and maintainer tier', async
   await pm.reject('fixture');market.clearPending('fixture');
   assert.deepEqual((await pm.get('fixture')).source,src);
 });
+
+test('English plugin provenance distinguishes the publisher from marketplace review', async () => {
+  const { pluginReviewUI } = await import('../public/plugin-review.js');
+  const en = JSON.parse(await fs.readFile(new URL('../public/i18n/en.json', import.meta.url)));
+  const review = pluginReviewUI(key => en[key], s => s);
+  for (const [tier, publisher] of [['maintainer', 'Wishbench maintainers'], ['community', 'community']]) {
+    const html = review.origin({ tier, repo: 'example/plugin', commit: 'a'.repeat(40) });
+    assert.ok(html.includes('Publisher: ' + publisher));
+    assert.match(html, /Marketplace does not review code/);
+    assert.doesNotMatch(html, /Untrusted/);
+  }
+});

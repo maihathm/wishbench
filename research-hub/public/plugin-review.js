@@ -14,9 +14,9 @@ export function pluginReviewUI(__, esc) {
   function origin(source, builtin) {
     if (builtin) return '';
     if (!source) return '<span class="pill">' + __("Cục bộ") + '</span>';
-    const label = source.tier === 'maintainer' ? __("Từ nhóm phát triển Wishbench") : __("Cộng đồng");
+    const label = source.tier === 'maintainer' ? __("Nhà phát hành: nhóm phát triển Wishbench") : __("Nhà phát hành: cộng đồng");
     const url = 'https://github.com/' + source.repo + '/tree/' + source.commit + (source.path ? '/' + source.path : '');
-    return `<div class="row small mkt-src"><span class="pill">${label}</span><span class="pill bad">${__("Chưa kiểm duyệt")}</span><a class="mono" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(source.repo)}@${esc(source.commit.slice(0, 7))}</a></div>`;
+    return `<div class="row small mkt-src"><span class="pill">${label}</span><span class="pill warn">${__("Chợ không thẩm định mã nguồn")}</span><a class="mono" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(source.repo)}@${esc(source.commit.slice(0, 7))}</a></div>`;
   }
   function facts(f, sha) {
     const found = [f.fetch && __("Có lời gọi fetch"), f.evaluate && __("Có eval hoặc new Function"), f.dynamicImport && __("Có import động"), f.noTests && __("Không thấy hàm test trong file server"), f.inline && __("Giao diện dùng script nội tuyến (CSP tương thích)")].filter(Boolean);

@@ -366,6 +366,29 @@ try {
       }
     } finally { await page.setViewportSize(viewport); }
   });
+  await step('Preview identifiers in the Add paper link field without launching an agent', async () => {
+    const seen = [], viewport = page.viewportSize();
+    await page.route('**/api/citations/preview', route => {
+      seen.push(route.request().postDataJSON().source);
+      return route.fulfill({ json: { items: [{ title: 'Citation fixture', authors: ['Văn An Nguyễn'], year: 2025 }] } });
+    });
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('#addBtn').click();
+      assert(await page.locator('#addUrl').evaluate(el => el.clientWidth >= el.parentElement.clientWidth * 0.9), 'identifier field is squeezed by its buttons on mobile');
+      for (const source of ['2312.00752', '10.1234/fixture', 'https://arxiv.org/abs/2312.00752']) {
+        await page.fill('#addUrl', source);
+        const done = page.waitForResponse(r => r.url().endsWith('/api/citations/preview'));
+        await page.click('#previewUrl');
+        await done;
+        await page.locator('#citationPreview', { hasText: 'Citation fixture' }).waitFor();
+        assert(seen.at(-1) === source && page.url().endsWith('#/library'), 'preview used the wrong input or launched a chat');
+      }
+      await page.fill('#addUrl', '');
+      await page.click('#addBtn');
+    } finally { await page.unroute('**/api/citations/preview'); await page.setViewportSize(viewport); }
+  });
+
   await step('Lọc theo trạng thái, tag và tìm kiếm', async () => {
     await page.locator('.chip', { hasText: 'Chưa đọc' }).click();
     await page.getByText('Không có paper khớp bộ lọc.').waitFor();
@@ -1549,11 +1572,12 @@ try {
     assert(m.plugins.length === 2 && m.plugins.every((p) => p.trust === 'untrusted'), `chợ trả sai: ${JSON.stringify(m.plugins.map((p) => p.id))}`);
     await page.goto(`${HUB}/#/plugins`);
     const card = page.locator('.mcard[data-mkt="hello-mkt"]');
-    await card.locator('.pill.bad', { hasText: 'Chưa kiểm duyệt' }).waitFor();
+    await card.locator('.pill.warn', { hasText: 'Chợ không thẩm định mã nguồn' }).waitFor();
+    assert(!(await page.locator('.mkt-warn').innerText()).includes('chưa được ai kiểm duyệt'), 'banner makes a claim about reviews outside the marketplace');
     await card.locator('a', { hasText: `dev/hello-mkt@${MKT_SHA.slice(0, 7)}` }).waitFor();
     await card.locator('[data-mktinstall="hello-mkt"]').click();
     const prop = page.locator('.pcard[data-prop="hello-mkt"]');
-    await prop.locator('.pill.bad', { hasText: 'Chưa kiểm duyệt' }).waitFor();
+    await prop.locator('.pill.warn', { hasText: 'Chợ không thẩm định mã nguồn' }).waitFor();
     assert(fs.existsSync(path.join(ROOT, 'plugins/_proposed/hello-mkt/ui/index.html')) && !fs.existsSync(path.join(ROOT, 'plugins/_proposed/hello-mkt/README.md')), 'không lấy đúng thư mục plugin');
     assert(!fs.existsSync(path.join(ROOT, 'plugins/hello-mkt')), 'chợ tự cài plugin');
     const bad = await fetch(`${HUB}/api/market/install`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ id: 'liar' }) });
@@ -1563,7 +1587,7 @@ try {
     const dlg = [], rec = (d) => dlg.push(d.message()); page.on('dialog', rec);
     await prop.locator('[data-approve="hello-mkt"]').click();
     const inst = page.locator('.pcard[data-inst="hello-mkt"]');
-    await inst.locator('.pill.bad', { hasText: 'Chưa kiểm duyệt' }).waitFor();
+    await inst.locator('.pill.warn', { hasText: 'Chợ không thẩm định mã nguồn' }).waitFor();
     page.off('dialog', rec);
     assert(dlg.length === 0, 'không hỏi xác nhận lần nữa sau khi chủ Hub đã xem mã và bấm duyệt');
     await shot('40-cho-plugin');
@@ -1654,7 +1678,22 @@ try {
     await page.keyboard.press('Control+k');
     await page.locator('#palq').fill('attention all');
     await page.locator('.palit', { hasText: 'Attention Is All You Need' }).first().waitFor();
-    await page.locator('#palq').fill('chu y');
+    const file = path.join(ROOT, 'notes/palette-fixture.md');
+    fs.writeFileSync(file, 'background '.repeat(80) + 'Chú ý đến chi tiết.');
+    const viewport = page.viewportSize();
+    try {
+      await page.locator('#palq').fill('chu y');
+      const mark = page.locator('.palit', { hasText: 'palette-fixture.md' }).locator('mark');
+      for (const size of [viewport, { width: 390, height: 844 }]) {
+        await page.setViewportSize(size);
+        await mark.waitFor();
+        assert(await mark.innerText() === 'Chú ý', 'accented match is missing');
+        assert(await mark.evaluate(el => {
+          const rect = el.getBoundingClientRect(), visible = el.parentElement.getBoundingClientRect();
+          return rect.left >= visible.left && rect.right <= visible.right && rect.right <= innerWidth;
+        }), 'highlight is clipped');
+      }
+    } finally { await page.setViewportSize(viewport); fs.rmSync(file, { force: true }); }
     await page.locator('#palq').fill('attention all');
     await page.locator('.palit', { hasText: 'Attention Is All You Need' }).first().click();
     await page.waitForURL(/#\/p\/2017-vaswani-attention|#\/files\/papers/);
@@ -2332,6 +2371,14 @@ try {
     assert((await req('/')).status === 200 && (await req('/app.js')).status === 200 && (await req('/style.css')).status === 200, 'trang đăng nhập phải tải được');
     const me0 = await req('/api/auth/me');
     assert(me0.json.mode === 'password' && me0.json.user === null && me0.json.setup === true, `auth/me sai: ${me0.text}`);
+    const setupPage = await browser.newPage({ locale: 'en' });
+    try {
+      await setupPage.goto(PW);
+      const hint = setupPage.locator('#aPwRule');
+      await hint.waitFor();
+      assert((await hint.innerText()).includes('8–1024') && (await hint.innerText()).includes('1–4'), 'setup password rules missing');
+      assert(await setupPage.locator('#aPw').getAttribute('aria-describedby') === 'aPwRule', 'setup hint not associated');
+    } finally { await setupPage.close(); }
     // Thiết lập: thiếu x-hub, sai mã, đúng mã.
     assert((await fetch(PW + '/api/auth/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'chu', password: 'mat-khau-chu-1' }) })).status === 403, 'setup không cần x-hub');
     assert((await req('/api/auth/setup', { method: 'POST', body: { code: 'AAAAAAAA', name: 'chu', password: 'mat-khau-chu-1' } })).status === 403, 'setup sai mã vẫn được');
@@ -2529,6 +2576,10 @@ try {
         await p.locator('#userMenu .urole', { hasText: 'Chủ' }).waitFor();
         await p.locator('.urow2[data-user="carol"]').waitFor();
         await p.locator('.urow2[data-user="dave"]').waitFor();
+        await p.click('#sPw');
+        const hint = p.locator('#dlg-pw-hint');
+        assert(await hint.isVisible() && (await hint.innerText()).includes('1–4'), 'change-password rules missing');
+        await p.click('#dlgNo');
         await p.screenshot({ path: path.join(OUT, '30-cai-dat-nguoi-dung.png'), fullPage: true });
         await p.click('#uBtn');
         await p.locator('#uPop [data-u="logout"]').click();

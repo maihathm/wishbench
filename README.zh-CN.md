@@ -325,7 +325,7 @@ tailscale funnel --bg --https=10000 http://127.0.0.1:8788   # 分享链接：公
 | `HUB_PREFS_DIR` | hub | 每个用户的外观设置和背景图片 | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | 已批准记忆的登记表 | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub、`mynas` | 已批准插件的登记表（文件哈希） | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | 插件市场（逗号分隔的 URL，`off` 关闭）。来自市场的插件始终标记为未审核 | Wishbench 的 `registry/plugins.json` |
+| `HUB_PLUGIN_MARKETS` | hub | 插件市场（逗号分隔的 URL，`off` 关闭）。界面显示发布者和市场的代码审核政策 | Wishbench 的 `registry/plugins.json` |
 | `PLUGIN_SOURCES` | hub | 从市场下载的插件来源（仓库、提交） | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | 智能体运行的快照仓库 | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub、`mynas` | SSH GPU 主机列表 | `~/.config/mynas-hub/gpu-hosts.json` |

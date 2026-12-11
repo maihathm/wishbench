@@ -325,7 +325,7 @@ Hub에서 **연결** 페이지를 엽니다. 누구나 볼 수 있지만 변경�
 | `HUB_PREFS_DIR` | hub | 사용자별 외관 설정과 배경 이미지 | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | 승인된 메모리 등록부 | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub, `mynas` | 승인된 플러그인 등록부(파일 해시) | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | 플러그인 마켓(쉼표로 구분한 URL, `off`로 끄기). 마켓 플러그인은 항상 '검토 안 됨'으로 표시 | Wishbench의 `registry/plugins.json` |
+| `HUB_PLUGIN_MARKETS` | hub | 플러그인 마켓(쉼표로 구분한 URL, `off`로 끄기). 게시자와 마켓의 코드 검토 정책을 표시 | Wishbench의 `registry/plugins.json` |
 | `PLUGIN_SOURCES` | hub | 마켓에서 받은 플러그인의 출처(저장소, 커밋) | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | 에이전트 실행 스냅샷 저장소 | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub, `mynas` | SSH GPU 호스트 목록 | `~/.config/mynas-hub/gpu-hosts.json` |
