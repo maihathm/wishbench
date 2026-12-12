@@ -3,8 +3,10 @@
 import express from 'express';
 import multer from 'multer';
 import { agyGuardOk } from './core/agent-guard.mjs';
+import { listEntries } from './core/file-list.mjs';
+import { paperList } from './core/paper-list.mjs';
 import { chatFileReader } from './core/chat-cache.mjs';
-import { createNamedFile, prepareUploadDir, storeUpload, withStagedFiles } from './core/uploads.mjs';
+import { createNamedFile, hasPdfHeader, prepareUploadDir, storeUpload, withStagedFiles } from './core/uploads.mjs';
 import YAML from 'yaml';
 import fs from 'node:fs';
 import { reserveRun, workspaceWrites, parseEvents, jsonLines, messageText, turnError, devPrompt, claudeResultError } from './core/runs.mjs';
@@ -169,7 +171,7 @@ async function readMeta(dir) {
   try { return YAML.parse(await fsp.readFile(path.join(dir, 'meta.yaml'), 'utf8')) || {}; } catch { return null; }
 }
 
-async function readPaper(slug, full = false) {
+async function readPaper(slug, full = false, hasPdf) {
   const dir = paperDir(slug);
   const meta = await readMeta(dir);
   if (!meta) return null;
@@ -193,13 +195,15 @@ async function readPaper(slug, full = false) {
     summary: meta.summary || '',
     abstract: meta.abstract || '',
     public: meta.public === true,
-    hasPdf: await exists(path.join(dir, 'paper.pdf')),
+    hasPdf: hasPdf ?? await exists(path.join(dir, 'paper.pdf')),
     noteCount: notes.length,
     photoCount: notes.reduce((n, e) => n + e.photos.length, 0),
   };
   if (full) p.notes = notes;
   return p;
 }
+
+const listPapers = paperList(PAPERS, SLUG_RE, (slug, hasPdf) => readPaper(slug, false, hasPdf));
 
 async function updateMeta(slug, patch) {
   const dir = paperDir(slug);
@@ -1391,12 +1395,7 @@ app.get('/api/overview', wrap(async (req, res) => {
   const st = await fsp.statfs(ROOT);
   const disk = { total: st.blocks * st.bsize, used: (st.blocks - st.bavail) * st.bsize };
 
-  const papers = [];
-  for (const d of await fsp.readdir(PAPERS, { withFileTypes: true })) {
-    if (!d.isDirectory() || !SLUG_RE.test(d.name)) continue;
-    const p = await readPaper(d.name);
-    if (p) papers.push(p);
-  }
+  const papers = await listPapers();
   const by = (k) => papers.filter((p) => p.status === k).length;
   const reading = papers.filter((p) => p.status === 'reading')
     .sort((a, b) => String(b.last_read || '').localeCompare(String(a.last_read || ''))).slice(0, 5)
@@ -1838,18 +1837,7 @@ async function listDir(abs, rel) {
     }
     return out;
   }
-  const ents = await fsp.readdir(abs, { withFileTypes: true });
-  const out = [];
-  for (const e of ents) {
-    if (e.name.startsWith('.') || e.isSymbolicLink() || (!e.isDirectory() && !e.isFile())) continue;
-    if (rel === 'blog' && e.name === '_site') continue;
-    const st = await fsp.stat(path.join(abs, e.name)).catch(() => null);
-    if (!st) continue;
-    const r = `${rel}/${e.name}`;
-    out.push({ name: e.name, dir: e.isDirectory(), size: e.isDirectory() ? 0 : st.size, mtime: st.mtime.toISOString(), ...(e.isFile() && isEditable(r) ? { editable: true } : {}), ...(canWrite(r) ? { writable: true } : {}) });
-    if (out.length >= 5000) break;
-  }
-  return out.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name, 'vi', { numeric: true }));
+  return listEntries(abs, rel, isEditable);
 }
 app.get('/api/fs', wrap(async (req, res) => {
   const { abs, rel } = await browsable(req.query.path);
@@ -2000,7 +1988,7 @@ app.post('/api/fs/upload', uploadFs.array('files', 10), withStagedFiles(async (r
     const orig = f.originalname.normalize('NFC');
     const name = checkName(path.basename(orig));
     if (!UP_EXT.test(name)) throw httpError(400, `Không nhận loại file của ${name}`);
-    if (/\.pdf$/i.test(name) && !isPdfBuf(await uploadData(f))) throw httpError(400, `${name} không phải PDF thật`);
+    if (/\.pdf$/i.test(name) && !(await hasPdfHeader(f.path))) throw httpError(400, `${name} không phải PDF thật`);
     const ext = path.extname(name), base = path.basename(name, ext);
     const n = await storeUpload(f.path, abs, i => i === 1 ? name : `${base} (${i})${ext}`, fsp);
     out.push(`${dir}/${n}`);
@@ -2326,10 +2314,6 @@ app.get('/api/wiki/backlinks', wrap(async (req, res) => {
   res.json({ links: r.hits.map(({ path, line, text }) => ({ path, line, text })) });
 }));
 
-async function paperListForDupes() {
-  const dirs = await fsp.readdir(PAPERS, { withFileTypes: true });
-  return (await Promise.all(dirs.filter(d => d.isDirectory() && SLUG_RE.test(d.name)).map(d => readPaper(d.name)))).filter(Boolean);
-}
 function citationFromInput(x) {
   return { title: String(x.title || '').trim(), authors: Array.isArray(x.authors) ? x.authors.map(String) : [], firstFamily: String(x.firstFamily || '').trim(), year: Number(x.year) || null, venue: String(x.venue || ''), abstract: String(x.abstract || ''), doi: extractDoi(x.doi || x.url || ''), arxiv: extractArxivId(x.arxiv || x.url || ''), url: String(x.url || '') };
 }
@@ -2353,13 +2337,13 @@ app.post('/api/citations/preview', wrap(async (req, res) => {
     } catch (e) { throw httpError(502, `Không lấy được trích dẫn. Bạn có thể dán BibTeX khi offline. ${e.message}`); }
   }
   if (!items.length) throw httpError(400, 'Không nhận ra BibTeX hoặc mã trích dẫn');
-  const papers = await paperListForDupes();
+  const papers = await listPapers();
   res.json({ items: items.map((x) => { const c = citationFromInput(x); const duplicate = findDuplicate(c, papers); return { ...c, duplicate: duplicate ? { slug: duplicate.slug, title: duplicate.title } : null }; }) });
 }));
 app.post('/api/citations/create', wrap(async (req, res) => {
   const items = Array.isArray(req.body?.items) ? req.body.items : [];
   if (!items.length) throw httpError(400, 'Chưa có paper để tạo');
-  const papers = await paperListForDupes(), created = [], skipped = [];
+  const papers = await listPapers(), created = [], skipped = [];
   for (const raw of items) {
     const c = citationFromInput(raw), duplicate = findDuplicate(c, [...papers, ...created]);
     if (duplicate) { skipped.push({ title: c.title, slug: duplicate.slug }); continue; }
@@ -2377,18 +2361,11 @@ app.post('/api/citations/create', wrap(async (req, res) => {
 }));
 
 app.get('/api/papers', wrap(async (req, res) => {
-  const dirs = await fsp.readdir(PAPERS, { withFileTypes: true });
-  const list = [];
-  for (const d of dirs) {
-    if (!d.isDirectory() || !SLUG_RE.test(d.name)) continue;
-    const p = await readPaper(d.name);
-    if (p) list.push(p);
-  }
-  res.json(list);
+  res.json(await listPapers());
 }));
 
 app.get('/api/papers/export.bib', wrap(async (req, res) => {
-  const wanted = String(req.query.slugs || '').split(',').filter(Boolean), papers = await paperListForDupes();
+  const wanted = String(req.query.slugs || '').split(',').filter(Boolean), papers = await listPapers();
   const out = wanted.length ? papers.filter((p) => wanted.includes(p.slug)) : papers;
   res.type('application/x-bibtex').set('Content-Disposition', 'attachment; filename="wishbench.bib"').send(writeBibtex(out));
 }));
@@ -2747,7 +2724,7 @@ const isPdfBuf = (b) => b.subarray(0, 5).toString() === '%PDF-';
 app.post('/api/shares/artifacts', uploadShare.single('file'), withStagedFiles(async (req, res) => {
   const f = req.file;
   if (!f || !SHARE_EXT.test(f.originalname)) throw httpError(400, 'Chỉ nhận file .html, .md hoặc .pdf');
-  if (/\.pdf$/i.test(f.originalname) && !isPdfBuf(await uploadData(f))) throw httpError(400, 'File không phải PDF thật');
+  if (/\.pdf$/i.test(f.originalname) && !(await hasPdfHeader(f.path))) throw httpError(400, 'File không phải PDF thật');
   const name = await storeUpload(f.path, shares.SHARES, shareNames(f.originalname), fsp);
   await appendLog('Bạn', `Thêm artifact: ${name}`);
   res.status(201).json({ path: name });

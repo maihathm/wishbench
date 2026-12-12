@@ -2162,8 +2162,8 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     else body.innerHTML = md(d.dataset.raw);
   };
   const atBottom = () => msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
-  function add(ev) {
-    const stick = atBottom();
+  function add(ev, replay = false) {
+    const stick = !replay && atBottom();
     $('#cempty', el)?.remove();
     if (ev.t === 'user') { $('#agentSel', el).disabled = true; msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${(ev.images || []).length ? `<div class="mimgs">${ev.images.map((n) => `<a href="/api/chats/${chatId}/images/${n}" target="_blank" rel="noopener"><img src="/api/chats/${chatId}/images/${n}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy"></a>`).join('')}</div>` : ''}${fileChips(chatId, ev.files)}${esc(ev.text)}${chatId && ev.n != null ? `<div class="mact"><button type="button" class="ghost small" data-branch="${ev.n}" title="${esc(__("Mở cuộc chat mới từ trước tin nhắn này, điền sẵn tin để sửa; cuộc cũ giữ nguyên"))}">${__("Sửa và thử lại")}</button><button type="button" class="ghost small" data-rewind="${ev.n}" title="${esc(__("Như rẽ nhánh, và hoàn tác các file agent đã đổi từ lượt này trở đi"))}">↶ ${__("Tua lại")}</button></div>` : ''}</div>`); }
     else if (ev.t === 'text') {
@@ -2231,10 +2231,12 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     }
     else if (ev.t === 'summary') showSummary(ev.summary);
     else if (ev.t === 'state') { if (ev.state === 'idle' && $('#sumInfo', el).textContent === __("Đang lưu tóm tắt…")) showSummary(null); if (ev.state === 'running') { runModel = ev.model || null; runEffort = ev.effort || null; } setRunning(ev.state === 'running'); }
-    if (stick || ev.t === 'user') msgs.scrollTop = msgs.scrollHeight;
-    $('#tobottom', el).hidden = atBottom();
-    $('#fullConv', el).hidden = !chatId;
-    onEvent?.(ev);
+    if (!replay) {
+      if (stick || ev.t === 'user') msgs.scrollTop = msgs.scrollHeight;
+      $('#tobottom', el).hidden = atBottom();
+      $('#fullConv', el).hidden = !chatId;
+      onEvent?.(ev);
+    }
   }
 
   // Hàng đợi tin nhắn (lưu ở server): bong bóng chờ gửi dưới cuộc trò chuyện, sửa/bỏ từng tin, thanh tạm dừng.
@@ -2310,11 +2312,12 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       curAgent = c.agent;
       picker.load(c.agent, { model: c.model, effort: c.effort });
       if (!c.events.length) msgs.innerHTML = CHAT_EMPTY;
-      for (const ev of c.events) { count++; add(ev); }
+      for (const ev of c.events) { count++; add(ev, true); }
       setRunning(c.running);
       setQueue(c);
       showSummary(c.summary);
       msgs.scrollTop = msgs.scrollHeight;
+      $('#tobottom', el).hidden = atBottom();
       if (location.hash.endsWith('?review=rehearsal')) msgs.querySelector('.reh:not(.rdone)')?.scrollIntoView({ block: 'nearest' });
       connect();
       // Nhánh vừa tạo: điền sẵn tin nhắn đã chọn để sửa rồi gửi.

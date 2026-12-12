@@ -2766,8 +2766,24 @@ try {
       evs.push({ t: 'user', text: `Câu hỏi số ${i} về chunked scan` }, { t: 'tool', name: 'Read', detail: `notes/f${i}.md` }, { t: 'text', text: `Trả lời **số ${i}**: selective Δ.\n\n| a | b |\n|---|---|\n| ${i} | x |` }, { t: 'state', state: 'idle' });
     }
     fs.writeFileSync(path.join(ROOT, 'chats', `${long.id}.jsonl`), evs.map((e, n) => JSON.stringify({ ...e, n, ts: new Date(Date.UTC(2026, 11, 9, 0, n)).toISOString() })).join('\n') + '\n');
-    await page.goto(`${HUB}/#/chat/${long.id}`);
+    await page.evaluate(id => {
+      const getHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight').get;
+      window.replayReads = 0;
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get() {
+        if (this.id === 'msgs') window.replayReads++;
+        return getHeight.call(this);
+      } });
+      location.hash = '#/chat/' + id;
+    }, long.id);
     await page.locator('#msgs .msg.me', { hasText: 'Câu hỏi số 124' }).waitFor();
+    const replay = await page.evaluate(() => {
+      delete HTMLElement.prototype.scrollHeight;
+      const pane = document.querySelector('#msgs');
+      const reply = pane.querySelector('.msg.ai:last-child .mbody').getBoundingClientRect();
+      const bounds = pane.getBoundingClientRect();
+      return { reads: window.replayReads, visible: reply.top >= bounds.top && reply.bottom <= bounds.bottom };
+    });
+    assert(replay.reads > 0 && replay.reads < 20 && replay.visible, `history replay: ${JSON.stringify(replay)}`);
     const t0 = Date.now();
     await page.locator('#fullConv').click();
     await page.locator('.cvwin .cturn').first().waitFor();

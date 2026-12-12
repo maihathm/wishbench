@@ -28,3 +28,26 @@ test('search snippets center the folded match and mark the original characters',
   assert.deepEqual(marked, ['CHÚ Ý']);
   assert.ok(hit.matches[0][0] <= 20);
 });
+
+test('batched search keeps equal-score order, excludes other chats and detects same-size replacements', async t => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wb-batch-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'chats');
+  await fsp.mkdir(dir);
+  const ids = Array.from({ length: 40 }, (_, i) => 'test-' + String(i).padStart(2, '0'));
+  const stamp = new Date('2026-01-01T00:00:00Z');
+  for (const id of ids) {
+    const file = path.join(dir, id + '.jsonl');
+    await fsp.writeFile(file, 'Phân tích');
+    await fsp.utimes(file, stamp, stamp);
+  }
+  const chatIds = new Set(ids.slice(1));
+  const opts = { roots: ['chats'], chatIds, limit: 40 };
+  const order = (await fsp.readdir(dir, { withFileTypes: true })).map(e => e.name).filter(n => n !== 'test-00.jsonl');
+  assert.deepEqual((await search(root, 'phan tich', opts)).hits.map(h => path.basename(h.path)), order);
+  const file = path.join(dir, order[0]);
+  await fsp.writeFile(file + '.tmp', 'x'.repeat(Buffer.byteLength('Phân tích')));
+  await fsp.utimes(file + '.tmp', stamp, stamp);
+  await fsp.rename(file + '.tmp', file);
+  assert.deepEqual((await search(root, 'phân tích', opts)).hits.map(h => path.basename(h.path)), order.slice(1));
+});

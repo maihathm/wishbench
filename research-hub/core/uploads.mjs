@@ -1,6 +1,12 @@
-import { constants } from 'node:fs';
+import disk, { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+
+export async function hasPdfHeader(file) {
+  let header = '';
+  for await (const chunk of disk.createReadStream(file, { start: 0, end: 4, encoding: 'utf8' })) header += chunk;
+  return header === '%PDF-';
+}
 
 export async function prepareUploadDir(root) {
   let dir = root;

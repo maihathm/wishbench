@@ -152,3 +152,20 @@ test('startup reaps only upload files from exited processes', async t => {
   await prepareUploadDir(dir);
   assert.deepEqual((await fs.readdir(staging)).sort(), [filename(process.pid), 'keep'].sort());
 });
+
+test('PDF validation reads only the five-byte signature and rejects short headers', async t => {
+  const { hasPdfHeader } = await import('../core/uploads.mjs');
+  const { default: disk } = await import('node:fs');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-pdf-header-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'upload');
+  const open = t.mock.method(disk, 'createReadStream');
+  await fs.writeFile(file, '%PDF-');
+  await fs.truncate(file, 50 * 1024 * 1024);
+  assert.equal(await hasPdfHeader(file), true);
+  assert.equal(open.mock.calls[0].result.bytesRead, 5);
+  for (const body of ['', '%PDF', '%Pdf-', 'x%PDF-']) {
+    await fs.writeFile(file, body);
+    assert.equal(await hasPdfHeader(file), false);
+  }
+});
