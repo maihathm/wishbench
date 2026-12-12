@@ -13,6 +13,18 @@ test('BibTeX parser handles nested braces, macros and multiple entries', () => {
   assert.equal(rows[1].title, 'Unicode café');
 });
 
+test('BibTeX imports retain papers and keep only absolute HTTP(S) source URLs', () => {
+  for (const [input, expected] of [
+    ['HTTP://example.org/p', 'http://example.org/p'],
+    ['https://example.org/p?q=a&b=c', 'https://example.org/p?q=a&b=c'],
+    ['javascript:void(0)', ''], ['data:text/plain,example', ''], ['//example.org/p', ''], ['https://', ''],
+  ]) {
+    const [paper] = normalizeEntries(`@article{x,title={Example},url={${input}}}`);
+    assert.equal(paper.title, 'Example');
+    assert.equal(paper.url, expected);
+  }
+});
+
 test('citation identifiers and duplicate precedence', () => {
   assert.equal(extractArxivId('https://arxiv.org/abs/2312.00752v2'), '2312.00752');
   assert.equal(extractDoi('https://doi.org/10.1000/ABC.'), '10.1000/ABC');

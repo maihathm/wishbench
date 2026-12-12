@@ -476,6 +476,21 @@ try {
     assert(fs.existsSync(path.join(ROOT, 'papers/2024-lovelace-test-paper-playwright/meta.yaml')), 'phải tạo meta.yaml');
   });
 
+  await step('Paper source links accept HTTPS and omit a javascript: URL written to meta.yaml', async () => {
+    const file = path.join(ROOT, 'papers/2024-lovelace-test-paper-playwright/meta.yaml');
+    const original = fs.readFileSync(file, 'utf8');
+    const source = page.locator('.row:has(> #copyBib) > a');
+    try {
+      for (const url of ['https://example.invalid/paper', 'javascript:void(0)']) {
+        fs.writeFileSync(file, original.replace(/^url:.*$/m, 'url: ' + JSON.stringify(url)));
+        await page.reload();
+        await page.locator('#copyBib').waitFor();
+        if (url.startsWith('https:')) assert(await source.getAttribute('href') === url, 'missing HTTPS source');
+        else assert(await source.count() === 0, 'unexpected source anchor');
+      }
+    } finally { fs.writeFileSync(file, original); }
+  });
+
   await step('Ghi chú theo trang, tự chuyển sang Đang đọc', async () => {
     await page.click('#saveNote');
     await page.getByText('Nhập nội dung ghi chú trước').waitFor();

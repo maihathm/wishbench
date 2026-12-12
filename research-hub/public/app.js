@@ -3,6 +3,7 @@ import { renderFirstRun, renderChangelog } from './firstrun.js';
 import { mountCosts } from './run-costs.js';
 import { mountTemplates, runNotifications } from './run-workflows.js';
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
+import { paperUrl } from './paper-url.js';
 import { validWikiTarget, backlinkHref } from './wiki.js';
 import { mountSecurity } from './security.js';
 
@@ -1828,6 +1829,13 @@ async function renderLibrary() {
 }
 
 // ---------------- Trang một paper ----------------
+function paperSourceLink(value, label) {
+  const href = paperUrl(value);
+  if (!href) return '';
+  const style = label ? '' : ' class="small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px"';
+  return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer"${style}>${esc(label || value)}</a>`;
+}
+
 async function renderPaper(slug) {
   const live = alive();
   view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
@@ -1863,7 +1871,7 @@ async function renderPaper(slug) {
           <div class="row" style="margin-top:10px">
             ${p.hasPdf ? `<a href="${base}paper.pdf" target="_blank" rel="noopener"><button>${__("Mở PDF")}</button></a>` : ''}
             <label><button type="button" id="pdfBtn">${p.hasPdf ? 'Thay PDF' : __("Tải PDF lên")}</button><input type="file" id="pdfFile" accept="application/pdf" hidden></label>
-            ${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px">${esc(p.url)}</a>` : ''}
+            ${paperSourceLink(p.url)}
             <button type="button" class="small" id="copyBib">${__("Copy BibTeX")}</button>
           </div>
         </div>
@@ -3272,7 +3280,7 @@ async function paperGraph(el, id, openPaper) {
     } else {
       info.innerHTML = `<b>${esc(n.d.title)}</b><div class="small muted">${esc(n.d.id)} · ${esc(n.d.year)}${n.d.area ? ` · ${esc(n.d.area)}` : ''}${n.d.verified ? __(" · <span class=\"oktext\">đã kiểm số</span>") : ''}</div>
         ${n.d.summary ? `<p class="small">${esc(n.d.summary)}</p>` : ''}
-        <div class="row small">${n.d.url ? `<a href="${esc(n.d.url)}" target="_blank" rel="noopener noreferrer">${__("Mở paper")}</a>` : ''}<a href="#" data-open="${esc(n.d.id)}">${__("Xem trong tab Paper")}</a></div>
+        <div class="row small">${paperSourceLink(n.d.url, __("Mở paper"))}<a href="#" data-open="${esc(n.d.id)}">${__("Xem trong tab Paper")}</a></div>
         <div class="small muted" style="margin-top:8px">${__("Dùng cho {0} idea", [rel.length])}</div>
         <div class="glist">${rel.map((x) => `<a href="#" data-node="${idx[x.key]}"><i style="background:${colorOf(x)}"></i><b class="mono">${esc(x.d.id)}</b><span class="ellipsis">${esc(x.d.title)}</span></a>`).join('')}</div>`;
     }
@@ -3544,7 +3552,7 @@ async function renderResearch(id) {
             ${x.summary ? `<p class="small">${esc(x.summary)}</p>` : ''}
             ${x.limits ? `<p class="small"><span class="muted">${__("Hạn chế ·")} </span>${esc(x.limits)}</p>` : ''}
             ${x.code ? `<p class="small"><span class="muted">Code/data · </span>${esc(x.code)}</p>` : ''}
-            <div class="row small">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${__("Mở paper")}</a>` : ''}
+            <div class="row small">${paperSourceLink(x.url, __("Mở paper"))}
               ${x.note ? `<a href="#" data-note="${esc(x.id)}">${__("Xem note đầy đủ")}</a>` : ''}
               <span class="grow"></span><a href="#" data-seed="${esc(x.id)}">${__("Gợi ý idea từ bài này")}</a></div>
             <div class="pnote doc small"></div>
