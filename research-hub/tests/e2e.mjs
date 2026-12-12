@@ -4,6 +4,7 @@
 import { chromium } from 'playwright';
 import { exportLargeLibrary, leavePaper, memberSharing } from './qa-library-ui.mjs';
 import { libraryEditorChecks } from './library-editor-ui.mjs';
+import { checkAccessibility } from './accessibility-ui.mjs';
 import { checkChatLayout } from './chat-layout-ui.mjs';
 import { productChecks } from './product-ui.mjs';
 import { checkShell } from './shell-ui.mjs';
@@ -419,6 +420,8 @@ try {
 
   await step('Shell: bàn phím, điện thoại, trạng thái lỗi và phản hồi đến muộn', () => checkShell(browser, HUB));
 
+  await step('Accessible names, keyboard focus, and live results at 320px', () => checkAccessibility(browser, HUB));
+
   await step('Chat actions, messages and running composer fit narrow columns', async () => {
     const p = await browser.newPage({ locale: 'en' });
     try { await checkChatLayout(p, HUB); } finally { await p.close(); }
@@ -473,7 +476,7 @@ try {
         assert(seen.at(-1) === source && page.url().endsWith('#/library'), 'preview used the wrong input or launched a chat');
       }
       await page.fill('#addUrl', '');
-      await page.click('#addBtn');
+      await page.click('#addClose');
     } finally { await page.unroute('**/api/citations/preview'); await page.setViewportSize(viewport); }
   });
 
@@ -549,7 +552,8 @@ try {
     await page.locator('.lightbox img').waitFor();
     await shot('02-anh-phong-to', false);
     await page.locator('.lightbox').click();
-    assert(await page.locator('.lightbox').count() === 0, 'lightbox phải đóng');
+    await page.locator('.lightbox').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement.matches('.thumbs button'));
     const files = fs.readdirSync(path.join(ROOT, 'papers/2024-lovelace-test-paper-playwright/photos'));
     assert(files.length === 2, `phải lưu 2 ảnh, thấy ${files.length}`);
   });
@@ -590,7 +594,7 @@ try {
     await page.setInputFiles('#pdfFile', { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
     await page.locator('#toast', { hasText: 'không phải PDF' }).waitFor();
     await page.setInputFiles('#pdfFile', { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
-    await page.getByRole('button', { name: 'Mở PDF' }).waitFor();
+    await page.getByRole('link', { name: 'Mở PDF' }).waitFor();
     await shot('03-trang-paper');
   });
 
@@ -661,7 +665,8 @@ try {
     await page.locator('.mdwin [data-mdmode="md"]').click();
     await page.locator('.mdwin .mdreader h3').waitFor();
     await page.keyboard.press('Escape');
-    assert(await page.locator('.mdwin').count() === 0, 'cửa sổ Đọc Markdown không đóng khi bấm Esc');
+    await page.locator('.mdwin').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement.matches('[data-viewmsg]'));
   });
 
   await step('Chat mới với ngữ cảnh toàn Wishbench', async () => {
@@ -2518,6 +2523,8 @@ try {
     const setupPage = await browser.newPage({ locale: 'en' });
     try {
       await setupPage.goto(PW);
+      await setupPage.locator('#aGo').press('Enter');
+      await setupPage.waitForFunction(() => document.activeElement.id === 'aName');
       const hint = setupPage.locator('#aPwRule');
       await hint.waitFor();
       assert((await hint.innerText()).includes('8–1024') && (await hint.innerText()).includes('1–4'), 'setup password rules missing');
@@ -2647,6 +2654,7 @@ try {
       const { codeAt } = await import('../core/totp.mjs');
       await device.locator('#totpCode').fill(codeAt(secret, Math.floor(Date.now() / 30000)));
       await device.locator('#totpSetup form button').click();
+      await device.waitForFunction(() => document.activeElement.id === 'recoveryHeading');
       const codes = (await device.locator('.totpcodes').textContent()).split('\n');
       assert(codes.length === 8 && await device.locator('#totpCopy').isHidden() && await device.locator('#totpSave').isVisible(), 'recovery codes and download on HTTP');
       const other = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en' });

@@ -72,7 +72,8 @@ export function mountSecurity(box, { __, api, esc, toast, icon, ago, fmtTime, fo
         auth.user.totp = true;
         drawTotp();
         const text = recovery.join('\n');
-        $('#totpSetup').innerHTML = `<div class="callout"><b>${__("Cất 8 mã dự phòng này ngay, chỉ hiện một lần")}</b><p class="small">${__("Mất điện thoại thì dùng một mã thay cho mã 6 số. Mỗi mã dùng một lần.")}</p><pre class="code totpcodes">${esc(text)}</pre><div class="row"><button type="button" class="small" id="totpCopy">${__("Chép")}</button><button type="button" class="small" id="totpSave">${__("Tải file .txt")}</button></div></div>`;
+        $('#totpSetup').innerHTML = `<div class="callout"><b tabindex="-1" id="recoveryHeading">${__("Cất 8 mã dự phòng này ngay, chỉ hiện một lần")}</b><p class="small">${__("Mất điện thoại thì dùng một mã thay cho mã 6 số. Mỗi mã dùng một lần.")}</p><pre class="code totpcodes">${esc(text)}</pre><div class="row"><button type="button" class="small" id="totpCopy">${__("Chép")}</button><button type="button" class="small" id="totpSave">${__("Tải file .txt")}</button></div></div>`;
+        $('#recoveryHeading').focus();
         $('#totpCopy').hidden = !navigator.clipboard?.writeText;
         $('#totpCopy').onclick = () => navigator.clipboard.writeText(text).then(() => toast(__("Đã chép")), () => toast(__("Không chép được")));
         $('#totpSave').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`Wishbench · ${auth.user.name}\n\n${text}\n`], { type: 'text/plain' })); a.download = 'wishbench-recovery-codes.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };

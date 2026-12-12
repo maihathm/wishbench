@@ -2013,5 +2013,11 @@
 "Expected an upload directory: {0}": "Expected an upload directory: {0}",
 "Thêm paper {0} (tải PDF lỗi: {1})": "Added paper {0} (PDF download failed: {1})",
 "ngày": "daily",
-"{0} giờ": "{0} h"
+"{0} giờ": "{0} h",
+"Memory": "Memory",
+"{0} kết quả": "Results: {0}",
+"Tổng số trang": "Total pages",
+"Thời hạn của link": "Link expiration",
+"Phím tắt một ký tự": "Single-character shortcuts",
+"Chọn nút trên đồ thị": "Select a graph node"
 }

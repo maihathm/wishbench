@@ -2016,5 +2016,11 @@
 "Expected an upload directory: {0}": "Se esperaba un directorio de carga: {0}",
 "Thêm paper {0} (tải PDF lỗi: {1})": "Se añadió el artículo {0} (falló la descarga del PDF: {1})",
 "ngày": "diaria",
-"{0} giờ": "{0} h"
+"{0} giờ": "{0} h",
+"Memory": "Memoria",
+"{0} kết quả": "Resultados: {0}",
+"Tổng số trang": "Total de páginas",
+"Thời hạn của link": "Caducidad del enlace",
+"Phím tắt một ký tự": "Atajos de un solo carácter",
+"Chọn nút trên đồ thị": "Seleccionar un nodo del gráfico"
 }

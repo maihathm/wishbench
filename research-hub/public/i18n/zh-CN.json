@@ -1860,5 +1860,11 @@
 "Expected an upload directory: {0}": "需要上传目录：{0}",
 "Thêm paper {0} (tải PDF lỗi: {1})": "已添加论文 {0}（PDF 下载失败：{1}）",
 "ngày": "每日",
-"{0} giờ": "{0} 小时"
+"{0} giờ": "{0} 小时",
+"Memory": "记忆",
+"{0} kết quả": "结果：{0}",
+"Tổng số trang": "总页数",
+"Thời hạn của link": "链接有效期",
+"Phím tắt một ký tự": "单字符快捷键",
+"Chọn nút trên đồ thị": "选择图节点"
 }
