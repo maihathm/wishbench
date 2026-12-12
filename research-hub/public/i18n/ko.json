@@ -1551,5 +1551,7 @@
 "Ẩn thông báo phiên bản": "버전 알림 닫기",
 "Nhật ký thay đổi": "변경 기록",
 "Danh sách bắt đầu không hợp lệ": "체크리스트 설정이 올바르지 않습니다",
-"Phiên bản không hợp lệ": "올바르지 않은 버전입니다"
+"Phiên bản không hợp lệ": "올바르지 않은 버전입니다",
+"Chỉ chủ Hub có thể tạo và quản lý link chia sẻ.": "Hub 소유자만 공유 링크를 만들고 관리할 수 있습니다.",
+"(nhánh)": "(분기)"
 }

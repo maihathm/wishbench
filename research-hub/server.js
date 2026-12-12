@@ -21,6 +21,7 @@ import { isIP } from 'node:net';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { hasCmd, spawnable, badSegment } from './core/platform.mjs';
+import { visitorI18n } from '../share-service/visitor-i18n.js';
 import { shareStore } from '../share-service/links.js';
 import { mdToHtml } from '../share-service/render.js';
 import { versionStore } from '../share-service/versions.js';
@@ -516,14 +517,23 @@ const readMetaFile = chatFileReader(JSON.parse, null);
 const readEventFile = chatFileReader(parseEvents, []);
 const cachedChatMeta = id => readMetaFile(chatMetaPath(id));
 const readEvents = id => readEventFile(chatEventsPath(id));
-async function visibleChats(user) {
+function localizedChat(chat, lang) {
+  if (!lang || !chat.branchOf || chat.branchOf.suffix === null) return chat;
+  // Older branches stored the Vietnamese suffix without recording it separately.
+  const suffix = chat.branchOf.suffix ?? '(nhánh)';
+  if (!chat.title.endsWith(' ' + suffix)) return chat;
+  const { __ } = visitorI18n(lang);
+  return { ...chat, title: chat.title.slice(0, -suffix.length) + __("(nhánh)") };
+}
+
+async function visibleChats(user, lang) {
   const files = await fsp.readdir(CHATS, { withFileTypes: true });
   const chats = await Promise.all(files.filter(f => f.isFile() && f.name.endsWith('.json')).map(async f => {
     const id = f.name.slice(0, -5);
     const c = await cachedChatMeta(id);
     return c?.id === id && (user.role === 'owner' || (user.name && c.user === user.name)) ? c : null;
   }));
-  return chats.filter(Boolean);
+  return chats.filter(Boolean).map(c => localizedChat(c, lang));
 }
 async function searchWorkspace(user, query, options) {
   const chatIds = user.role === 'owner' ? undefined : new Set((await visibleChats(user)).map(c => c.id));
@@ -1215,7 +1225,7 @@ app.get('/api/run-costs', wrap(async (req, res) => {
     if (!calls.has(c.run)) calls.set(c.run, []);
     calls.get(c.run).push(c);
   }
-  for (const chat of await visibleChats(req.user)) {
+  for (const chat of await visibleChats(req.user, req.get('x-hub-lang'))) {
     if (monthKey(chat.updated) < month) continue;
     rows.push(...runCosts(chat, await readEvents(chat.id), calls, month));
   }
@@ -1415,7 +1425,7 @@ app.get('/api/overview', wrap(async (req, res) => {
   const tags = {};
   for (const p of papers) for (const t of p.tags || []) tags[t] = (tags[t] || 0) + 1;
 
-  const chats = await visibleChats(req.user);
+  const chats = await visibleChats(req.user, req.get('x-hub-lang'));
   chats.sort((a, b) => b.updated.localeCompare(a.updated));
 
   let activity = [];
@@ -1482,8 +1492,8 @@ function chatColumn(chat, evs) {
   if (after.some((e) => e.t === 'error')) return 'error';
   return 'done';
 }
-async function boardData(user) {
-  const chats = await visibleChats(user);
+async function boardData(user, lang) {
+  const chats = await visibleChats(user, lang);
   const since = Date.now() - 30 * 86400e3;
   const list = chats.filter((c) => !c.archived && (running.has(c.id) || Date.parse(c.updated) > since)).sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 120);
   const cards = [];
@@ -1502,7 +1512,7 @@ async function boardData(user) {
   for (const c of cards) if (out[c.column].length < per[c.column]) out[c.column].push(c);
   return out;
 }
-app.get('/api/board', wrap(async (req, res) => { res.json(await boardData(req.user)); }));
+app.get('/api/board', wrap(async (req, res) => { res.json(await boardData(req.user, req.get('x-hub-lang'))); }));
 async function chatRuns(id) {
   const chat = await readChat(id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
@@ -1697,8 +1707,12 @@ app.post('/api/chats/:id/branch', wrap(async (req, res) => {
   let hist = turns.join('\n\n');
   if (hist.length > 14000) hist = '… (các lượt đầu đã lược bớt)\n\n' + hist.slice(-14000);
   const preamble = turns.length ? `[Cuộc chat này rẽ nhánh từ "${chat.title}" (${chat.id}). Các lượt trước đó, chỉ để làm bối cảnh${rewind ? '; file agent đổi từ lượt bị bỏ trở đi đã được hoàn tác, hãy xem trạng thái thật của file' : ''}:]\n\n${hist}\n\n[Hết bối cảnh. Tin nhắn mới của người dùng:]\n\n` : '';
-  const next = await createChat({ agent: chat.agent, context: chat.context, title: `${chat.title.slice(0, 50)} (nhánh)`, kind: chat.kind, user: req.user?.name || chat.user, model: chat.model, effort: chat.effort });
-  next.branchOf = { id: chat.id, at: pick.n ?? idx };
+  const lang = req.get('x-hub-lang');
+  const { __ } = visitorI18n(lang || 'vi');
+  const suffix = __("(nhánh)");
+  const parentTitle = localizedChat(chat, lang).title;
+  const next = await createChat({ agent: chat.agent, context: chat.context, title: `${parentTitle.slice(0, 50)} ${suffix}`, kind: chat.kind, user: req.user?.name || chat.user, model: chat.model, effort: chat.effort });
+  next.branchOf = { id: chat.id, at: pick.n ?? idx, suffix };
   if (preamble) next.preamble = preamble;
   await saveChat(next);
   const copy = kept.filter((e) => BRANCH_KEEP.has(e.t)).map(({ n, ...e }) => e);
@@ -1708,7 +1722,7 @@ app.post('/api/chats/:id/branch', wrap(async (req, res) => {
     await fsp.copyFile(path.join(chatFilesDir(chat.id), name), path.join(chatFilesDir(next.id), name));
   }
   for (const e of copy) await pushEvent(next.id, e);
-  await pushEvent(next.id, { t: 'branch', from: chat.id, title: chat.title, rewind, reverted: reverted.done.length, conflicts: reverted.conflicts.length });
+  await pushEvent(next.id, { t: 'branch', from: chat.id, title: parentTitle, rewind, reverted: reverted.done.length, conflicts: reverted.conflicts.length });
   await appendLog('hub', `${rewind ? 'Tua lại' : 'Rẽ nhánh'} chat ${chat.id} → ${next.id}${rewind ? ` (hoàn tác ${reverted.done.length} file${reverted.conflicts.length ? `, ${reverted.conflicts.length} xung đột` : ''})` : ''}`);
   res.status(201).json({ id: next.id, draft: pick.text, images: pick.images || [], files: pick.files || [], reverted });
 }));
@@ -2270,7 +2284,7 @@ app.get('/api/attention', wrap(async (req, res) => {
     }
   });
   await safe(async () => {
-    const b = await boardData(req.user);
+    const b = await boardData(req.user, req.get('x-hub-lang'));
     if (b.review.length) items.push({ kind: 'review', level: 'act', title: `${b.review.length} việc agent đã sửa file, chờ bạn xem`, sub: b.review.slice(0, 3).map((c) => c.title).join(' · '), href: '#/tasks', count: b.review.length });
     for (const c of b.error.filter((x) => Date.now() - Date.parse(x.updated) < 3 * 86400e3).slice(0, 3)) items.push({ kind: 'error', level: 'warn', title: `Chat lỗi: ${c.title}`, sub: c.error, href: `#/chat/${c.id}`, chat: c.id, limit: LIMIT_RE.test(c.error) });
   });
@@ -2881,7 +2895,7 @@ app.get('/api/activity', wrap(async (req, res) => {
 }));
 
 app.get('/api/chats', wrap(async (req, res) => {
-  const list = await visibleChats(req.user);
+  const list = await visibleChats(req.user, req.get('x-hub-lang'));
   list.sort((a, b) => b.updated.localeCompare(a.updated));
   res.json(list.slice(0, 400).map((c) => ({ ...c, running: running.has(c.id) })));
 }));
@@ -2896,7 +2910,12 @@ app.patch('/api/chats/:id', wrap(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
   const { title, pinned, archived, agent, model, effort } = req.body || {};
-  if (title !== undefined) { const t = String(title).replace(/\s+/g, ' ').trim().slice(0, 120); if (!t) throw httpError(400, 'Tên trống'); chat.title = t; }
+  if (title !== undefined) {
+    const t = String(title).replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!t) throw httpError(400, 'Tên trống');
+    chat.title = t;
+    if (chat.branchOf) chat.branchOf.suffix = null;
+  }
   if (pinned !== undefined) chat.pinned = !!pinned;
   if (archived !== undefined) chat.archived = !!archived;
   if (agent !== undefined && String(agent) !== chat.agent) {
@@ -2935,7 +2954,7 @@ app.post('/api/chats/:id/delete', wrap(async (req, res) => {
 app.get('/api/chats/:id', wrap(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
-  res.json({ ...chat, running: running.has(chat.id), events: await readEvents(chat.id) });
+  res.json({ ...localizedChat(chat, req.get('x-hub-lang')), running: running.has(chat.id), events: await readEvents(chat.id) });
 }));
 
 // Ảnh đính kèm trong chat: chats/<id>.files/<tên ngẫu nhiên>.<đuôi>. Agent nhận đường dẫn trong prompt và tự mở ảnh.

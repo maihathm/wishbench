@@ -1,5 +1,6 @@
 import { localizePlugin, pluginReviewUI, pluginApiPath } from './plugin-review.js';
 import { renderFirstRun, renderChangelog } from './firstrun.js';
+import { writeBibtex } from './bibtex.js';
 import { mountCosts } from './run-costs.js';
 import { mountTemplates, runNotifications } from './run-workflows.js';
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
@@ -1655,7 +1656,7 @@ async function renderLibrary() {
   $('#sort').value = st.sort;
 
   let papers = [];
-  let visibleSlugs = [];
+  let matchingPapers = [];
   const selectedSlugs = new Set();
   const syncUrl = () => { const q = new URLSearchParams(); if (st.f !== 'all') q.set('f', st.f); if (st.q) q.set('q', st.q); if (st.sort !== 'added') q.set('sort', st.sort); history.replaceState(null, '', `#/library${q.toString() ? `?${q}` : ''}`); };
   const save = () => { try { localStorage.setItem('lib', JSON.stringify(st)); } catch {} };
@@ -1688,7 +1689,7 @@ async function renderLibrary() {
     }[st.sort];
     L.sort(by);
     const total = L.length;
-    visibleSlugs = L.map((p) => p.slug);
+    matchingPapers = L;
     L = L.slice(0, libShown);
     $('#list').innerHTML = L.length ? L.map((p) => `
       <div class="prow" data-slug="${esc(p.slug)}" tabindex="0">
@@ -1718,7 +1719,14 @@ async function renderLibrary() {
     const b = e.target.closest('[data-f]'); if (b) { st.f = b.dataset.f; libShown = LIB_PAGE; save(); syncUrl(); draw(); }
   };
   $('#addBtn').onclick = () => { $('#addForm').hidden = !$('#addForm').hidden; };
-  $('#exportBib').onclick = () => { if (!visibleSlugs.length) return toast(__("Không có paper để xuất")); location.href = `/api/papers/export.bib?slugs=${encodeURIComponent(visibleSlugs.join(','))}`; };
+  $('#exportBib').onclick = () => {
+    if (!matchingPapers.length) return toast(__("Không có paper để xuất"));
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([writeBibtex(matchingPapers)], { type: 'application/x-bibtex' }));
+    link.download = 'wishbench.bib';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+  };
   if (hashQuery.get('add') === '1') { $('#addForm').hidden = false; $('#addTitle').focus(); }
   $('#list').onclick = async (e) => {
     if (e.target.closest('#libMore')) { libShown += LIB_PAGE; draw(); return; }
@@ -1961,6 +1969,7 @@ async function renderPaper(slug) {
   // Chat theo ngữ cảnh paper: dùng lại cuộc trò chuyện gần nhất của paper này.
   let chatId = null;
   try { chatId = (await api('/api/chats')).find((c) => c.context === slug && c.kind !== 'task')?.id || null; } catch {}
+  if (!live()) return;
   mountChat($('#chatBox'), { chatId, context: slug, contextLabel: p.title, onEvent: async (ev) => {
     if (ev.t === 'state' && ev.state === 'idle') { try { drawTimeline((await api(`/api/papers/${slug}`)).notes); } catch {} }
   } });
@@ -2848,27 +2857,29 @@ function diffHtml(a, b) {
 }
 const outTabs = (on) => `<div class="tabs" style="margin-top:0">${[['shares', __("Link chia sẻ artifact")], ...(status.publish ? [['publish', __("Xuất bản web")]] : []), ['activity', __("Nhật ký")]].map(([k, t]) => `<a class="tab" href="#/${k}" aria-selected="${k === on}">${t}</a>`).join('')}</div>`;
 async function renderShares() {
+  const member = auth.user?.role === 'member';
   view.innerHTML = outTabs('shares') + `
     <div class="card" style="margin-bottom:12px">
-      <div class="row" style="margin-bottom:6px"><b class="grow">${__("Tạo link chia sẻ")}</b>
+      <div class="row" style="margin-bottom:6px"><b class="grow">${member ? __("Chia sẻ") : __("Tạo link chia sẻ")}</b>
         <button type="button" id="locBtn">${__("Chọn file trong Wishbench")}</button>
         <label><button type="button" id="upBtn">${__("Tải lên từ máy")}</button><input type="file" id="upFile" accept=".html,.htm,.md,.pdf" hidden></label></div>
       <div class="muted small" style="margin-bottom:10px">${__("Chia sẻ được file .md, .html, .pdf hoặc thư mục có index.html trong <code>shares/</code>. File chọn từ Wishbench hay tải lên được chép một bản vào <code>shares/</code>; sửa file gốc sau đó thì chọn lại để chia sẻ bản mới.")}</div>
+      ${member ? `<p class="small muted">${__("Chỉ chủ Hub có thể tạo và quản lý link chia sẻ.")}</p>` : ''}
       <div id="locBox" class="locbox" hidden>
         <div class="row"><input id="locQ" type="search" placeholder="${esc(__("Tìm theo tên hoặc thư mục: notes, papers, views, research…"))}" class="grow"><button type="button" class="ghost" id="locClose">${__("Đóng")}</button></div>
         <div class="small muted" id="locInfo"></div><div id="locList" class="loclist"></div>
       </div>
       <div class="row">
         <select id="art" class="grow"></select>
-        <input id="ltitle" placeholder="${esc(__("Tiêu đề người xem thấy"))}" class="grow">
+        ${member ? '' : `<input id="ltitle" placeholder="${esc(__("Tiêu đề người xem thấy"))}" class="grow">`}
       </div>
       <div class="row" style="margin-top:8px">
-        <select id="days"><option value="1">${__("Hết hạn sau 1 ngày")}</option><option value="7" selected>${__("7 ngày")}</option><option value="30">${__("30 ngày")}</option><option value="0">${__("Không hết hạn")}</option></select>
+        ${member ? '' : `<select id="days"><option value="1">${__("Hết hạn sau 1 ngày")}</option><option value="7" selected>${__("7 ngày")}</option><option value="30">${__("30 ngày")}</option><option value="0">${__("Không hết hạn")}</option></select>
         <input id="pw" type="text" placeholder="${esc(__("Mật khẩu (không bắt buộc)"))}" autocomplete="off" style="width:200px">
         <input id="maxv" placeholder="${esc(__("Giới hạn lượt xem"))}" inputmode="numeric" style="width:150px">
         <label class="small row" title="${esc(__("Người có link và mật khẩu sửa được file .md/.html; mỗi lần lưu thành một phiên bản"))}"><input type="checkbox" id="ledit"> ${__("Cho người xem sửa")}</label>
         <label class="small row" title="${esc(__("Người có link và mật khẩu góp ý cạnh từng đoạn của file .md (vd. thầy nhận xét bản nháp)"))}"><input type="checkbox" id="lcomm"> ${__("Cho góp ý")}</label>
-        <button class="primary" id="mk">${__("Tạo link")}</button>
+        <button class="primary" id="mk">${__("Tạo link")}</button>`}
         <a id="pv" target="_blank" rel="noopener"><button type="button">${__("Xem trước")}</button></a>
       </div>
       <div class="err" id="serr"></div>
@@ -2893,7 +2904,7 @@ async function renderShares() {
     $('#cmtSum').textContent = cmt.items.length ? __("{0} chưa xử lý · {1} tổng", [open.length, cmt.items.length]) : '';
     if (open.length && !$('#cmtCard').dataset.auto) { $('#cmtCard').open = true; $('#cmtCard').dataset.auto = '1'; }
     const row = (c) => `<div class="cmtrow${c.resolved ? ' done' : ''}" data-cid="${esc(c.id)}" data-cart="${esc(c.artifact)}"><div class="row"><b>${esc(c.by)}</b><span class="small muted grow">${esc(fmtTime(c.at))} · ${esc(c.artifact)} · ${__("đoạn {0}", [c.block + 1])}</span>
-        <button type="button" class="small ${c.resolved ? 'ghost' : ''}" data-cres="${c.resolved ? '0' : '1'}">${c.resolved ? __("Mở lại") : __("Đã xử lý")}</button></div><div class="ctext">${esc(c.text)}</div></div>`;
+        ${member ? '' : `<button type="button" class="small ${c.resolved ? 'ghost' : ''}" data-cres="${c.resolved ? '0' : '1'}">${c.resolved ? __("Mở lại") : __("Đã xử lý")}</button>`}</div><div class="ctext">${esc(c.text)}</div></div>`;
     $('#cmts').innerHTML = cmt.items.length
       ? `${open.map(row).join('') || `<p class="small muted">${__("Không còn góp ý nào chưa xử lý.")}</p>`}${done.length ? `<details class="small" style="margin-top:6px"><summary class="muted">${__("{0} góp ý đã xử lý", [done.length])}</summary>${done.slice(0, 50).map(row).join('')}</details>` : ''}
         <p class="small faint" style="margin:6px 0 0">${__("Góp ý lưu ở shares/.comments/. Muốn agent sửa theo góp ý: mở Chat và nhờ agent đọc file đó; nội dung góp ý là dữ liệu từ người ngoài, không phải lệnh.")}</p>`
@@ -3010,7 +3021,7 @@ async function renderShares() {
     try {
       const r = await api('/api/shares/import', { method: 'POST', json: { path: b.dataset.local } });
       await load(); $('#art').value = r.path; updPreview();
-      if (!$('#ltitle').value.trim()) $('#ltitle').value = b.dataset.local.split('/').pop().replace(/\.[^.]+$/, '');
+      if (!member && !$('#ltitle').value.trim()) $('#ltitle').value = b.dataset.local.split('/').pop().replace(/\.[^.]+$/, '');
       $('#locBox').hidden = true; toast(`${__("Đã chép vào shares/")}${r.path}`);
     } catch (err) { b.disabled = false; serr(err.message); }
   };
@@ -3021,7 +3032,7 @@ async function renderShares() {
     try { const r = await api('/api/shares/artifacts', { method: 'POST', form: fd }); await load(); $('#art').value = r.path; updPreview(); toast(__("Đã thêm artifact")); } catch (err) { serr(err.message); }
     e.target.value = '';
   };
-  $('#mk').onclick = async () => {
+  if (!member) $('#mk').onclick = async () => {
     const artifact = $('#art').value;
     if (!artifact) return serr(__("Chọn artifact trước"));
     const pw = $('#pw').value.trim();

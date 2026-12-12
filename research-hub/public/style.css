@@ -441,7 +441,7 @@ a.tile.kpi:hover { border-color: var(--border-strong); }
 .blk { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
 
 /* ================= Chat ================= */
-.chat { gap: 0; min-height: 460px; position: relative; }
+.chat { gap: 0; min-height: 460px; min-width: 0; position: relative; container-type: inline-size; }
 .chat.drop::after { content: attr(data-drop); position: absolute; inset: 0; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--accent); font-weight: 600; z-index: 4; }
 .chathead { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-bg); color: var(--accent-text); flex: none; }
@@ -466,7 +466,8 @@ a.tile.kpi:hover { border-color: var(--border-strong); }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
 .composer textarea { border: 0; background: transparent; resize: none; padding: 4px 0; min-height: 26px; max-height: 220px; outline: none; }
 .composer textarea:focus { outline: none; }
-.crow { display: flex; align-items: center; gap: 8px; }
+.crow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.crow .faint { flex: 1 1 12rem; }
 .iconbtn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--muted); cursor: pointer; }
 .iconbtn:hover { background: var(--surface-2); color: var(--text); }
 .sendbtn { width: 36px; height: 36px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
@@ -683,16 +684,20 @@ button.fitem:hover { background: var(--surface-2); }
 .chatacts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; max-width: 60%; }
 .chatacts .ghost { display: inline-flex; align-items: center; gap: 4px; }
 .chatacts .ghost .ic { width: 15px; height: 15px; }
-@media (min-width: 561px) { .chathead { flex-wrap: nowrap; } .chathead > .grow { flex: 1 1 0; min-width: 240px; } .chatacts { flex: 0 1 auto; } }
-@media (max-width: 560px) {
-  #addUrl { flex-basis: 100%; }
+@container (min-width: 561px) { .chathead { flex-wrap: nowrap; } .chathead > .grow { flex: 1 1 0; min-width: 240px; } .chatacts { flex: 0 1 auto; } }
+@media (max-width: 560px) { #addUrl { flex-basis: 100%; } }
+@container (max-width: 560px) {
+  .crow .faint { order: 1; flex-basis: 100%; }
+  .crow #stop, .crow #stop[hidden] + #send { margin-left: auto; }
   .chathead { gap: 6px 4px; }
   .chathead > .grow { flex-basis: calc(100% - 50px); }
   .chatacts { max-width: none; width: 100%; justify-content: flex-start; }
   .chatacts .ghost { padding: 4px 8px; font-size: 12px; }
+  .chatacts .hpop { left: 0; right: auto; }
   .chatsub .ctx { display: none; }
 }
-@media (max-width: 860px) { .paper, .chatwrap { grid-template-columns: minmax(0, 1fr); } .crow .faint { display: none; } }
+@media (max-width: 860px) { .paper, .chatwrap { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .crow .faint { display: none; } }
 @media (max-width: 899px) { .wside { flex-wrap: wrap; overflow: visible; } .wside a { padding: 3px 8px; font-size: 13px; border: 1px solid var(--border); border-radius: 99px; } .wside a svg { display: none; } .crumbs { min-width: 0; } }
 
 .hwrap { position: relative; display: inline-block; }
@@ -954,7 +959,7 @@ body.authmode main { max-width: none; padding: 0; }
 .dlgprompt { max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
 
 /* Thành viên: ẩn các nút chỉ chủ dùng được (server vẫn chặn bằng 403). */
-.role-member #mk, .role-member #apply, .role-member #push, .role-member [data-revoke], .role-member [data-vrestore],
+.role-member #apply, .role-member #push, .role-member [data-revoke], .role-member [data-vrestore],
 .role-member [data-approve], .role-member [data-reapprove], .role-member [data-reject], .role-member [data-toggle],
 .role-member [data-act="approve"], .role-member [data-act="reject"] { display: none !important; }
 

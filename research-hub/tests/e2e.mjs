@@ -2,7 +2,9 @@
 // Chạy trên BẢN SAO dữ liệu tạm (không đụng Wishbench thật), với agent "claude" giả trả lời cố định.
 //   node tests/e2e.mjs            (E2E_TMP=<thư mục tạm>, E2E_OUT=<nơi lưu ảnh chụp>)
 import { chromium } from 'playwright';
+import { exportLargeLibrary, leavePaper, memberSharing } from './qa-library-ui.mjs';
 import { libraryEditorChecks } from './library-editor-ui.mjs';
+import { checkChatLayout } from './chat-layout-ui.mjs';
 import { checkShell } from './shell-ui.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -387,6 +389,11 @@ try {
 
   await step('Shell: bàn phím, điện thoại, trạng thái lỗi và phản hồi đến muộn', () => checkShell(browser, HUB));
 
+  await step('Chat actions, messages and running composer fit narrow columns', async () => {
+    const p = await browser.newPage({ locale: 'en' });
+    try { await checkChatLayout(p, HUB); } finally { await p.close(); }
+  });
+
   await step('Thư viện hiện paper mẫu', async () => {
     await page.goto(HUB + '/#/library');
     await page.getByText('Attention Is All You Need').waitFor();
@@ -410,7 +417,7 @@ try {
       }
     } finally { await page.setViewportSize(viewport); }
   });
-  for (const [name, check] of Object.entries(libraryEditorChecks)) {
+  for (const [name, check] of Object.entries({ ...libraryEditorChecks, 'Export 1,999 matching papers': exportLargeLibrary, 'Leave a paper while chat loads': leavePaper })) {
     await step(name, async () => {
       const p = await browser.newPage({ locale: 'en' });
       try { await check(p, HUB); } finally { await p.close(); }
@@ -1460,9 +1467,24 @@ try {
     assert(!(await api(`/api/chats/${nid}`)).events.some((e) => e.t === 'user' && /rẽ nhánh từ/.test(e.text)), 'bối cảnh nhánh lộ ra chat');
     // Rẽ nhánh từ tin đầu: không có bối cảnh, cuộc cũ giữ nguyên.
     const first = (await api(`/api/chats/${c.id}`)).events.find((e) => e.t === 'user');
-    const r = await fetch(`${HUB}/api/chats/${c.id}/branch`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ at: first.n }) });
-    const b = await r.json();
-    assert(r.status === 201 && b.draft === 'Xin chào nhánh' && b.reverted.done.length === 0, `rẽ nhánh lỗi ${JSON.stringify(b)}`);
+    const english = await browser.newPage({ locale: 'en' });
+    try {
+      await english.goto(`${HUB}/#/chat/${c.id}`);
+      const turn = english.locator('.msg.me', { hasText: first.text });
+      await turn.hover();
+      const [response] = await Promise.all([
+        english.waitForResponse(`${HUB}/api/chats/${c.id}/branch`),
+        turn.getByRole('button', { name: 'Edit and retry' }).click(),
+      ]);
+      const b = await response.json();
+      assert(response.status() === 201 && b.draft === first.text && b.reverted.done.length === 0, 'Edit and retry failed');
+      const title = first.text + ' (branch)';
+      await english.locator(`#chatlist a[href="#/chat/${b.id}"]`).getByText(title, { exact: true }).waitFor();
+      assert((await api(`/api/chats/${b.id}`)).title === title, 'English branch saved with the wrong suffix');
+      await english.goto(HUB + '/#/connections');
+      await english.locator('#runCosts summary').click();
+      await english.locator(`.run-cost a[href="#/chat/${nid}"]`).filter({ hasText: title }).waitFor();
+    } finally { await english.close(); }
     const bad = await fetch(`${HUB}/api/chats/${c.id}/branch`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ at: first.n + 1 }) });
     assert(bad.status === 400, 'rẽ nhánh từ tin của agent');
   });
@@ -2525,6 +2547,7 @@ try {
       await memberPage.goto(PW + '/#/plugins');
       await memberPage.locator('[data-inst="radar"]').waitFor();
       assert(await memberPage.locator('[data-approve],[data-reapprove],[data-reject],[data-toggle],[data-uninstall],[data-restore],[data-mktinstall]').count() === 0, 'hiện nút quản trị cho thành viên');
+      await memberSharing(memberPage, PW);
     } finally { await memberContext.close(); }
     assert((await req('/api/papers', { cookie: carol })).status === 200, 'thành viên không xem được thư viện');
     for (const [p, body] of [['/api/providers', { kind: 'anthropic', id: 'x', key: 'k' }], ['/api/users', { name: 'eve', password: 'eve-mat-khau-1' }], ['/api/publish/apply', {}], ['/api/connections/claude-accounts', { name: 'acc9', token: `sk-ant-${'a'.repeat(30)}` }], ['/api/market/install', { id: 'hello-mkt' }], ['/api/plugins/radar/uninstall', {}], ['/api/plugins/radar/restore', {}], ['/api/plugins/radar/enable', { on: false }], ['/api/memory/proposed/x/approve', {}], ['/api/shares/links', { artifact: 'a.md' }]]) {

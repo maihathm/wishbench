@@ -1692,5 +1692,7 @@
 "Ẩn thông báo phiên bản": "Ocultar el aviso de versión",
 "Nhật ký thay đổi": "Registro de cambios",
 "Danh sách bắt đầu không hợp lệ": "Preferencia de lista no válida",
-"Phiên bản không hợp lệ": "Versión no válida"
+"Phiên bản không hợp lệ": "Versión no válida",
+"Chỉ chủ Hub có thể tạo và quản lý link chia sẻ.": "Solo el propietario del Hub puede crear y gestionar enlaces compartidos.",
+"(nhánh)": "(rama)"
 }

@@ -1551,5 +1551,7 @@
 "Ẩn thông báo phiên bản": "リリースのお知らせを閉じる",
 "Nhật ký thay đổi": "変更履歴",
 "Danh sách bắt đầu không hợp lệ": "チェックリストの設定が無効です",
-"Phiên bản không hợp lệ": "バージョンが無効です"
+"Phiên bản không hợp lệ": "バージョンが無効です",
+"Chỉ chủ Hub có thể tạo và quản lý link chia sẻ.": "共有リンクを作成・管理できるのは Hub の所有者だけです。",
+"(nhánh)": "(分岐)"
 }

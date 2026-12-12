@@ -1689,5 +1689,7 @@
 "Ẩn thông báo phiên bản": "Dismiss the release notice",
 "Nhật ký thay đổi": "Changelog",
 "Danh sách bắt đầu không hợp lệ": "Invalid checklist preference",
-"Phiên bản không hợp lệ": "Invalid version"
+"Phiên bản không hợp lệ": "Invalid version",
+"Chỉ chủ Hub có thể tạo và quản lý link chia sẻ.": "Only the Hub owner can create and manage share links.",
+"(nhánh)": "(branch)"
 }
