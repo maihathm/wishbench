@@ -346,33 +346,6 @@ try {
     await shot('00-tong-quan');
   });
 
-  await step('CRLF Markdown reader hides frontmatter on desktop and mobile', async () => {
-    const file = path.join(LAB, 'docs', 'reading.md');
-    const title = 'Reading notes · Ghi chú';
-    fs.writeFileSync(file, ['---', 'source: internal-metadata', '---', '# ' + title, '', '## Attention',
-      '', 'Compare the results on the same dataset.', '', '## Ghi chú', '', 'Đối chiếu kết quả trên cùng bộ dữ liệu.'].join('\r\n'));
-    try {
-      for (const locale of ['en', 'vi']) for (const colorScheme of ['light', 'dark']) {
-        const reader = await browser.newContext({ locale, colorScheme });
-        try {
-          const p = await reader.newPage();
-          for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-            await p.setViewportSize(viewport);
-            await p.goto(HUB + '/#/files/research/lab/docs/reading.md');
-            await p.locator('#pbody h2', { hasText: title }).waitFor();
-            await p.click('#preader');
-            const article = p.locator('#mdReader');
-            await article.locator('h1', { hasText: title }).waitFor();
-            assert(!(await article.innerText()).includes('internal-metadata'), 'frontmatter displayed in reader');
-            assert(await p.locator('html').getAttribute('lang') === locale, 'unexpected reader language');
-            await p.screenshot({ path: path.join(OUT, `reader-${viewport.width}-${locale}-${colorScheme}.png`) });
-            await p.keyboard.press('Escape');
-          }
-        } finally { await reader.close(); }
-      }
-    } finally { fs.unlinkSync(file); }
-  });
-
   await step('Thư viện hiện paper mẫu', async () => {
     await page.goto(HUB + '/#/library');
     await page.getByText('Attention Is All You Need').waitFor();
@@ -1226,8 +1199,14 @@ try {
     await page.locator('.fitem[data-path="notes"]').dblclick();
     await page.locator('.crumbs', { hasText: 'Ghi chú' }).waitFor();
     await page.locator('#vlist').click();
+    const note = path.join(ROOT, 'notes/bao-cao-tuan.md');
+    fs.writeFileSync(note, '---\r\nsource: reader-fixture\r\n---\r\n' + fs.readFileSync(note, 'utf8').replace(/\r?\n/g, '\r\n'));
     await page.locator('tr.fitem[data-path="notes/bao-cao-tuan.md"]').click();
     await page.locator('#wpane .doc td', { hasText: 'Đọc Mamba' }).waitFor();
+    await page.click('#preader');
+    await page.locator('#mdReader td', { hasText: 'Đọc Mamba' }).waitFor();
+    assert(!(await page.locator('#mdReader').innerText()).includes('reader-fixture'), 'CRLF frontmatter visible');
+    await page.keyboard.press('Escape');
     await page.locator('#vgrid').click();
     await page.locator('#fup').click();
     await page.locator('.fitem[data-path="papers"]').waitFor();

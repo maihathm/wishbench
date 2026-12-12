@@ -41,7 +41,10 @@ test('backup with config restores the user profile from a separate directory', a
   await fs.mkdir(ws, { recursive: true });
   await fs.mkdir(path.join(profile, '.config/mynas-hub'), { recursive: true });
   await fs.writeFile(path.join(profile, '.config/mynas-hub/prefs.json'), '{}');
-  const env = { ...process.env, HUB_ROOT: ws, HOME: profile, USERPROFILE: profile };
+  const env = { ...process.env, HUB_ROOT: ws };
+  delete env.HOME;
+  delete env.USERPROFILE;
+  env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] = profile;
   const archive = path.join(dir, 'backup.tar.gz'), dest = path.join(dir, 'restored');
   await run(process.execPath, [CLI, 'backup', archive, '--with-config'], { env });
   await run(process.execPath, [CLI, 'restore', archive, dest], { env });
@@ -73,4 +76,21 @@ test('mynas paper returns headings and multiline notes from CRLF Markdown', asyn
   const { stdout } = await run(process.execPath, [path.join(path.dirname(CLI), 'mynas.mjs'), 'paper', 'reading', '--json'],
     { env: { ...process.env, HUB_ROOT: dir } });
   assert.deepEqual(JSON.parse(stdout).notes, [{ head: 'Chapter 1', text: 'One\nTwo' }]);
+});
+
+test('doctor checks config permissions only where POSIX modes describe them', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-doctor-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const config = path.join(dir, '.config/mynas-hub');
+  await fs.mkdir(config, { recursive: true });
+  const env = { ...process.env, HOME: dir, USERPROFILE: dir, HUB_ROOT: dir, PORT: '0' };
+  const diagnose = async () => (await run(process.execPath, [CLI, 'doctor'], { env })).stdout;
+  if (process.platform === 'win32') {
+    assert.doesNotMatch(await diagnose(), /config folder is private/);
+  } else {
+    await fs.chmod(config, 0o755);
+    assert.match(await diagnose(), /!! config folder is private/);
+    await fs.chmod(config, 0o700);
+    assert.match(await diagnose(), /OK config folder is private/);
+  }
 });

@@ -59,7 +59,10 @@ async function doctor() {
   for (const a of ['claude', 'codex', 'agy']) { const w = await run(process.platform === 'win32' ? 'where' : 'which', [a]); add(w.code === 0, `${a} installed`, `install ${a} and sign in on Connections`); }
   try { const st = await fsp.statfs(root); add(st.bavail * st.bsize > 1e9, 'more than 1 GB free disk', 'free disk space'); } catch { add(false, 'disk space unknown'); }
   const cfg = path.join(os.homedir(), '.config', 'mynas-hub');
-  if (fs.existsSync(cfg)) { const mode = (await fsp.stat(cfg)).mode & 0o777; add(process.platform === 'win32' || (mode & 0o077) === 0, 'config folder is private', process.platform === 'win32' ? 'keep the config folder inside your user profile' : 'chmod 700 ~/.config/mynas-hub'); }
+  if (process.platform !== 'win32' && fs.existsSync(cfg)) {
+    const mode = (await fsp.stat(cfg)).mode;
+    add((mode & 0o077) === 0, 'config folder is private', 'chmod 700 ~/.config/mynas-hub');
+  }
   add((process.env.HUB_AUTH || 'password') !== 'none' || /^127\.0\.0\.1$|^localhost$/.test(process.env.HOST || '127.0.0.1'), 'auth mode matches host');
   say(checks.join('\n'));
 }

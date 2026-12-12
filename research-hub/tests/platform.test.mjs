@@ -21,9 +21,14 @@ test('workspace paths and encoded file links display with portable separators', 
 
 test('npm Windows shims pass native and Node CLI arguments literally', () => {
   const shim = 'C:\\Tools Here\\agent.cmd', args = ['two words', 'a&b'];
-  const script = '"%_prog%" "%dp0%\\node_modules\\agent\\cli.js" %*\r\n';
+  const script = 'SET "_prog=node"\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%\\node_modules\\agent\\cli.js" %*\r\n';
   assert.deepEqual(windowsShim(shim, args, script), [process.execPath, ['C:\\Tools Here\\node_modules\\agent\\cli.js', ...args]]);
   assert.deepEqual(windowsShim(shim, args, '"%~dp0node_modules\\agent\\agent.exe" %*\r\n'), ['C:\\Tools Here\\node_modules\\agent\\agent.exe', args]);
+  assert.deepEqual(windowsShim(shim, args, script.replace('cli.js', 'cli')), [process.execPath, ['C:\\Tools Here\\node_modules\\agent\\cli', ...args]]);
+  const legacy = '@IF EXIST "%~dp0\\node.exe" (\r\n"%~dp0\\node.exe" "%~dp0\\cli.js" %*\r\n) ELSE (\r\nnode "%~dp0\\cli.js" %*\r\n)';
+  assert.deepEqual(windowsShim(shim, args, legacy), [process.execPath, ['C:\\Tools Here\\cli.js', ...args]]);
+  assert.throws(() => windowsShim(shim, args, script.replace('_prog=node', '_prog=python')), /without a shell/);
+  assert.throws(() => windowsShim(shim, args, 'echo "%dp0%\\agent.exe" %*'), /without a shell/);
   assert.throws(() => windowsShim(shim, args, '@echo hello %*'), /without a shell/);
 });
 

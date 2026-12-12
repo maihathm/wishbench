@@ -46,13 +46,17 @@ export function spawnable(cmd, args = []) {
 
 export function windowsShim(f, args, text) {
   // Shim của npm (cmd-shim): ... "%_prog%"  "%dp0%\node_modules\<gói>\<file>.js" %*
-  const target = text.match(/"(?:%dp0%\\|%~dp0\\?)([^"\r\n]+)"\s+%\*\s*$/im);
+  // Older npm shims end the node fallback with the closing line of an IF/ELSE block.
+  const line = text.trimEnd().replace(/\r?\n\)$/, '').split(/\r?\n/).at(-1).trim()
+    .replace(/^endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% &\s+/i, '');
+  const target = /^@?(?:(node(?:\.exe)?|"%_prog%")\s+)?"(?:%dp0%\\|%~dp0\\?)([^"%\r\n]+)"\s+%\*$/i.exec(line);
   if (target) {
-    const entry = path.win32.join(path.win32.dirname(f), target[1]);
-    if (/\.exe$/i.test(entry)) return [entry, args];
-    if (/\.(?:c|m)?js$/i.test(entry)) return [process.execPath, [entry, ...args]];
+    const entry = path.win32.join(path.win32.dirname(f), target[2]);
+    if (!target[1] && /\.exe$/i.test(entry)) return [entry, args];
+    const usesNode = /^node(?:\.exe)?$/i.test(target[1]) || /^\s*SET "_prog=node(?:\.exe)?"\s*$/im.test(text);
+    if (target[1] && usesNode) return [process.execPath, [entry, ...args]];
   }
-  throw new Error(`${path.basename(f)}: cannot run a .cmd/.bat file safely without a shell; install the .exe build or an npm package`);
+  throw new Error(`${path.win32.basename(f)}: cannot run a .cmd/.bat file safely without a shell; install the .exe build or an npm package`);
 }
 
 /** true nếu một phần đường dẫn tương đối không an toàn trên hệ điều hành này (ngoài các luật chung của từng nơi). */
