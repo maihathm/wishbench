@@ -1680,5 +1680,11 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "Could not retrieve citation data ({0})",
 "Dữ liệu trích dẫn quá lớn": "Citation data is too large",
 "Nguồn trích dẫn chuyển hướng không được phép": "The citation source returned a disallowed redirect",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Only HTTPS requests to export.arxiv.org or api.crossref.org are allowed"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Only HTTPS requests to export.arxiv.org or api.crossref.org are allowed",
+"{0} kết quả": "Results: {0}",
+"Tổng số trang": "Total pages",
+"Thời hạn của link": "Link expiration",
+"Phím tắt một ký tự": "Single-character shortcuts",
+"Chọn nút trên đồ thị": "Select a graph node",
+"Thay PDF": "Replace PDF"
 }

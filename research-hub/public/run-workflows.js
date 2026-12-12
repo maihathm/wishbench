@@ -52,7 +52,7 @@ export function mountTemplates(input, menu, { __, api, esc }) {
   });
 }
 
-export function runNotifications({ __, user }) {
+export function runNotifications({ __, user, announce }) {
   const key = 'hub.notify.' + user;
   const base = document.title;
   const unread = new Map();
@@ -67,18 +67,22 @@ export function runNotifications({ __, user }) {
   document.addEventListener('visibilitychange', seenChat);
   function update(list) {
     if (!known) { known = new Set(list.map(x => x.id)); return; }
+    const messages = [];
     for (const x of list) {
       if (known.has(x.id)) continue;
       known.add(x.id);
       if (!document.hidden && location.hash === '#/chat/' + x.chat) continue;
       unread.set(x.id, x.chat);
+      const title = x.review || x.outcome !== 'success' ? __("Việc cần bạn xem") : __("Agent đã hoàn tất");
+      messages.push(title + ' · ' + x.title);
       if (localStorage.getItem(key) === '1' && window.Notification?.permission === 'granted') {
         try {
-          const n = new Notification(x.review || x.outcome !== 'success' ? __("Việc cần bạn xem") : __("Agent đã hoàn tất"), { body: x.title, tag: x.id });
+          const n = new Notification(title, { body: x.title, tag: x.id });
           n.onclick = () => { window.focus(); location.hash = '#/chat/' + x.chat; n.close(); };
         } catch { /* Some mobile browsers only support service-worker notifications. */ }
       }
     }
+    if (messages.length && !document.hidden) announce(messages.join('. '));
     if (known.size > 500) known = new Set(list.map(x => x.id));
     seenChat();
     if (document.hidden && unread.size) document.title = '(' + unread.size + ') ' + base;

@@ -1542,5 +1542,11 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "无法获取文献数据（{0}）",
 "Dữ liệu trích dẫn quá lớn": "文献数据过大",
 "Nguồn trích dẫn chuyển hướng không được phép": "文献来源返回了不允许的重定向",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "仅允许通过 HTTPS 请求 export.arxiv.org 或 api.crossref.org"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "仅允许通过 HTTPS 请求 export.arxiv.org 或 api.crossref.org",
+"{0} kết quả": "结果：{0}",
+"Tổng số trang": "总页数",
+"Thời hạn của link": "链接有效期",
+"Phím tắt một ký tự": "单字符快捷键",
+"Chọn nút trên đồ thị": "选择图节点",
+"Thay PDF": "替换 PDF"
 }

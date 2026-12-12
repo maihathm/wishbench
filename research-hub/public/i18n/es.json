@@ -1683,5 +1683,11 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "No se pudieron obtener los datos de la cita ({0})",
 "Dữ liệu trích dẫn quá lớn": "Los datos de la cita son demasiado grandes",
 "Nguồn trích dẫn chuyển hướng không được phép": "La fuente de la cita devolvió una redirección no permitida",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Solo se permiten solicitudes HTTPS a export.arxiv.org o api.crossref.org"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Solo se permiten solicitudes HTTPS a export.arxiv.org o api.crossref.org",
+"{0} kết quả": "Resultados: {0}",
+"Tổng số trang": "Total de páginas",
+"Thời hạn của link": "Caducidad del enlace",
+"Phím tắt một ký tự": "Atajos de un solo carácter",
+"Chọn nút trên đồ thị": "Seleccionar un nodo del gráfico",
+"Thay PDF": "Reemplazar PDF"
 }

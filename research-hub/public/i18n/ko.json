@@ -1542,5 +1542,11 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "인용 데이터를 가져올 수 없습니다({0})",
 "Dữ liệu trích dẫn quá lớn": "인용 데이터가 너무 큽니다",
 "Nguồn trích dẫn chuyển hướng không được phép": "인용 출처가 허용되지 않은 리디렉션을 반환했습니다",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS를 통한 export.arxiv.org 또는 api.crossref.org 요청만 허용됩니다"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS를 통한 export.arxiv.org 또는 api.crossref.org 요청만 허용됩니다",
+"{0} kết quả": "결과 {0}개",
+"Tổng số trang": "전체 페이지 수",
+"Thời hạn của link": "링크 만료 기간",
+"Phím tắt một ký tự": "한 글자 단축키",
+"Chọn nút trên đồ thị": "그래프 노드 선택",
+"Thay PDF": "PDF 교체"
 }

@@ -38,7 +38,7 @@ export function preferenceWrites(initial, changed) {
 
 export function mountDialog(dialog) {
   const opener = document.activeElement;
-  const focusable = () => [...dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')];
+  const focusable = () => [...dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href], [tabindex]')].filter(el => el.tabIndex >= 0 && el.getClientRects().length && !el.closest('[inert]'));
   document.body.append(dialog);
   dialog.addEventListener('close', () => {
     dialog.remove();
@@ -85,6 +85,8 @@ export function shellUI(__, esc) {
 export const goKeys = { o: '#/', l: '#/library', f: '#/files', c: '#/chat', t: '#/tasks', p: '#/plugins', s: '#/settings' };
 
 export function keyboardNav({ __, esc, palette }) {
+  const shortcutKey = 'hub.characterShortcuts';
+  const shortcutsOn = () => localStorage.getItem(shortcutKey) !== 'off';
   function help() {
     const d = document.createElement('dialog');
     d.className = 'shell-dialog';
@@ -92,7 +94,9 @@ export function keyboardNav({ __, esc, palette }) {
     const names = { o: __("Tổng quan"), l: __("Thư viện"), f: __("Tệp"), c: __("Chat mới"), t: __("Việc agent"), p: __("Tiện ích"), s: __("Cài đặt") };
     const rows = [['Ctrl / ⌘ + K', __("Tìm nhanh")], ['?', __("Phím tắt")], ...Object.keys(goKeys).map((k) => ['g ' + k, names[k]])];
     d.innerHTML = `<h2 id="shortcut-title">${__("Phím tắt")}</h2><dl class="shortcut-list">${rows.map(([k, v]) => `<div><dt><kbd>${k}</kbd></dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      <label><input type="checkbox" data-shortcuts ${shortcutsOn() ? 'checked' : ''}> ${__("Phím tắt một ký tự")}</label>
       <form method="dialog" class="dialog-actions"><button autofocus>${__("Đóng")}</button></form>`;
+    d.querySelector('[data-shortcuts]').onchange = (event) => localStorage.setItem(shortcutKey, event.target.checked ? 'on' : 'off');
     mountDialog(d);
   }
   let prefixUntil = 0;
@@ -106,6 +110,7 @@ export function keyboardNav({ __, esc, palette }) {
       e.preventDefault(); modal ? modal.close() : palette(); return;
     }
     if (e.ctrlKey || e.altKey || e.metaKey || modal || e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])')) { prefixUntil = 0; return; }
+    if (!shortcutsOn()) return;
     if (k === '?') { e.preventDefault(); prefixUntil = 0; help(); return; }
     if (k === 'g') { prefixUntil = performance.now() + 1400; return; }
     if (prefixUntil > performance.now() && Object.hasOwn(goKeys, k)) { e.preventDefault(); location.hash = goKeys[k]; }
