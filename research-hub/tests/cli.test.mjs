@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import net from 'node:net';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -56,6 +59,45 @@ test('backup with config restores the user profile from a separate directory', a
   await run(process.execPath, [CLI, 'backup', archive, '--with-config'], { env });
   await run(process.execPath, [CLI, 'restore', archive, dest], { env });
   assert.equal(await fs.readFile(path.join(dest, '.config/mynas-hub/prefs.json'), 'utf8'), '{}');
+});
+
+test('wishbench demo serves a non-empty paper library', async t => {
+  const socket = net.createServer().listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const port = socket.address().port;
+  await new Promise(resolve => socket.close(resolve));
+
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-demo-test-'));
+  const demo = spawn(process.execPath, [CLI, 'demo', '--port', String(port)], {
+    env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const closed = once(demo, 'close');
+  t.after(async () => {
+    try {
+      if (demo.exitCode === null && demo.signalCode === null) {
+        if (process.platform === 'win32') await run('taskkill', ['/pid', String(demo.pid), '/t', '/f']);
+        else demo.kill('SIGTERM');
+      }
+      await closed;
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+
+  const url = `http://127.0.0.1:${port}`;
+  let output = '';
+  demo.stdout.on('data', chunk => { output += chunk; });
+  const deadline = Date.now() + 15000;
+  while (!output.includes(`Demo running at ${url}`) || !output.includes(`Wishbench: ${url}`)) {
+    assert.equal(demo.exitCode, null, `demo exited during startup: ${output}`);
+    assert.ok(Date.now() < deadline, `demo startup timed out: ${output}`);
+    await delay(50);
+  }
+  const response = await fetch(url + '/api/papers', { signal: AbortSignal.timeout(5000) });
+  assert.equal(response.status, 200);
+  const papers = await response.json();
+  assert.ok(Array.isArray(papers) && papers.length > 0);
 });
 
 test('demo loads its data from a checkout with URL characters and follows the Hub exit', async t => {

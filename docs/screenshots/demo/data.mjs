@@ -125,6 +125,10 @@ export function metaYaml(p) {
   ].join('\n');
 }
 
+export function notesMd(p) {
+  return p.notes.map(([date, page, text]) => `## ${date} · ${page}\n${text}\n`).join('\n');
+}
+
 // Fictional Northstar reading group. Keep public paper titles in their published language.
 const copy = {
   en: {
@@ -245,3 +249,13 @@ export function workspace(lang) {
     },
   };
 }
+
+// The CLI demo uses the English workspace.
+export const FILES = workspace('en').files;
+export const ACTIVITY = [
+  ['2026-12-08T08:12:00Z', 'claude', 'Added paper 2023-peng-rwkv from arXiv 2305.13048 (PDF downloaded)'],
+  ['2026-12-08T08:40:00Z', 'codex', 'Appended agent note to papers/2021-gu-s4/notes.md'],
+  ['2026-12-08T13:05:00Z', 'hub', 'Pipeline ssm-sweep: I7 positive, I9 killed'],
+  ['2026-12-09T01:20:00Z', 'claude', 'Proposed memory: prefers-tables'],
+  ['2026-12-09T01:31:00Z', 'mcp', 'Searched "selective scan" (6 hits)'],
+];
