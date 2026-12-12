@@ -940,7 +940,7 @@ body.authmode main { max-width: none; padding: 0; }
 .dlgprompt { max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
 
 /* Thành viên: ẩn các nút chỉ chủ dùng được (server vẫn chặn bằng 403). */
-.role-member #mk, .role-member #apply, .role-member #push, .role-member [data-revoke], .role-member [data-vrestore],
+.role-member #apply, .role-member #push, .role-member [data-revoke], .role-member [data-vrestore],
 .role-member [data-approve], .role-member [data-reapprove], .role-member [data-reject], .role-member [data-toggle],
 .role-member [data-act="approve"], .role-member [data-act="reject"] { display: none !important; }
 

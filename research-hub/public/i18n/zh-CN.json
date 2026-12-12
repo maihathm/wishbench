@@ -1542,5 +1542,6 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "无法获取文献数据（{0}）",
 "Dữ liệu trích dẫn quá lớn": "文献数据过大",
 "Nguồn trích dẫn chuyển hướng không được phép": "文献来源返回了不允许的重定向",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "仅允许通过 HTTPS 请求 export.arxiv.org 或 api.crossref.org"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "仅允许通过 HTTPS 请求 export.arxiv.org 或 api.crossref.org",
+"Chỉ chủ Hub có thể tạo và quản lý link chia sẻ.": "只有 Hub 所有者可以创建和管理分享链接。"
 }

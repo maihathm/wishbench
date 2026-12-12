@@ -1542,5 +1542,6 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "文献データを取得できませんでした（{0}）",
 "Dữ liệu trích dẫn quá lớn": "文献データが大きすぎます",
 "Nguồn trích dẫn chuyển hướng không được phép": "文献の取得先で許可されていないリダイレクトが発生しました",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS での export.arxiv.org または api.crossref.org へのリクエストのみ許可されています"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS での export.arxiv.org または api.crossref.org へのリクエストのみ許可されています",
+"Chỉ chủ Hub có thể tạo và quản lý link chia sẻ.": "共有リンクを作成・管理できるのは Hub の所有者だけです。"
 }

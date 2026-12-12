@@ -1680,5 +1680,6 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "Could not retrieve citation data ({0})",
 "Dữ liệu trích dẫn quá lớn": "Citation data is too large",
 "Nguồn trích dẫn chuyển hướng không được phép": "The citation source returned a disallowed redirect",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Only HTTPS requests to export.arxiv.org or api.crossref.org are allowed"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Only HTTPS requests to export.arxiv.org or api.crossref.org are allowed",
+"Chỉ chủ Hub có thể tạo và quản lý link chia sẻ.": "Only the Hub owner can create and manage share links."
 }

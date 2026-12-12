@@ -2,6 +2,7 @@
 // Chạy trên BẢN SAO dữ liệu tạm (không đụng Wishbench thật), với agent "claude" giả trả lời cố định.
 //   node tests/e2e.mjs            (E2E_TMP=<thư mục tạm>, E2E_OUT=<nơi lưu ảnh chụp>)
 import { chromium } from 'playwright';
+import { exportLargeLibrary, leavePaper, memberSharing } from './qa-library-ui.mjs';
 import { libraryEditorChecks } from './library-editor-ui.mjs';
 import { checkShell } from './shell-ui.mjs';
 import { spawn, execFileSync } from 'node:child_process';
@@ -373,7 +374,7 @@ try {
       }
     } finally { await page.setViewportSize(viewport); }
   });
-  for (const [name, check] of Object.entries(libraryEditorChecks)) {
+  for (const [name, check] of Object.entries({ ...libraryEditorChecks, 'Export 1,999 matching papers': exportLargeLibrary, 'Leave a paper while chat loads': leavePaper })) {
     await step(name, async () => {
       const p = await browser.newPage({ locale: 'en' });
       try { await check(p, HUB); } finally { await p.close(); }
@@ -2473,6 +2474,7 @@ try {
       await memberPage.goto(PW + '/#/plugins');
       await memberPage.locator('[data-inst="radar"]').waitFor();
       assert(await memberPage.locator('[data-approve],[data-reapprove],[data-reject],[data-toggle],[data-uninstall],[data-restore],[data-mktinstall]').count() === 0, 'hiện nút quản trị cho thành viên');
+      await memberSharing(memberPage, PW);
     } finally { await memberContext.close(); }
     assert((await req('/api/papers', { cookie: carol })).status === 200, 'thành viên không xem được thư viện');
     for (const [p, body] of [['/api/providers', { kind: 'anthropic', id: 'x', key: 'k' }], ['/api/users', { name: 'eve', password: 'eve-mat-khau-1' }], ['/api/publish/apply', {}], ['/api/connections/claude-accounts', { name: 'acc9', token: `sk-ant-${'a'.repeat(30)}` }], ['/api/market/install', { id: 'hello-mkt' }], ['/api/plugins/radar/uninstall', {}], ['/api/plugins/radar/restore', {}], ['/api/plugins/radar/enable', { on: false }], ['/api/memory/proposed/x/approve', {}], ['/api/shares/links', { artifact: 'a.md' }]]) {
