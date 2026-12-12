@@ -116,8 +116,24 @@ test('visitor admission preserves Hub metadata, legacy counts and the last permi
   assert.equal(fs.readFileSync(file, 'utf8'), metadata);
   assert.equal((await store.load())[0].views, 4);
   await store.revokeLink(shared.token);
-  assert.equal(visitor.countView(shared.token), 'revoked');
+  assert.equal(await visitor.countView(shared.token), 'revoked');
   assert.equal((await visitor.load())[0].views, 4);
+});
+
+test('a locked counter replacement rechecks the last view after another visitor commits', async t => {
+  const { root, store } = workspace(t);
+  const { token } = await store.createLink({ artifact: 'site', maxViews: 2 });
+  assert.equal(await store.countView(token), 'active');
+  const views = path.join(root, '.share', 'views.json');
+  t.mock.method(fs, 'renameSync', (src, dest) => {
+    assert.equal(dest, views);
+    throw Object.assign(new Error('destination in use'), { code: 'EBUSY', syscall: 'rename', path: src, dest });
+  }, { times: 1 });
+  const retrying = store.countView(token);
+  assert.equal(await store.countView(token), 'active');
+  assert.equal(await retrying, 'used-up');
+  assert.equal((await store.load())[0].views, 2);
+  assert.ok(!fs.readdirSync(path.dirname(views)).some(name => name.endsWith('.tmp')));
 });
 
 test('large replacements and unchanged suffixes fit the diff output', () => {

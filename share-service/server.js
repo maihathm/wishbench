@@ -307,7 +307,7 @@ details.add summary{opacity:0}.cb:hover details.add summary,details.add[open] su
     return html(res, 200, __("Cần mật khẩu"), `<form class="box" method="post" action="/s/${token}/auth"><b>${esc(link.title)}</b><p class="mut">${esc(__("Nội dung này được chia sẻ riêng. Nhập mật khẩu người gửi đã cho bạn."))}</p>${wrong}<input type="password" name="pw" aria-label="${esc(__("Mật khẩu"))}" autofocus autocomplete="current-password" required><button>${esc(__("Mở bản chia sẻ"))}</button></form>`, lang);
   }
 
-  const admitted = store.countView(token);
+  const admitted = await store.countView(token);
   if (admitted !== 'active') return gone(res, admitted);
   await store.logAccess({ token, result: 'view', ip, ua, title: link.title });
   const exp = link.expires ? __("Hết hạn {0}", [new Date(link.expires).toLocaleDateString(lang)]) : '';

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { EDIT_RE } from './versions.js';
 import { COMMENT_RE } from './comments.js';
 
@@ -162,7 +163,7 @@ export function shareStore(root) {
     return 'active';
   }
 
-  function countView(token) {
+  function countViewOnce(token) {
     const link = read(LINKS, parseLinks, []).find(l => l.token === token);
     if (!link) return 'missing';
     const views = read(VIEWS, parseViews, {});
@@ -170,10 +171,27 @@ export function shareStore(root) {
     if (state !== 'active') return state;
     // Admission and increment are synchronous within the visitor service.
     views[token] = { count: (views[token]?.count || 0) + 1, lastView: new Date().toISOString() };
-    const tmp = `${VIEWS}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(views), { mode: 0o600 });
-    fs.renameSync(tmp, VIEWS);
+    const tmp = `${VIEWS}.${crypto.randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(views), { mode: 0o600 });
+      fs.renameSync(tmp, VIEWS);
+    } catch (error) {
+      fs.rmSync(tmp, { force: true });
+      throw error;
+    }
     return 'active';
+  }
+
+  async function countView(token) {
+    for (let attempt = 0; ; attempt++) {
+      try { return countViewOnce(token); }
+      catch (error) {
+        // NTFS can deny replacement while a reader holds the destination open.
+        if (error.syscall !== 'rename' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt >= 5) throw error;
+        // Yield so readers can close. Retry admission against the latest committed counters.
+        await delay(10 * 2 ** attempt);
+      }
+    }
   }
 
   // Khóa ngắn hạn cho nội dung trong iframe (không cần cookie, sống 10 phút).

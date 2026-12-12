@@ -13,7 +13,7 @@ import { routineStore } from '../core/routines.mjs';
 
 async function workspace(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-run-'));
-  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true, maxRetries: 3 }));
   return tmp;
 }
 
@@ -126,11 +126,17 @@ test('stash moves only covered agent files, preserving Hub saves, uploads and ov
 
 test('normal agent exit leaves its requested background work alive', async t => {
   const cwd = await workspace(t);
-  const worker = "setTimeout(() => require('node:fs').writeFileSync('finished', 'yes'), 500)";
-  const main = "require('node:child_process').spawn(process.execPath, ['-e', " + JSON.stringify(worker) + "], {stdio: 'ignore'}).unref()";
+  const worker = `const fs = require('node:fs');
+    const timer = setInterval(() => {
+      if (fs.existsSync('agent-exited')) { fs.writeFileSync('finished', 'yes'); clearInterval(timer); }
+    }, 25);
+    setTimeout(() => process.exit(1), 10000).unref();`;
+  // Windows libuv puts attached children in a kill-on-close job owned by the spawning agent.
+  const main = "require('node:child_process').spawn(process.execPath, ['-e', " + JSON.stringify(worker) + "], {stdio: 'ignore', detached: process.platform === 'win32'}).unref()";
   const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../core/run-child.mjs'), process.execPath, '-e', main],
     { cwd, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   assert.equal((await once(child, 'exit'))[0], 0);
+  await fs.writeFile(path.join(cwd, 'agent-exited'), '');
   for (let i = 0; i < 100; i++) {
     if (await fs.stat(path.join(cwd, 'finished')).catch(() => null)) return;
     await new Promise(resolve => setTimeout(resolve, 25));

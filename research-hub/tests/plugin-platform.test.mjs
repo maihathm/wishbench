@@ -65,8 +65,16 @@ test('worker loads reviewed bytes, including lazily imported helpers, and a dead
   assert.equal((await run('wait',{timeoutMs:50})).status,504);
   assert.notEqual((await run('pid')).text,pid);
   const privateCopy = (await run('dir')).text;
+  await fs.access(privateCopy);
   pm.stopAll();
-  await assert.rejects(fs.access(privateCopy));
+  // Windows can keep the worker's cwd open until close triggers asynchronous cleanup.
+  const deadline = Date.now() + 5000;
+  while (true) {
+    try { await fs.access(privateCopy); }
+    catch (error) { assert.equal(error.code, 'ENOENT'); break; }
+    assert.ok(Date.now() < deadline, 'worker directory survived shutdown');
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
 });
 test('an in-flight command keeps its approved helper when its installed files are edited', async t => {
   const {dir, pm} = await setup(t);
