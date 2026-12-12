@@ -1587,6 +1587,8 @@ async function renderTaskDetail(id) {
 }
 
 // ---------------- Thư viện ----------------
+const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+
 async function renderLibrary() {
   const live = alive();
   if (!Object.keys(status.agents || {}).length) await refreshStatus();
@@ -1625,7 +1627,10 @@ async function renderLibrary() {
         <textarea id="addCitation" class="grow" rows="4" placeholder="${esc(__("Hoặc dán BibTeX (một hoặc nhiều mục)"))}"></textarea>
         <button id="previewCitation">${__("Xem trước")}</button>
       </div>
-      <div id="citationPreview" class="small" hidden></div>
+      <div id="citationPreview" class="small" hidden>
+        <div id="citationRows"></div>
+        <div class="row" style="margin-top:8px"><button class="primary" id="createCitations" disabled>${__("Tạo paper")}</button></div>
+      </div>
       <div class="muted small" style="margin:10px 0 6px">${__("Hoặc nhập tay")}</div>
       <div class="row">
         <input id="addTitle" class="grow" placeholder="${esc(__("Tiêu đề"))}">
@@ -1665,12 +1670,12 @@ async function renderLibrary() {
     $('#chips').innerHTML = FILTERS.map(([k, l]) => `<button class="chip ${st.f === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')
       + showTags.map((t) => `<button class="chip ${st.f === 'tag:' + t ? 'on' : ''}" data-f="tag:${esc(t)}" title="${tagN[t]} paper">#${esc(t)}</button>`).join('')
       + (tags.length > showTags.length ? `<button class="chip ghost" data-alltags="1">${__("+{0} thẻ", [tags.length - showTags.length])}</button>` : allTags && tags.length > TAGS_MAX + 2 ? `<button class="chip ghost" data-alltags="0">${__("Bớt thẻ")}</button>` : '');
-    const q = st.q.toLowerCase();
+    const q = fold(st.q);
     let L = papers.filter((p) => {
       if (st.f === 'star' && !p.star) return false;
       if (['todo', 'reading', 'done'].includes(st.f) && p.status !== st.f) return false;
       if (st.f.startsWith('tag:') && !p.tags.includes(st.f.slice(4))) return false;
-      return !q || [p.title, p.authors.join(' '), p.tags.join(' '), p.venue].join(' ').toLowerCase().includes(q);
+      return !q || fold([p.title, p.authors.join(' '), p.tags.join(' '), p.venue].join(' ')).includes(q);
     });
     const by = {
       added: (a, b) => (b.added || '').localeCompare(a.added || ''),
@@ -1763,24 +1768,57 @@ async function renderLibrary() {
     saveAgentPick(pick);
     try { const r = await api('/api/inbox/process', { method: 'POST', json: pick }); location.hash = `#/chat/${r.task}`; } catch (e) { err(e.message); }
   };
-  $('#addUrl').oninput = $('#addTitle').oninput = () => err('');
-  let citationItems = [];
+  const preview = $('#citationPreview'), rows = $('#citationRows'), create = $('#createCitations');
+  let previewVersion = 0, items = [], creating = false, previewSource = '';
+  function clearPreview() {
+    previewVersion++;
+    items = [];
+    rows.replaceChildren();
+    create.disabled = true;
+    err('');
+  }
+  function updateCreate() {
+    create.disabled = creating || !rows.querySelector('[data-cite]:checked');
+  }
+  $('#addUrl').oninput = $('#addCitation').oninput = clearPreview;
+  $('#addTitle').oninput = () => err('');
   $('#previewUrl').onclick = () => previewCitation($('#addUrl').value.trim());
   $('#previewCitation').onclick = () => previewCitation($('#addCitation').value.trim() || $('#addUrl').value.trim());
+  rows.onchange = updateCreate;
   async function previewCitation(source) {
-    err('');
+    clearPreview();
+    preview.hidden = false;
     if (!source) return err(__("Dán BibTeX hoặc mã trích dẫn trước"));
+    const version = previewVersion;
     try {
-      const r = await api('/api/citations/preview', { method: 'POST', json: { source } }); citationItems = r.items;
-      $('#citationPreview').hidden = false;
-      $('#citationPreview').innerHTML = r.items.map((x, i) => `<div class="card" style="margin-top:6px"><b>${esc(x.title || __("Không có tiêu đề"))}</b><div>${esc((x.authors || []).join(', '))} · ${esc(x.year || '')} · ${esc(x.venue || '')}</div>${x.abstract ? `<p>${esc(x.abstract)}</p>` : ''}${x.duplicate ? `<div class="errtext">${__("Đã có trong thư viện")}: <a href="#/p/${esc(x.duplicate.slug)}">${esc(x.duplicate.title)}</a></div>` : `<label><input type="checkbox" data-cite="${i}" checked> ${__("Tạo paper")}</label>`}</div>`).join('');
-      $('#citationPreview').insertAdjacentHTML('beforeend', `<div class="row" style="margin-top:8px"><button class="primary" id="createCitations">${__("Tạo paper")}</button></div>`);
-      $('#createCitations').onclick = async () => {
-        const chosen = citationItems.filter((x, i) => $(`[data-cite="${i}"]`)?.checked);
-        try { const made = await api('/api/citations/create', { method: 'POST', json: { items: chosen } }); toast(__("Đã thêm paper")); if (made.created[0]) location.hash = `#/p/${made.created[0].slug}`; else await load(); } catch (e) { err(e.message); }
-      };
-    } catch (e) { err(e.message); }
+      const r = await api('/api/citations/preview', { method: 'POST', json: { source } });
+      if (!live() || version !== previewVersion) return;
+      previewSource = source;
+      items = r.items;
+      rows.innerHTML = items.map((x, i) => `<div class="card" style="margin-top:6px"><b>${esc(x.title || __("Không có tiêu đề"))}</b><div>${esc((x.authors || []).join(', '))} · ${esc(x.year || '')} · ${esc(x.venue || '')}</div>${x.abstract ? `<p>${esc(x.abstract)}</p>` : ''}${x.duplicate ? `<div class="errtext">${__("Đã có trong thư viện")}: <a href="#/p/${esc(x.duplicate.slug)}">${esc(x.duplicate.title)}</a></div>` : `<label><input type="checkbox" data-cite="${i}" checked> ${__("Tạo paper")}</label>`}</div>`).join('');
+      updateCreate();
+    } catch (e) { if (live() && version === previewVersion) err(e.message); }
   }
+  create.onclick = async () => {
+    const chosen = [...rows.querySelectorAll('[data-cite]:checked')].map(box => items[box.dataset.cite]);
+    if (creating || !chosen.length) return;
+    creating = true;
+    updateCreate();
+    const version = previewVersion;
+    try {
+      const made = await api('/api/citations/create', { method: 'POST', json: { items: chosen } });
+      if (!live()) return;
+      if (version !== previewVersion) return;
+      if (made.created.length) {
+        toast(__("Đã thêm paper"));
+        location.hash = `#/p/${made.created[0].slug}`;
+      } else {
+        await previewCitation(previewSource);
+        await load();
+      }
+    } catch (e) { if (live() && version === previewVersion) err(e.message); }
+    finally { creating = false; updateCreate(); }
+  };
 
   await load();
   const t = every(load, 30000);
@@ -3870,11 +3908,11 @@ async function renderFiles(rel) {
         <button id="fsave" class="primary small" disabled>${__("Lưu")}</button><button id="eclose2" class="small">${__("Đóng")}</button>
       </div>
       <div class="ebody" id="ebody">
-        <textarea id="ftext" spellcheck="false"></textarea>
+        <textarea id="ftext" spellcheck="false" aria-describedby="editorKeys"></textarea>
         <article class="doc" id="fview" hidden></article>
         <aside class="ehist" id="ehist" hidden></aside>
       </div>
-      <div class="wstatus" id="ecount"></div>
+      <div class="wstatus"><span id="ecount"></span> · <span id="editorKeys">${__("Tab để thụt dòng. Shift+Tab để về thanh công cụ.")}</span></div>
     </div>`;
     const ta = $('#ftext'), fv = $('#fview');
     if (!ta) return; // đã chuyển trang trong lúc tải file
@@ -3954,7 +3992,7 @@ async function renderFiles(rel) {
       if (e.key === 'Escape') close();
     };
     ta.onkeydown = (e) => {
-      if (e.key === 'Tab') { e.preventDefault(); ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end'); mark(true); }
+      if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end'); mark(true); }
     };
   }
 
@@ -4420,7 +4458,6 @@ async function openPalette() {
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
   const q = $('#palq'), list = $('#pall');
   let items = [], sel = 0, papers = [], chats = [], t;
-  const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
   const close = () => dialog.close();
   dialog.addEventListener('close', () => clearTimeout(t), { once: true });
   const go = (it) => {

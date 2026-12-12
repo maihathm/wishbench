@@ -1526,5 +1526,21 @@
 "Dán link arXiv, DOI hoặc PDF, agent sẽ tự điền thông tin": "arXiv, DOI, PDF 링크를 붙여 넣으면 에이전트가 정보를 채웁니다",
 "Chưa kiểm duyệt": "검토 안 됨",
 "Plugin trong chợ <b>chưa được ai kiểm duyệt</b>. Tải về chỉ đưa mã vào <b>Chờ duyệt</b>; bạn phải tự đọc mã và quyền rồi mới bật. Chợ không bao giờ tự bật hay tự cập nhật plugin.": "마켓의 플러그인은 <b>아무도 검토하지 않았습니다</b>. 내려받으면 코드가 <b>승인 대기</b>에 들어갈 뿐이며, 켜기 전에 코드와 권한을 직접 읽어야 합니다. 마켓은 플러그인을 스스로 켜거나 업데이트하지 않습니다.",
-"Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát.": "DEV 모드를 켤까요?\n\n에이전트가 apps/의 코드를 고치고 node/npm(임의 코드)을 실행하며 apps 저장소를 푸시할 수 있게 됩니다. 직접 관리하는 장비에서만 켜세요."
+"Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát.": "DEV 모드를 켤까요?\n\n에이전트가 apps/의 코드를 고치고 node/npm(임의 코드)을 실행하며 apps 저장소를 푸시할 수 있게 됩니다. 직접 관리하는 장비에서만 켜세요.",
+"Tab để thụt dòng. Shift+Tab để về thanh công cụ.": "Tab으로 들여쓰고 Shift+Tab으로 도구 모음으로 이동합니다.",
+"Chưa có paper để tạo": "생성할 논문을 선택하지 않았습니다",
+"Không nhận ra BibTeX hoặc mã trích dẫn": "BibTeX 또는 인용 식별자를 인식할 수 없습니다",
+"Cần mật khẩu": "비밀번호가 필요합니다",
+"Nội dung này được chia sẻ riêng. Nhập mật khẩu người gửi đã cho bạn.": "비공개로 공유된 콘텐츠입니다. 보낸 사람이 알려 준 비밀번호를 입력하세요.",
+"Mật khẩu không đúng.": "비밀번호가 올바르지 않습니다.",
+"Mở bản chia sẻ": "공유 콘텐츠 열기",
+"Chia sẻ riêng": "비공개 공유",
+"Hết hạn {0}": "만료일: {0}",
+"Mở toàn màn hình": "전체 화면으로 열기",
+"Dán arXiv id, DOI, link hoặc BibTeX": "arXiv ID, DOI, 링크 또는 BibTeX를 붙여 넣으세요",
+"Không lấy được trích dẫn. Bạn có thể dán BibTeX khi offline. {0}": "인용 정보를 가져올 수 없습니다. 오프라인에서는 BibTeX를 붙여 넣을 수 있습니다. {0}",
+"Không lấy được dữ liệu trích dẫn ({0})": "인용 데이터를 가져올 수 없습니다({0})",
+"Dữ liệu trích dẫn quá lớn": "인용 데이터가 너무 큽니다",
+"Nguồn trích dẫn chuyển hướng không được phép": "인용 출처가 허용되지 않은 리디렉션을 반환했습니다",
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS를 통한 export.arxiv.org 또는 api.crossref.org 요청만 허용됩니다"
 }

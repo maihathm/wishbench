@@ -10,6 +10,7 @@ import { mdToHtml, mdBlocks } from './render.js';
 import { commentStore, blockHash, COMMENT_MAX } from './comments.js';
 import { versionStore } from './versions.js';
 import { diffHtml } from './diff.js';
+import { visitorI18n } from './visitor-i18n.js';
 
 const ROOT = path.resolve(process.env.HUB_ROOT || path.join(import.meta.dirname, '../..'));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -68,7 +69,7 @@ setInterval(() => {
   for (const [k, v] of commentHits) { const r = v.filter((t) => t > now - 86400000); if (r.length) commentHits.set(k, r); else commentHits.delete(k); }
   if (attempts.size > 50000) attempts.clear();
 }, 60000).unref();
-const html = (res, status, title, body) => send(res, status, page(title, body), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_CSP });
+const html = (res, status, title, body, lang) => send(res, status, page(title, body, lang), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_CSP });
 async function readBody(req, max) {
   let body = '';
   for await (const c of req) { body += c; if (body.length > max) return null; }
@@ -88,8 +89,8 @@ function send(res, status, body, headers = {}) {
 }
 
 const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
-function page(title, body) {
-  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title>
+function page(title, body, lang = 'vi') {
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title>
 <style>
 :root{color-scheme:light dark;--bg:#f7f6f3;--fg:#1f1e1c;--mut:#6b6a66;--bd:rgba(0,0,0,.1)}
 @media(prefers-color-scheme:dark){:root{--bg:#1a1a19;--fg:#ecebe6;--mut:#a3a29b;--bd:rgba(255,255,255,.1)}}
@@ -310,23 +311,26 @@ details.add summary{opacity:0}.cb:hover details.add summary,details.add[open] su
 
   if (parts.length > 2) return send(res, 404, 'Not found');
 
+  const { lang, __ } = visitorI18n(req.headers['accept-language']);
+  res.setHeader('Content-Language', lang);
+  res.setHeader('Vary', 'Accept-Language');
   if (link.password && !store.checkAuthCookie(token, readCookie(req, cookieName(token)))) {
-    const wrong = url.searchParams.get('wrong') ? '<p class="err">Mật khẩu không đúng.</p>' : '';
-    return send(res, 200, page('Cần mật khẩu', `<form class="box" method="post" action="/s/${token}/auth"><b>${esc(link.title)}</b><p class="mut">Nội dung này được chia sẻ riêng. Nhập mật khẩu người gửi đã cho bạn.</p>${wrong}<input type="password" name="pw" autofocus autocomplete="current-password" required><button>Xem</button></form>`), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_CSP });
+    const wrong = url.searchParams.get('wrong') ? `<p class="err">${esc(__("Mật khẩu không đúng."))}</p>` : '';
+    return html(res, 200, __("Cần mật khẩu"), `<form class="box" method="post" action="/s/${token}/auth"><b>${esc(link.title)}</b><p class="mut">${esc(__("Nội dung này được chia sẻ riêng. Nhập mật khẩu người gửi đã cho bạn."))}</p>${wrong}<input type="password" name="pw" aria-label="${esc(__("Mật khẩu"))}" autofocus autocomplete="current-password" required><button>${esc(__("Mở bản chia sẻ"))}</button></form>`, lang);
   }
 
   await store.countView(token);
   await store.logAccess({ token, result: 'view', ip, ua, title: link.title });
-  const exp = link.expires ? `Hết hạn ${new Date(link.expires).toLocaleDateString('vi-VN')}` : '';
+  const exp = link.expires ? __("Hết hạn {0}", [new Date(link.expires).toLocaleDateString(lang)]) : '';
   const src = `/s/${token}/r/${store.rawKey(token)}/`;
   const isPdf = /\.pdf$/i.test(link.artifact);
   const frame = isPdf
     ? `<iframe src="${src}" referrerpolicy="no-referrer" title="${esc(link.title)}"></iframe>`
     : `<iframe src="${src}" sandbox="allow-scripts allow-popups allow-modals allow-downloads" referrerpolicy="no-referrer" title="${esc(link.title)}"></iframe>`;
   // Điện thoại thường chỉ hiện trang đầu PDF trong iframe, nên có nút mở toàn màn hình.
-  const open = isPdf ? `<a class="mut" href="${src}" target="_blank" rel="noopener noreferrer" style="margin-left:auto">Mở toàn màn hình</a>`
-    : (link.comments || link.editable) ? `<span style="margin-left:auto;display:flex;gap:6px">${link.comments ? `<a class="btn" href="/s/${token}/c">Góp ý</a>` : ''}${link.editable ? `<a class="btn" href="/s/${token}/edit">Sửa</a>` : ''}</span>` : '';
-  return send(res, 200, page(link.title, `<div class="bar"><b>${esc(link.title)}</b><span class="mut">Chia sẻ riêng${exp ? ' · ' + exp : ''}</span>${open}</div>${frame}`), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_CSP });
+  const open = isPdf ? `<a class="mut" href="${src}" target="_blank" rel="noopener noreferrer" style="margin-left:auto">${esc(__("Mở toàn màn hình"))}</a>`
+    : (link.comments || link.editable) ? `<span style="margin-left:auto;display:flex;gap:6px">${link.comments ? `<a class="btn" href="/s/${token}/c">${esc(__("Góp ý"))}</a>` : ''}${link.editable ? `<a class="btn" href="/s/${token}/edit">${esc(__("Sửa"))}</a>` : ''}</span>` : '';
+  return html(res, 200, link.title, `<div class="bar"><b>${esc(link.title)}</b><span class="mut">${esc(__("Chia sẻ riêng"))}${exp ? ' · ' + esc(exp) : ''}</span>${open}</div>${frame}`, lang);
 }
 
 const server = http.createServer({ maxHeaderSize: 16 * 1024 }, (req, res) => {

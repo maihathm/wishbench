@@ -1526,5 +1526,21 @@
 "Dán link arXiv, DOI hoặc PDF, agent sẽ tự điền thông tin": "arXiv、DOI、PDF のリンクを貼ると、エージェントが情報を埋めます",
 "Chưa kiểm duyệt": "未審査",
 "Plugin trong chợ <b>chưa được ai kiểm duyệt</b>. Tải về chỉ đưa mã vào <b>Chờ duyệt</b>; bạn phải tự đọc mã và quyền rồi mới bật. Chợ không bao giờ tự bật hay tự cập nhật plugin.": "マーケットのプラグインは<b>誰も審査していません</b>。ダウンロードしてもコードが<b>承認待ち</b>に入るだけです。有効にする前に、コードと権限を自分で読んでください。マーケットがプラグインを勝手に有効化・更新することはありません。",
-"Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát.": "DEV モードを有効にしますか？\n\nエージェントが apps/ のコード編集、node/npm（任意のコード）の実行、apps リポジトリのプッシュをできるようになります。自分で管理するマシンでだけ有効にしてください。"
+"Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát.": "DEV モードを有効にしますか？\n\nエージェントが apps/ のコード編集、node/npm（任意のコード）の実行、apps リポジトリのプッシュをできるようになります。自分で管理するマシンでだけ有効にしてください。",
+"Tab để thụt dòng. Shift+Tab để về thanh công cụ.": "Tab で字下げ、Shift+Tab でツールバーに戻ります。",
+"Chưa có paper để tạo": "作成する論文が選択されていません",
+"Không nhận ra BibTeX hoặc mã trích dẫn": "BibTeX または文献識別子を認識できません",
+"Cần mật khẩu": "パスワードが必要です",
+"Nội dung này được chia sẻ riêng. Nhập mật khẩu người gửi đã cho bạn.": "これは限定共有です。送信者から受け取ったパスワードを入力してください。",
+"Mật khẩu không đúng.": "パスワードが正しくありません。",
+"Mở bản chia sẻ": "共有内容を開く",
+"Chia sẻ riêng": "限定共有",
+"Hết hạn {0}": "有効期限：{0}",
+"Mở toàn màn hình": "全画面で開く",
+"Dán arXiv id, DOI, link hoặc BibTeX": "arXiv ID、DOI、リンク、または BibTeX を貼り付けてください",
+"Không lấy được trích dẫn. Bạn có thể dán BibTeX khi offline. {0}": "文献情報を取得できませんでした。オフラインでは BibTeX を貼り付けられます。{0}",
+"Không lấy được dữ liệu trích dẫn ({0})": "文献データを取得できませんでした（{0}）",
+"Dữ liệu trích dẫn quá lớn": "文献データが大きすぎます",
+"Nguồn trích dẫn chuyển hướng không được phép": "文献の取得先で許可されていないリダイレクトが発生しました",
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS での export.arxiv.org または api.crossref.org へのリクエストのみ許可されています"
 }
