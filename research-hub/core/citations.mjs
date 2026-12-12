@@ -1,3 +1,5 @@
+import { paperUrl } from '../public/paper-url.js';
+
 const FIELD_RE = /^[A-Za-z][A-Za-z0-9_:-]*$/;
 const accents = { "'": '\u0301', '\x60': '\u0300', '~': '\u0303', '"': '\u0308', '^': '\u0302', u: '\u0306', c: '\u0327', d: '\u0323', horn: '\u031b' };
 
@@ -97,7 +99,7 @@ export function entryToCitation(entry) {
   const f = entry.fields || {}, arxiv = extractArxivId(f.arxiv || f.eprint || f.url || ''), doi = extractDoi(f.doi || f.url || '');
   const names = splitAuthors(String(f.author || ''), /[{}]|\s+and\s+/gi).map(authorName).filter(a => a.name);
   const year = Number(String(f.year || f.date || '').match(/\d{4}/)?.[0]) || null;
-  return { key: entry.key, type: entry.type, title: f.title || '', authors: names.map(a => a.name), firstFamily: names[0]?.family || '', year, venue: unbrace(f.journal || f.booktitle || f.publisher || ''), abstract: unbrace(f.abstract || ''), arxiv, doi, url: f.url || (doi ? `https://doi.org/${doi}` : arxiv ? `https://arxiv.org/abs/${arxiv}` : '') };
+  return { key: entry.key, type: entry.type, title: f.title || '', authors: names.map(a => a.name), firstFamily: names[0]?.family || '', year, venue: unbrace(f.journal || f.booktitle || f.publisher || ''), abstract: unbrace(f.abstract || ''), arxiv, doi, url: paperUrl(f.url || (doi ? `https://doi.org/${doi}` : arxiv ? `https://arxiv.org/abs/${arxiv}` : '')) };
 }
 export function normalizeEntries(input) { return parseBibtex(input).map(entryToCitation).filter((x) => x.title || x.doi || x.arxiv); }
 export function findDuplicate(candidate, papers) {

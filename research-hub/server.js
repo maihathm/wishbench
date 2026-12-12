@@ -30,6 +30,7 @@ import { pluginManager, PERM_LABEL } from './core/plugins.mjs';
 import { createMarket } from './core/market.mjs';
 import { skillManager } from './core/skills.mjs';
 import { search as searchFiles } from './core/search.mjs';
+import { paperUrl } from './public/paper-url.js';
 import { normalizeEntries, extractArxivId, extractDoi, findDuplicate, writeBibtex, fetchCitation, abstractText } from './core/citations.mjs';
 import { validWikiTarget } from './public/wiki.js';
 import { canWrite, caseOnlyRename } from './core/workspace-paths.mjs';
@@ -2318,7 +2319,7 @@ app.get('/api/wiki/backlinks', wrap(async (req, res) => {
 }));
 
 function citationFromInput(x) {
-  return { title: String(x.title || '').trim(), authors: Array.isArray(x.authors) ? x.authors.map(String) : [], firstFamily: String(x.firstFamily || '').trim(), year: Number(x.year) || null, venue: String(x.venue || ''), abstract: String(x.abstract || ''), doi: extractDoi(x.doi || x.url || ''), arxiv: extractArxivId(x.arxiv || x.url || ''), url: String(x.url || '') };
+  return { title: String(x.title || '').trim(), authors: Array.isArray(x.authors) ? x.authors.map(String) : [], firstFamily: String(x.firstFamily || '').trim(), year: Number(x.year) || null, venue: String(x.venue || ''), abstract: String(x.abstract || ''), doi: extractDoi(x.doi || x.url || ''), arxiv: extractArxivId(x.arxiv || x.url || ''), url: paperUrl(x.url) };
 }
 app.post('/api/citations/preview', wrap(async (req, res) => {
   const source = String(req.body?.source || '').trim();
@@ -2385,10 +2386,11 @@ app.get('/api/papers/:slug/bibtex', wrap(async (req, res) => {
 }));
 
 app.post('/api/papers', wrap(async (req, res) => {
-  const { title, url, authors, year, venue, tags, doi, arxiv, abstract, agent, model, effort } = req.body || {};
-  if (!title && !url) throw httpError(400, 'Nhập tiêu đề hoặc link');
+  const { title, url: rawUrl, authors, year, venue, tags, doi, arxiv, abstract, agent, model, effort } = req.body || {};
+  const url = paperUrl(rawUrl);
+  if (!title && !rawUrl) throw httpError(400, 'Nhập tiêu đề hoặc link');
   if (!title) {
-    if (!/^https?:\/\//i.test(url)) throw httpError(400, 'Link phải bắt đầu bằng http(s)://');
+    if (!url) throw httpError(400, 'Link phải bắt đầu bằng http(s)://');
     const chat = await startTask(`Thêm paper từ link`, `Thêm paper từ link sau vào thư viện, đúng định dạng trong CLAUDE.md (tạo thư mục papers/<slug>/, meta.yaml với status: todo, notes.md rỗng, tải PDF về paper.pdf nếu công khai). Ghi một dòng vào activity.log khi xong.\n\nLink: ${url}`, '', agent, req.user?.name, { model, effort });
     return res.status(202).json({ task: chat.id });
   }
@@ -2400,7 +2402,7 @@ app.post('/api/papers', wrap(async (req, res) => {
   const dir = paperDir(slug);
   await fsp.mkdir(path.join(dir, 'photos'), { recursive: true });
   const meta = {
-    title, authors: auths, year: y, venue: venue || '', url: url || '',
+    title, authors: auths, year: y, venue: venue || '', url,
     tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((s) => s.trim()).filter(Boolean), doi: doi || '', arxiv: arxiv || extractArxivId(url || ''), abstract: abstract || '',
     status: 'todo', star: false, progress: {}, added: today(), last_read: '', summary: '',
   };

@@ -127,6 +127,19 @@ test('security and account settings', async t => {
     const meta = await fs.readFile(path.join(root, 'papers', created.created[0].slug, 'meta.yaml'), 'utf8');
     assert.ok(meta.includes('A & B') && !meta.includes('jats:'));
   });
+  await t.test('citation and manual creation save the paper while dropping non-web URLs', async () => {
+    for (const route of ['citations/create', 'papers']) {
+      const paper = { title: 'Source filter ' + route, url: 'file:///example.pdf' };
+      const response = await request(route, current, route === 'papers' ? paper : { items: [paper] });
+      assert.equal(response.status, 201);
+      const result = await response.json();
+      const saved = route === 'papers' ? result : result.created[0];
+      assert.equal(saved.title, paper.title);
+      assert.equal(saved.url, '');
+      const meta = await fs.readFile(path.join(root, 'papers', saved.slug, 'meta.yaml'), 'utf8');
+      assert.ok(!meta.includes(paper.url));
+    }
+  });
   await t.test('creating a previewed BibTeX paper uses its first family name for the slug', async () => {
     for (const [author, family] of [['Nguyễn, Văn An', 'nguyen'], ['de la Cruz, Jr., Juan', 'de-la-cruz']]) {
       const source = `@article{x,title={Study by ${family}},author={${author}},year={2025}}`;
