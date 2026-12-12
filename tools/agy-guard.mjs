@@ -9,8 +9,7 @@
 // Mọi lỗi trong script đều trả deny (agy fail-open nếu hook không in ra JSON hợp lệ).
 import fs from 'node:fs';
 import path from 'node:path';
-import dns from 'node:dns/promises';
-import net from 'node:net';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = fs.realpathSync(path.resolve(import.meta.dirname, '../..'));
 const BLOCKED = [path.join(ROOT, 'private'), path.join(ROOT, '.share')];
@@ -47,7 +46,7 @@ function realish(p) {
 }
 
 function checkPath(raw, cwd, write = false) {
-  let p = String(raw).replace(/^file:\/\//, '');
+  let p = (/^file:/i.test(raw) ? fileURLToPath(raw) : String(raw));
   if (p.startsWith('~')) deny('Không được truy cập thư mục home');
   p = realish(path.resolve(cwd, p));
   if (p !== ROOT && !p.startsWith(ROOT + path.sep)) deny(`Chỉ được làm việc trong Wishbench (${p})`);
@@ -71,29 +70,8 @@ function checkArgsPaths(args, cwd, write = false) {
   for (const [k, s] of collectStrings(args)) {
     if (CONTENT_KEY.test(k)) continue;
     if (/(^|\/)(private|\.share)(\/|$)/.test(s)) deny('private/ và .share/ bị cấm theo CLAUDE.md');
-    if (PATH_KEY.test(k) && s && !/^https?:/i.test(s) && (s.includes('/') || s.startsWith('.') || k.match(/path|dir|cwd/i))) checkPath(s, cwd, write);
+    if (PATH_KEY.test(k) && s && !/^https?:/i.test(s) && (s.includes('/') || s.includes(path.sep) || s.startsWith('.') || k.match(/path|dir|cwd/i))) checkPath(s, cwd, write);
   }
-}
-
-function privateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  const v = ip.toLowerCase();
-  if (v.startsWith('::ffff:')) return privateIp(v.slice(7));
-  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80') || v.startsWith('ff');
-}
-
-async function checkUrl(u) {
-  let url;
-  try { url = new URL(u); } catch { deny('URL không hợp lệ'); }
-  if (!['http:', 'https:'].includes(url.protocol)) deny('Chỉ hỗ trợ http(s)');
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  if (/(^|\.)(localhost|local|internal|ts\.net)$/i.test(host)) deny('Không được truy cập máy nội bộ');
-  const addrs = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((a) => a.address);
-  if (!addrs.length || addrs.some(privateIp)) deny('Không được truy cập địa chỉ nội bộ');
 }
 
 function checkCommand(line, cwd) {
@@ -130,7 +108,8 @@ async function decide(input) {
   if (tool === 'read_url_content') {
     const urls = collectStrings(args).map(([, s]) => s).filter((s) => /^[a-z]+:\/\//i.test(s));
     if (!urls.length) deny('Thiếu URL');
-    for (const u of urls) await checkUrl(u);
+    const { publicHttpUrl } = await import('../research-hub/core/net-guard.mjs');
+    for (const u of urls) await publicHttpUrl(u);
     return;
   }
   if (tool === 'run_command') {
@@ -146,7 +125,6 @@ let out;
 try {
   const raw = fs.readFileSync(0, 'utf8');
   const input = JSON.parse(raw);
-  if (process.env.AGY_GUARD_LOG) fs.appendFileSync(process.env.AGY_GUARD_LOG, raw.replace(/\n/g, ' ') + '\n');
   const extra = await Promise.race([decide(input), new Promise((_, j) => setTimeout(() => j(new Deny('Hết thời gian kiểm tra')), 8000))]);
   out = { decision: 'allow', ...(extra || {}) };
 } catch (e) {

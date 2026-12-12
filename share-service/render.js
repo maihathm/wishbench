@@ -1,6 +1,7 @@
 // Dựng trang xem cho file Markdown khi chia sẻ. Dùng chung cho share-service và phần xem trước trong Wishbench.
 // Mọi chữ đều được escape; chỉ giữ link/ảnh http(s).
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../research-hub/public/text.js';
+export { esc };
 
 function inline(t) {
   const codes = [];

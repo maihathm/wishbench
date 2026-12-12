@@ -12,11 +12,13 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<a id="skip" href="#view"></a>
 <header class="top">
+  <button type="button" id="navToggle" aria-controls="workspaceNav" aria-expanded="false"></button>
   <div class="brandrow"><a class="brand" href="#/">Wishbench</a><button type="button" class="themebtn" id="themeBtn" hidden></button></div>
   <button type="button" class="palbtn" id="palBtn" title="Tìm nhanh (Ctrl+K)">Tìm nhanh <kbd>Ctrl K</kbd></button>
   <div class="navlabel">Workspace</div>
-  <nav>
+  <nav id="workspaceNav">
     <a href="#/" data-nav="home">Tổng quan</a>
     <a href="#/library" data-nav="library">Thư viện</a>
     <a href="#/research" data-nav="research">Nghiên cứu</a>
@@ -24,7 +26,7 @@
     <a href="#/tasks" data-nav="tasks">Việc agent</a>
     <a href="#/gpu" data-nav="gpu">GPU</a>
     <a href="#/files" data-nav="files">Tệp</a>
-    <a href="#/memory" data-nav="memory">Memory</a>
+    <a href="#/memory" data-nav="memory">Bộ nhớ</a>
     <a href="#/shares" data-nav="shares">Chia sẻ</a>
     <a href="#/plugins" data-nav="plugins">Tiện ích</a>
     <a href="#/connections" data-nav="connections">Kết nối</a>
@@ -32,9 +34,10 @@
   </nav>
   <span id="agentStatus" class="muted small"></span>
   <div class="usermenu" id="userMenu" hidden></div>
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 </header>
-<main id="view"></main>
-<div id="toast" role="status" aria-live="polite"></div>
+<span id="runStatus" class="sr-only" role="status"></span>
+<main id="view" tabindex="-1"></main>
 <script src="/app.js" type="module"></script>
 </body>
 </html>

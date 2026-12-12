@@ -1,15 +1,33 @@
 // Wishbench: thư viện paper + chat với agent local.
 // Dữ liệu là file thường trong HUB_ROOT (mặc định: thư mục Wishbench), web chỉ đọc/ghi các file đó.
+import { serverTranslator } from './public/server-text.js';
+import { fileVersion } from './core/file-version.mjs';
+import { slugify } from './public/text.js';
 import express from 'express';
 import multer from 'multer';
+import { displayPath, displayFileLinks } from './core/agent-paths.mjs';
+import { agyGuardOk } from './core/agent-guard.mjs';
+import { listEntries } from './core/file-list.mjs';
+import hubPackage from './package.json' with { type: 'json' };
+import { starterNoteCount } from './core/firstrun.mjs';
+import { paperList } from './core/paper-list.mjs';
+import { createInterface } from 'node:readline';
+import { activityMonitor } from './core/background.mjs';
+import { codexNotice, codexStderrError, legacyCodexNotice } from './core/codex-notices.mjs';
+import { chatFileReader } from './core/chat-cache.mjs';
+import { createNamedFile, hasPdfHeader, prepareUploadDir, storeUpload, withStagedFiles } from './core/uploads.mjs';
 import YAML from 'yaml';
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import { reserveRun, workspaceWrites, parseEvents, jsonLines, messageText, turnError, devPrompt, claudeResultError } from './core/runs.mjs';
+import { secureJson } from './core/secure-json.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
-import { spawn, execFileSync, execSync } from 'node:child_process';
+import { isIP } from 'node:net';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { hasCmd, spawnable, badSegment } from './core/platform.mjs';
+import { visitorI18n } from '../share-service/visitor-i18n.js';
 import { shareStore } from '../share-service/links.js';
 import { mdToHtml } from '../share-service/render.js';
 import { versionStore } from '../share-service/versions.js';
@@ -21,13 +39,20 @@ import { pluginManager, PERM_LABEL } from './core/plugins.mjs';
 import { createMarket } from './core/market.mjs';
 import { skillManager } from './core/skills.mjs';
 import { search as searchFiles } from './core/search.mjs';
-import { snapshots } from './core/snapshots.mjs';
+import { paperUrl } from './public/paper-url.js';
+import { normalizeEntries, extractArxivId, extractDoi, citationIndex, writeBibtex, fetchCitation, abstractText } from './core/citations.mjs';
+import { validWikiTarget } from './public/wiki.js';
+import { canWrite, caseOnlyRename, hiddenOrInvalid } from './core/workspace-paths.mjs';
+import { trashStore } from './core/trash.mjs';
+import { snapshots, TRACKED } from './core/snapshots.mjs';
 import { claudeUsage, codexUsage, agyUsage } from './core/usage.mjs';
 import { readLimits as claudeLimits, statuslineState, install as installStatusline, uninstall as uninstallStatusline } from '../tools/claude-statusline.mjs';
 import { gpuStatus } from './core/gpu.mjs';
 import { userStore, sessionStore, failLimiter, newSetupCode, sameCode, parseCookies, SESSION_IDLE_MS } from './core/auth.mjs';
+import { newSecret, otpauth, matchStep, newRecoveryCodes, recoveryHash } from './core/totp.mjs';
+import { auditStore, auditMiddleware, securityChecks } from './core/security.mjs';
 import { secretStore, publicProvider, providerAvailable, KINDS as PROVIDER_KINDS, PROVIDER_RE } from './core/secrets.mjs';
-import { spendLedger, costOf } from './core/spend.mjs';
+import { spendLedger, costOf, runCosts, monthKey } from './core/spend.mjs';
 import { routineStore, due as routineDue, nextSlot } from './core/routines.mjs';
 import { localDay, readPulseItems, seenKeys, pickCandidates, quotas, newsPrompt, emptyNews, checkNews, markPublic, splitFront } from './core/news.mjs';
 import { saveToken } from './core/claude-accounts.mjs';
@@ -39,22 +64,27 @@ import { cliStatus } from './core/connections.mjs';
 import { runApiAgent, testProvider, trimHistory } from './core/api-agent.mjs';
 import zlib from 'node:zlib';
 
+const background = activityMonitor();
 const ROOT = path.resolve(process.env.HUB_ROOT || path.join(import.meta.dirname, '../..'));
+const writes = workspaceWrites(ROOT, TRACKED);
+const fsp = writes.io;
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
 const OWNER = (process.env.HUB_OWNER || '').toLowerCase(); // Tailscale login được phép, để trống = không kiểm tra
 const OWNER_NAME = String(process.env.HUB_OWNER_NAME || '').trim().slice(0, 60); // tên hiện trong lời chào, để trống = không gọi tên
 const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$|^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(:\d+)?$/;
-const HUB_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+const HUB_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 const EXTRA_HOSTS = (process.env.HUB_HOSTS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
 const PAPERS = path.join(ROOT, 'papers');
 const CHATS = path.join(ROOT, 'chats');
 const INBOX = path.join(ROOT, 'inbox');
 const LOG = path.join(ROOT, 'activity.log');
 const SHARE_BASE = (process.env.SHARE_BASE_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '');
+const shareReachable = () => probe(`${(process.env.SHARE_INTERNAL_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '')}/robots.txt`);
 const shares = shareStore(ROOT);
-const shareVersions = versionStore(shares.SHARES);
-const shareComments = commentStore(shares.SHARES);
+const trash = trashStore(ROOT, fsp);
+const shareVersions = versionStore(shares.SHARES, fsp);
+const shareComments = commentStore(shares.SHARES, fsp);
 const MAX_RUNNING = 3;
 const JOB_TIMEOUT_MS = 30 * 60 * 1000;
 // Đăng nhập: tailscale (danh tính từ Tailscale Serve, chỉ HUB_OWNER) | password (tài khoản trong users.json) | none (dev/test).
@@ -62,24 +92,20 @@ const JOB_TIMEOUT_MS = 30 * 60 * 1000;
 const AUTH_MODE = (() => {
   const m = String(process.env.HUB_AUTH || '').trim().toLowerCase();
   if (!m) return OWNER ? 'tailscale' : 'password';
-  if (!['tailscale', 'password', 'none'].includes(m)) { console.error(`HUB_AUTH="${m}" không hợp lệ (tailscale | password | none)`); process.exit(1); }
+  if (!['tailscale', 'password', 'none'].includes(m)) { console.error(`HUB_AUTH="${m}" is invalid (expected tailscale | password | none)`); process.exit(1); }
   return m;
 })();
 const LOOPBACK_HOST = /^(127\.\d+\.\d+\.\d+|localhost|::1|\[::1\])$/;
+const execFileP = promisify(execFile);
 
-for (const d of [PAPERS, CHATS, INBOX]) fs.mkdirSync(d, { recursive: true });
+for (const d of [PAPERS, CHATS, INBOX, path.join(ROOT, 'notes')]) fs.mkdirSync(d, { recursive: true });
+const UPLOAD_TMP = await prepareUploadDir(ROOT);
 
 // ---------- helpers ----------
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const ID_RE = /^[a-z0-9-]{8,40}$/;
 const today = () => new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD theo giờ máy
 const rand = (n = 4) => crypto.randomBytes(n).toString('hex');
-
-function slugify(s) {
-  return String(s || '')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-}
 
 function inside(base, ...parts) {
   const p = path.resolve(base, ...parts);
@@ -93,6 +119,15 @@ function httpError(status, message) {
   return e;
 }
 
+const uploadStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOAD_TMP),
+  filename: (_req, _file, cb) => cb(null, `${process.pid}-${crypto.randomBytes(12).toString('hex')}.upload`),
+});
+const uploadDisk = (limits, opts = {}) => multer({ storage: uploadStorage, limits, ...opts });
+async function uploadData(file) {
+  if (!file?.path) return null;
+  return fsp.readFile(file.path);
+}
 async function writeAtomic(file, data) {
   const tmp = `${file}.${rand()}.tmp`;
   await fsp.writeFile(tmp, data);
@@ -119,7 +154,7 @@ function paperDir(slug) {
 function parseNotes(md) {
   const entries = [];
   let cur = null;
-  for (const line of md.split('\n')) {
+  for (const line of md.split(/\r?\n/)) {
     const h = line.match(/^##\s+(.+)$/);
     if (h) {
       const [date, ...rest] = h[1].split('·').map((s) => s.trim());
@@ -143,7 +178,7 @@ async function readMeta(dir) {
   try { return YAML.parse(await fsp.readFile(path.join(dir, 'meta.yaml'), 'utf8')) || {}; } catch { return null; }
 }
 
-async function readPaper(slug, full = false) {
+async function readPaper(slug, full = false, hasPdf) {
   const dir = paperDir(slug);
   const meta = await readMeta(dir);
   if (!meta) return null;
@@ -156,6 +191,8 @@ async function readPaper(slug, full = false) {
     year: meta.year ?? null,
     venue: meta.venue || '',
     url: meta.url || '',
+    doi: meta.doi || '',
+    arxiv: meta.arxiv || extractArxivId(meta.url || ''),
     tags: Array.isArray(meta.tags) ? meta.tags.map(String) : [],
     status: ['todo', 'reading', 'done'].includes(meta.status) ? meta.status : 'todo',
     star: !!meta.star,
@@ -163,8 +200,9 @@ async function readPaper(slug, full = false) {
     added: meta.added ? String(meta.added) : '',
     last_read: meta.last_read ? String(meta.last_read) : '',
     summary: meta.summary || '',
+    abstract: meta.abstract || '',
     public: meta.public === true,
-    hasPdf: await exists(path.join(dir, 'paper.pdf')),
+    hasPdf: hasPdf ?? await exists(path.join(dir, 'paper.pdf')),
     noteCount: notes.length,
     photoCount: notes.reduce((n, e) => n + e.photos.length, 0),
   };
@@ -172,13 +210,25 @@ async function readPaper(slug, full = false) {
   return p;
 }
 
-async function updateMeta(slug, patch) {
+const listPapers = paperList(PAPERS, SLUG_RE, (slug, hasPdf) => readPaper(slug, false, hasPdf));
+
+const writeLocks = new Map();
+function withWriteLock(id, fn) {
+  const prev = writeLocks.get(id) || Promise.resolve();
+  const p = prev.then(fn, fn);
+  const tail = p.catch(() => {});
+  writeLocks.set(id, tail);
+  tail.then(() => { if (writeLocks.get(id) === tail) writeLocks.delete(id); });
+  return p;
+}
+async function updateMeta(slug, change) {
   const dir = paperDir(slug);
-  const meta = await readMeta(dir);
-  if (!meta) throw httpError(404, 'Không tìm thấy paper');
-  Object.assign(meta, patch);
-  await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta));
-  return meta;
+  return withWriteLock(dir, async () => {
+    const meta = await readMeta(dir);
+    if (!meta) throw httpError(404, 'Không tìm thấy paper');
+    change(meta);
+    await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta));
+  });
 }
 
 async function appendNote(slug, { page, text, photos = [], date }) {
@@ -188,12 +238,12 @@ async function appendNote(slug, { page, text, photos = [], date }) {
   if (text) block += `${text.trim()}\n`;
   for (const ph of photos) block += `\n![${pageLabel}](${ph})\n`;
   await fsp.appendFile(path.join(dir, 'notes.md'), block);
-  const meta = await readMeta(dir);
-  const patch = { last_read: today() };
-  if (meta.status === 'todo' || !meta.status) patch.status = 'reading';
-  const n = parseInt(page, 10);
-  if (Number.isFinite(n)) patch.progress = { ...(meta.progress || {}), page: Math.max(n, meta.progress?.page || 0) };
-  await updateMeta(slug, patch);
+  await updateMeta(slug, meta => {
+    meta.last_read = today();
+    if (meta.status === 'todo' || !meta.status) meta.status = 'reading';
+    const n = parseInt(page, 10);
+    if (Number.isFinite(n)) meta.progress = { ...meta.progress, page: Math.max(n, meta.progress?.page || 0) };
+  });
 }
 
 // ---------- agents ----------
@@ -226,6 +276,25 @@ function refreshAccounts() {
     }
   }
 }
+async function refreshAccountsFresh() {
+  const found = [];
+  for (const [type, file, label] of [['claude', null, 'Claude Code'], ['codex', 'auth.json', 'Codex']]) {
+    let ents = [];
+    try { ents = await fsp.readdir(ACCOUNT_DIRS[type], { withFileTypes: true }); } catch {}
+    for (const e of ents) {
+      if (!e.isDirectory() || !ACCOUNT_RE.test(e.name)) continue;
+      const dir = path.join(ACCOUNT_DIRS[type], e.name);
+      const ok = file ? await exists(path.join(dir, file)) : await exists(path.join(dir, 'oauth-token')) || await exists(path.join(dir, '.credentials.json'));
+      if (ok) found.push([`${type}@${e.name}`, { label: `${label} (${e.name})`, available: AGENTS[type].available, account: e.name }]);
+    }
+  }
+  for (const k of Object.keys(AGENTS)) if (/^(claude|codex)@/.test(k)) delete AGENTS[k];
+  for (const [k, v] of found) AGENTS[k] = v;
+}
+let accountsJob = null;
+function refreshAccountsAsync() {
+  return (accountsJob ||= refreshAccountsFresh().finally(() => { accountsJob = null; }));
+}
 refreshAccounts();
 // Nhà cung cấp API (trang Kết nối) thành agent `api:<id>`. Khóa không bao giờ nằm trong AGENTS.
 const secrets = secretStore();
@@ -256,13 +325,13 @@ function lockGit(env) {
   cfg.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
   return env;
 }
-function agentEnv(agent) {
+async function agentEnv(agent) {
   const env = lockGit({ ...process.env, MYNAS_HUB: '1', MYNAS_MODE: currentMode().value });
   const acc = AGENTS[agent]?.account;
   if (acc && baseAgent(agent) === 'claude') {
     const dir = path.join(CLAUDE_ACCOUNTS, acc);
     env.CLAUDE_CONFIG_DIR = dir;
-    try { env.CLAUDE_CODE_OAUTH_TOKEN = fs.readFileSync(path.join(dir, 'oauth-token'), 'utf8').trim(); } catch { delete env.CLAUDE_CODE_OAUTH_TOKEN; }
+    try { env.CLAUDE_CODE_OAUTH_TOKEN = (await fsp.readFile(path.join(dir, 'oauth-token'), 'utf8')).trim(); } catch { delete env.CLAUDE_CODE_OAUTH_TOKEN; }
     delete env.ANTHROPIC_API_KEY;
   }
   if (acc && baseAgent(agent) === 'codex') {
@@ -301,18 +370,6 @@ const AGY_SETTINGS = JSON.stringify({
   },
 });
 
-// Chạy đúng lệnh hook trong .agents/hooks.json với một yêu cầu đọc private/; phải nhận "deny".
-// Nếu hook hỏng (đổi node, sửa file), agy sẽ chạy không có guard, nên chặn luôn.
-function agyGuardOk() {
-  try {
-    const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, '.agents', 'hooks.json'), 'utf8'));
-    const command = hooks['mynas-hub-guard'].PreToolUse[0].hooks[0].command;
-    const input = JSON.stringify({ toolCall: { name: 'read_file', args: { Path: path.join(ROOT, 'private', 'x') } }, cwd: ROOT });
-    const out = execSync(command, { input, env: { ...process.env, MYNAS_HUB: '1' }, cwd: path.join(ROOT, '.agents'), timeout: 10000, windowsHide: true });
-    return JSON.parse(out.toString()).decision === 'deny';
-  } catch { return false; }
-}
-
 // Trả về [lệnh, tham số, nội dung stdin]. model/effort (đã kiểm tra) là phần tử argv riêng, không qua shell.
 function agentCommand(agent, session, prompt, { model = null, effort = null } = {}) {
   const extra = modelArgs(agentKind(agent), model, effort);
@@ -341,7 +398,7 @@ function short(v, n = 140) {
 }
 
 function rel(p) {
-  return typeof p === 'string' ? p.replace(ROOT + path.sep, '') : p;
+  return displayPath(ROOT, p);
 }
 
 function toolDetail(name, input = {}) {
@@ -386,18 +443,22 @@ function parseAgentLine(agent, obj, job) {
     }
     if (obj.type === 'result') {
       if (obj.session_id) job.session = obj.session_id;
-      if (obj.is_error && obj.result !== job.lastText) out.push({ t: 'error', text: obj.result || obj.subtype || 'Agent báo lỗi' });
+      const error = claudeResultError(obj, job);
+      if (error) out.push(error);
       // Chi phí của lượt này. Với tài khoản gói (Pro/Max) đây là giá tương đương theo API, không phải tiền bị trừ.
       const u = obj.usage || {};
-      const usd = Number(obj.total_cost_usd);
+      const usd = obj.total_cost_usd;
       if (u.input_tokens || u.output_tokens || usd > 0) out.push({ t: 'usage', input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, ...(usd >= 0 && Number.isFinite(usd) ? { usd: Math.round(usd * 1e6) / 1e6, est: true } : {}) });
     }
     // Claude Code báo trạng thái giới hạn gói (5 giờ / tuần): giữ lại để cảnh báo trước khi hết.
     if (obj.type === 'rate_limit_event' && obj.rate_limit_info && typeof obj.rate_limit_info === 'object') {
       const q = quotaInfo(obj.rate_limit_info);
+      if (q?.status === 'rejected') job.quotaRejected = true;
       if (q && JSON.stringify(q) !== JSON.stringify(job.quota || null)) { job.quota = q; usageDirty(); out.push({ t: 'quota', ...q }); }
     }
   } else if (baseAgent(agent) === 'codex') {
+    const notice = codexNotice(obj);
+    if (notice) return [{ t: 'cli-notice', text: notice }];
     if (obj.type === 'thread.started' && obj.thread_id) job.session = obj.thread_id;
     if (obj.type === 'item.completed' && obj.item) {
       const it = obj.item;
@@ -415,7 +476,11 @@ function parseAgentLine(agent, obj, job) {
     if (obj.type === 'turn.failed' || obj.type === 'error') {
       const msg = obj.error?.message || obj.message || 'Codex báo lỗi';
       // Thông báo kết nối lại tạm thời: không hiện thành lỗi, chỉ giữ thông báo cuối cùng.
-      if (!/^(Reconnecting|Falling back)/.test(msg) && msg !== job.lastError) { job.lastError = msg; out.push({ t: 'error', text: msg }); }
+      const terminal = obj.type === 'turn.failed';
+      if ((terminal || !/^(Reconnecting|Falling back)/.test(msg)) && msg !== job.lastError) {
+        job.lastError = msg;
+        out.push({ t: 'error', text: msg, ...(terminal || obj.error?.message ? { terminal: true } : {}) });
+      }
     }
   } else if (agent === 'agy') {
     if (obj.event === 'init' && obj.conversation_id) job.session = obj.conversation_id;
@@ -429,7 +494,7 @@ function parseAgentLine(agent, obj, job) {
         if (u.state !== 'ACTIVE' && st.text.trim() && !st.shown) {
           st.shown = true;
           // agy chèn link file:///đường/dẫn/tuyệt/đối, không mở được trên web: đổi thành `đường/dẫn/tương/đối`.
-          const text = st.text.trim().replace(/\[([^\]]*)\]\(file:\/\/([^)\s]+)\)/g, (_, label, p) => '`' + rel(decodeURI(p)) + '`');
+          const text = displayFileLinks(ROOT, st.text.trim());
           job.lastText = text;
           out.push({ t: 'text', text });
         }
@@ -450,8 +515,9 @@ function parseAgentLine(agent, obj, job) {
 }
 
 // ---------- chats ----------
+let shuttingDown = false;
 const running = new Map(); // chatId -> { proc, listeners:Set, session }
-const listeners = new Map(); // chatId -> Set(res)
+const listeners = new Map(); // chatId -> Set(send)
 
 const chatMetaPath = (id) => inside(CHATS, `${id}.json`);
 const chatEventsPath = (id) => inside(CHATS, `${id}.jsonl`);
@@ -465,27 +531,57 @@ async function readChat(id) {
   try { return JSON.parse(await fsp.readFile(chatMetaPath(id), 'utf8')); } catch { return null; }
 }
 
+const readMetaFile = chatFileReader(JSON.parse, null);
+const readEventFile = chatFileReader(parseEvents, []);
+const cachedChatMeta = id => readMetaFile(chatMetaPath(id));
+async function readEvents(id) {
+  const events = await readEventFile(chatEventsPath(id));
+  // Classify legacy records on read without renumbering SSE cursors or branch points.
+  if (events.some(legacyCodexNotice) && baseAgent((await cachedChatMeta(id))?.agent || '') === 'codex') {
+    for (const e of events) {
+      const notice = legacyCodexNotice(e);
+      if (notice) Object.assign(e, { t: 'cli-notice', text: notice });
+    }
+  }
+  return events;
+}
+
+function localizedChat(chat, lang) {
+  if (!lang || !chat.branchOf || chat.branchOf.suffix === null) return chat;
+  // Older branches stored the Vietnamese suffix without recording it separately.
+  const suffix = chat.branchOf.suffix ?? '(nhánh)';
+  if (!chat.title.endsWith(' ' + suffix)) return chat;
+  const { __ } = visitorI18n(lang);
+  return { ...chat, title: chat.title.slice(0, -suffix.length) + __("(nhánh)") };
+}
+
+async function visibleChats(user, lang) {
+  const files = await fsp.readdir(CHATS, { withFileTypes: true });
+  const chats = await Promise.all(files.filter(f => f.isFile() && f.name.endsWith('.json')).map(async f => {
+    const id = f.name.slice(0, -5);
+    const c = await cachedChatMeta(id);
+    return c?.id === id && (user.role === 'owner' || (user.name && c.user === user.name)) ? c : null;
+  }));
+  return chats.filter(Boolean).map(c => localizedChat(c, lang));
+}
+async function searchWorkspace(user, query, options) {
+  const chatIds = user.role === 'owner' ? undefined : new Set((await visibleChats(user)).map(c => c.id));
+  return background.run('search', () => searchFiles(ROOT, query, { ...options, chatIds }));
+}
+
+
 // Mọi lần ghi file chat đi qua một khóa theo từng chat. Hàng đợi tin nhắn (queue, queuePaused) chỉ đổi qua
 // updateQueue; saveChat luôn giữ bản hàng đợi đang có trên đĩa, để bản chat cũ trong bộ nhớ không ghi đè mất tin đã xếp.
-const chatLocks = new Map();
-function withChatLock(id, fn) {
-  const prev = chatLocks.get(id) || Promise.resolve();
-  const p = prev.then(fn, fn);
-  const tail = p.catch(() => {});
-  chatLocks.set(id, tail);
-  tail.then(() => { if (chatLocks.get(id) === tail) chatLocks.delete(id); });
-  return p;
-}
 const QUEUE_KEYS = ['queue', 'queuePaused'];
 async function saveChat(chat) {
-  await withChatLock(chat.id, async () => {
+  await withWriteLock(chat.id, async () => {
     const disk = await readChat(chat.id);
     if (disk) for (const k of QUEUE_KEYS) { if (k in disk) chat[k] = disk[k]; else delete chat[k]; }
     await writeAtomic(chatMetaPath(chat.id), JSON.stringify(chat, null, 2));
   });
 }
 async function updateQueue(id, fn) {
-  return withChatLock(id, async () => {
+  return withWriteLock(id, async () => {
     const chat = await readChat(id);
     if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
     chat.queue = Array.isArray(chat.queue) ? chat.queue : [];
@@ -496,21 +592,29 @@ async function updateQueue(id, fn) {
   });
 }
 
-async function readEvents(id) {
-  try {
-    return (await fsp.readFile(chatEventsPath(id), 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  } catch { return []; }
+async function eventFile(id) {
+  try { return await fsp.readFile(chatEventsPath(id), 'utf8'); }
+  catch (e) { if (e.code === 'ENOENT') return ''; throw e; }
 }
 
-// Mỗi sự kiện có số thứ tự `n` để trình duyệt bỏ bản trùng khi vừa phát lại vừa nhận trực tiếp.
+const notices = [];
 const eventSeq = new Map();
-async function pushEvent(id, ev) {
-  if (!eventSeq.has(id)) eventSeq.set(id, (await readEvents(id)).length);
-  ev.n = eventSeq.get(id);
-  eventSeq.set(id, ev.n + 1);
-  ev.ts = ev.ts || new Date().toISOString();
-  await fsp.appendFile(chatEventsPath(id), JSON.stringify(ev) + '\n');
-  for (const res of listeners.get(id) || []) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+function pushEvent(id, ev) {
+  return withWriteLock(id, async () => {
+    let prefix = '', next = eventSeq.get(id);
+    if (next === undefined) {
+      const raw = await eventFile(id);
+      next = parseEvents(raw).length;
+      if (raw && !raw.endsWith('\n')) prefix = '\n';
+    }
+    ev.n = next;
+    ev.ts ||= new Date().toISOString();
+    const line = JSON.stringify(ev);
+    await fsp.appendFile(chatEventsPath(id), prefix + line + '\n');
+    readEventFile.invalidate(chatEventsPath(id));
+    eventSeq.set(id, ev.n + 1);
+    for (const send of listeners.get(id) || []) send(`data: ${line}\n\n`);
+  });
 }
 
 async function createChat({ agent = 'claude', context = '', title = '', kind = 'chat', user = null, model = null, effort = null }) {
@@ -535,10 +639,7 @@ function buildPrompt(chat, text, memo = '') {
     ? `[Ngữ cảnh: người dùng đang mở paper ở papers/${chat.context}/ (meta.yaml, notes.md, paper.pdf nếu có, photos/). Đọc các file này khi cần. Tuân theo CLAUDE.md.]\n\n`
     : '[Ngữ cảnh: toàn bộ không gian Wishbench. Tuân theo CLAUDE.md.]\n\n';
   const mem = memo ? `[Memory của người dùng (memory/MEMORY.md, đã được người dùng duyệt). Dùng làm bối cảnh; đề xuất ghi nhớ mới thì ghi vào memory/_proposed/ theo CLAUDE.md.]\n${memo}\n[Hết memory]\n\n` : '';
-  const dev = currentMode().value === 'dev'
-    ? '[Chế độ DEV (chủ Hub đã bật): được sửa mã trong apps/, chạy test (node, npm test), rồi commit và push đúng lệnh `git -C apps push origin main` sau khi test xanh. Không push site/, không push --force, không đọc private/ hay .share/. Ghi rõ đã đổi gì.]\n\n'
-    : '';
-  return mem + dev + head + text;
+  return mem + devPrompt(currentMode().value) + head + text;
 }
 
 // Kết thúc một lần chạy (CLI hoặc API): chụp sau, sự kiện changes + chờ xem, lưu chat, báo lỗi/dừng, nhật ký.
@@ -548,40 +649,62 @@ async function finishJob(chat, job, { stopped = false, error = null, failed = fa
   if (job.model) fresh.lastModel = job.model; // model đã chạy lần này (hiện trên thẻ ở bảng việc)
   fresh.updated = new Date().toISOString();
   if (update) update(fresh);
-  if (job.before) {
-    try {
-      const after = await snaps.snap(`sau ${chat.id}`);
+  const interrupted = shuttingDown || job.interrupted;
+  let savedSummary = false;
+  try {
+    async function capture() {
+      const omitted = job.rehearse ? await snaps.uncovered() : null;
+      const after = await captureSnapshot(`sau ${chat.id}`, omitted);
       const files = await snaps.changes(job.before, after);
-      if (files.length) {
-        // Việc khác chạy cùng lúc thì diff có thể lẫn thay đổi của nó.
-        const overlap = [...running.keys()].some((k) => k !== chat.id);
-        if (job.rehearse && !overlap && files.length <= 300) {
-          // Cất thay đổi: đưa file về như trước lần chạy (bản agent để lại vẫn nằm trong kho chụp để áp dụng sau).
-          const out = await snaps.revert(job.before, after, files.map((f) => f.path), { trash: path.join(ROOT, '.trash/agent-undo') });
-          await pushEvent(chat.id, { t: 'rehearsal', before: job.before, after, files, stashed: out.done, conflicts: out.conflicts });
-        } else {
-          if (job.rehearse) await pushEvent(chat.id, { t: 'error', text: overlap ? 'Không diễn tập được vì có việc khác chạy cùng lúc; thay đổi được giữ như lần chạy thường' : 'Quá nhiều file để diễn tập; thay đổi được giữ như lần chạy thường' });
-          await pushEvent(chat.id, { t: 'changes', before: job.before, after, files: files.slice(0, 300), more: Math.max(0, files.length - 300), overlap });
-          fresh.review = 'pending';
+      savedSummary = !!job.summary && files.some(f => f.path === job.summary && ['A', 'M'].includes(f.status)) &&
+        (await fsp.lstat(inside(ROOT, job.summary)).catch(() => null))?.isFile();
+      if (job.rehearse && !interrupted) {
+        // The public share service can edit these files in a separate process.
+        const shared = new Set((await shares.load()).filter(x => x.editable).map(x => 'shares/' + x.artifact));
+        const plan = snaps.rehearsalPlan(files, job.uncovered, omitted, p => writes.touched(p), shared);
+        if (plan.files.length || plan.uncovered.length || plan.removed.length) {
+          // Save the agent version before moving any files. Recovery can offer that version
+          // even if the Hub is killed halfway through the stash.
+          const review = { before: job.before, after, ...plan };
+          await pushEvent(chat.id, { t: 'rehearsal-prepared', ...review });
+          const out = await writes.asAgent(() => snaps.revert(job.before, after, plan.files.map(f => f.path), { trash: path.join(ROOT, '.trash/agent-undo') }));
+          await pushEvent(chat.id, { t: 'rehearsal', ...review, stashed: out.done, conflicts: out.conflicts });
         }
+      } else if (files.length) {
+        await pushEvent(chat.id, { t: 'changes', before: job.before, after, files: files.slice(0, 300), more: Math.max(0, files.length - 300), overlap: !!job.overlap });
+        fresh.review = 'pending';
       }
-    } catch (e) { console.error('snapshot:', e.message); }
-  }
-  // Lỗi trong lúc chạy (kể cả agent báo lỗi mà vẫn thoát mã 0, ví dụ hết quota) thì hàng đợi phải dừng lại.
-  const runErrors = (await readEvents(chat.id)).filter((e) => e.t === 'error' && e.ts >= job.started).map((e) => e.text || '');
-  if (error) runErrors.push(error);
-  const pause = stopped ? 'stopped' : failed || runErrors.length ? (runErrors.some((t) => LIMIT_RE.test(t)) ? 'quota' : 'error') : null;
-  // Lưu chat (review, session…) trước khi báo hết chạy, để ai thấy running=false cũng đọc được trạng thái mới.
-  try { await saveChat(fresh); } finally { running.delete(chat.id); }
-  if (stopped) await pushEvent(chat.id, { t: 'error', text: 'Đã dừng agent' });
-  else if (error) await pushEvent(chat.id, { t: 'error', text: error });
+    }
+    if (job.before) {
+      if (job.rehearse) await writes.stash(capture);
+      else await capture();
+    }
+  } catch (e) { error = e.message; failed = true; }
+  const evs = await readEvents(chat.id);
+  const errors = evs.slice(evs.findLastIndex(e => e.t === 'user') + 1).filter(e => e.t === 'error');
+  if (interrupted) error = 'Lượt chạy bị gián đoạn khi Hub khởi động lại';
+  else if (stopped) error = 'Đã dừng agent';
+  else if (job.quotaRejected && !errors.length && !error) error = 'Agent hết quota';
+  const pause = interrupted ? 'restart' : stopped ? 'stopped' : job.quotaRejected || LIMIT_RE.test([error, ...errors.map(e => e.text)].join(' ')) ? 'quota' : failed || error || errors.length ? 'error' : null;
+  const outcome = interrupted ? 'interrupted' : stopped ? 'stopped' : pause ? 'failed' : 'success';
+  if (error) await pushEvent(chat.id, { t: 'error', text: error });
   if (pause) {
-    const paused = await updateQueue(chat.id, (c) => { if (c.queue.length) c.queuePaused = pause; return !!c.queue.length; }).catch(() => false);
-    if (paused) await queueChanged(chat.id);
+    await updateQueue(chat.id, c => { if (c.queue.length) c.queuePaused = pause; });
+    await queueChanged(chat.id);
   }
-  await pushEvent(chat.id, { t: 'state', state: 'idle' });
-  if (fresh.kind === 'task') await appendLog(AGENTS[chat.agent]?.label || chat.agent, `Xong việc: ${fresh.title}${failed || stopped ? ' (lỗi)' : ''}`);
-  if (!pause) kickQueue(chat.id).catch((e) => console.error('queue:', e.message));
+  if (savedSummary && !pause) {
+    fresh.summary = { path: job.summary, at: fresh.updated };
+    await pushEvent(chat.id, { t: 'summary', summary: fresh.summary });
+  }
+  fresh.lastRun = { id: job.id, outcome, at: fresh.updated };
+  await saveChat(fresh);
+  await pushEvent(chat.id, { t: 'state', state: 'idle', ...fresh.lastRun });
+  await activeRuns.update(d => { delete d.runs[chat.id]; });
+  notices.push({ ...fresh.lastRun, chat: chat.id, title: fresh.title, user: fresh.user, review: fresh.review === 'pending' || !!job.rehearse });
+  if (notices.length > 128) notices.shift();
+  releaseJob(chat.id, job);
+  if (fresh.kind === 'task') await appendLog(AGENTS[chat.agent]?.label || chat.agent, `Xong việc: ${fresh.title}${pause ? ' (lỗi)' : ''}`);
+  if (!pause && !shuttingDown) kickQueue(chat.id).catch(e => console.error('queue:', e.message));
 }
 
 // ---------- hàng đợi tin nhắn của một cuộc chat ----------
@@ -593,12 +716,12 @@ function queueState(chat) {
 }
 async function queueChanged(id) {
   const st = queueState(await readChat(id));
-  for (const res of listeners.get(id) || []) res.write(`event: queue\ndata: ${JSON.stringify(st)}\n\n`);
+  for (const send of listeners.get(id) || []) send(`event: queue\ndata: ${JSON.stringify(st)}\n\n`);
   return st;
 }
 // Kiểm tra và dựng prompt cho một tin người dùng (dùng chung cho gửi ngay và gửi từ hàng đợi).
 async function prepareUserMessage(chat, rawText, rawImages, rawFiles) {
-  let text = String(rawText || '').trim().slice(0, 20000);
+  const text = messageText(rawText);
   const images = (Array.isArray(rawImages) ? rawImages : []).slice(0, 4).map(String);
   const files = (Array.isArray(rawFiles) ? rawFiles : []).slice(0, FILE_MAX_COUNT).map(String);
   for (const n of images) if (!IMG_NAME.test(n) || !(await exists(path.join(chatFilesDir(chat.id), n)))) throw httpError(400, 'Ảnh đính kèm không hợp lệ');
@@ -672,105 +795,154 @@ async function startApiJob(chat, text, job, userText) {
   const provider = saved && chat.model ? { ...saved, model: chat.model } : saved;
   const ac = new AbortController();
   job.proc = { kill: () => ac.abort() };
+  if (job.cancelled) ac.abort();
   job.model = provider?.model || null;
   await pushEvent(chat.id, { t: 'state', state: 'running', model: job.model });
   const timer = setTimeout(() => ac.abort(), JOB_TIMEOUT_MS);
   let queue = Promise.resolve();
-  const emit = (ev) => { queue = queue.then(() => pushEvent(chat.id, ev)).catch((e) => console.error('pushEvent:', e.message)); };
+  const partial = [];
+  const billed = { input: 0, output: 0, reported: true, usd: null };
+  let calls = 0;
+  const emit = (ev) => { if (ev.t === 'text') partial.push(ev.text); queue = queue.then(() => pushEvent(chat.id, ev)).catch((e) => console.error('pushEvent:', e.message)); };
   const label = AGENTS[chat.agent]?.label || chat.agent;
   (async () => {
     let res = null, err = null;
     try {
       if (!provider || !providerAvailable(provider)) throw new Error('Kết nối API này không còn hoặc chưa có khóa');
       const history = [...(chat.apiHistory || []), { role: 'user', text: buildPrompt(chat, text, '') }];
-      res = await runApiAgent({ provider, system: await apiSystemPrompt(), history, signal: ac.signal, emit, label, deps: apiDeps });
+      const system = await apiSystemPrompt();
+      res = await writes.asAgent(() => runApiAgent({
+        provider, system, history, signal: ac.signal, emit, label, deps: { ...apiDeps, search: q => searchWorkspace({ name: chat.user }, q, { limit: 20 }) },
+        beforeCall: async () => { ac.signal.throwIfAborted(); await spend.checkBudget(await secrets.get(saved.id)); },
+        onUsage: async (usage, call) => {
+          const usd = usage ? costOf(saved, usage.input, usage.output) : null;
+          const entry = { ...usage, usd, reported: !!usage, model: provider.model, provider: saved.id, chat: chat.id, run: job.id, call };
+          await spend.add(entry);
+          calls++;
+          billed.input += usage?.input || 0;
+          billed.output += usage?.output || 0;
+          if (usd != null) billed.usd = (billed.usd || 0) + usd;
+          if (!usage) billed.reported = false;
+        },
+      }));
     } catch (e) { err = e; }
     clearTimeout(timer);
     await queue;
-    if (res?.usage && (res.usage.input || res.usage.output)) {
-      const usd = costOf(saved, res.usage.input, res.usage.output);
-      await pushEvent(chat.id, { t: 'usage', input: res.usage.input, output: res.usage.output, ...(usd != null ? { usd } : {}) });
-      await spend.add({ provider: saved.id, model: provider.model, input: res.usage.input, output: res.usage.output, usd: usd || 0 }).catch((e) => console.error('spend:', e.message));
-    }
+    if (calls) await pushEvent(chat.id, { t: 'usage', ...billed, model: provider.model });
     const stopped = ac.signal.aborted;
     await finishJob(chat, job, {
-      stopped, failed: !!err, error: err && !stopped ? `${label}: ${err.message}` : null,
+      stopped, failed: !!err, error: err && !stopped ? (err.status === 402 ? err.message : `${label}: ${err.message}`) : null,
       update: (fresh) => {
-        const answer = res ? `${res.text || ''}${res.used.length ? `\n\n[Đã dùng công cụ: ${res.used.slice(0, 30).join('; ')}${res.used.length > 30 ? '; …' : ''}]` : ''}`.trim() : '';
+        const answer = res ? `${res.text || ''}${res.used.length ? `\n\n[Đã dùng công cụ: ${res.used.slice(0, 30).join('; ')}${res.used.length > 30 ? '; …' : ''}]` : ''}`.trim() : partial.join('');
         fresh.apiHistory = trimHistory([...(fresh.apiHistory || []), { role: 'user', text: userText }, ...(answer ? [{ role: 'assistant', text: answer }] : [])]);
       },
     });
   })().catch((e) => console.error('api agent:', e));
 }
 
-async function sendMessage(chat, text, { display, images, files, rehearse = false } = {}) {
-  if (running.has(chat.id)) throw httpError(409, 'Agent đang làm việc trong cuộc trò chuyện này');
-  if (running.size >= MAX_RUNNING) throw httpError(429, 'Đang có quá nhiều việc chạy cùng lúc, thử lại sau');
+async function sendMessage(chat, text, { display, images, files, rehearse = false, summary = null } = {}) {
+  if (shuttingDown) throw httpError(503, 'Hub đang khởi động lại');
+  const job = { id: rand(12), summary, proc: null, session: chat.session, before: null, started: new Date().toISOString(), model: chat.model || null, effort: chat.effort || null, rehearse };
+  reserveRun(running, chat.id, job, MAX_RUNNING);
+  if (rehearse) writes.start();
+  try {
+    await launchJob(chat, text, { display, images, files, rehearse }, job);
+  } catch (error) {
+    if (job.recorded) await finishJob(chat, job, { failed: true, error: error.message });
+    else releaseJob(chat.id, job);
+    throw error;
+  }
+}
+
+function cancelJob(job) {
+  job.cancelled = true;
+  if (job.proc?.connected) job.proc.send('stop', () => {});
+  else job.proc?.kill('SIGTERM');
+}
+
+function releaseJob(id, job) {
+  if (job.rehearse) writes.stop();
+  running.delete(id);
+}
+
+async function launchJob(chat, text, { display, images, files, rehearse }, job) {
   const api = isApiAgent(chat.agent);
   if (api) await refreshApiAgents();
   if (!AGENTS[chat.agent]?.available) throw httpError(400, api ? `${AGENTS[chat.agent]?.label || chat.agent} chưa sẵn sàng (thiếu khóa hoặc đã bị gỡ ở trang Kết nối)` : `${AGENTS[chat.agent]?.label || chat.agent} chưa được cài trên PC lab`);
-  if (chat.agent === 'agy' && !agyGuardOk()) throw httpError(500, 'Hook bảo vệ của Antigravity (.agents/hooks.json) không hoạt động, không chạy để tránh lộ private/');
+  if (chat.agent === 'agy' && !(await agyGuardOk(ROOT))) throw httpError(500, 'Hook bảo vệ của Antigravity (.agents/hooks.json) không hoạt động, không chạy để tránh lộ private/');
   // Hạn mức tháng của kết nối API: đã chạm thì không gọi API nữa (nâng hạn mức ở Kết nối).
   if (api) {
     const p = await secrets.get(chat.agent.slice(4));
-    const used = p?.capMonth > 0 ? (await spend.month())[p.id]?.usd || 0 : 0;
-    if (p?.capMonth > 0 && used >= p.capMonth) throw httpError(402, `Kết nối ${p.id} đã chạm hạn mức tháng ($${used.toFixed(2)} / $${p.capMonth}). Nâng hạn mức ở Kết nối nếu muốn chạy tiếp.`);
+    await spend.checkBudget(p);
   }
 
+  if (job.rehearse) job.uncovered = await snaps.uncovered();
+  job.before = await captureSnapshot(`trước ${chat.id}`, job.uncovered);
+  await activeRuns.update(d => { d.runs[chat.id] = { id: job.id, before: job.before, started: job.started }; });
+  job.recorded = true;
   // Nhánh mới: tin đầu tiên kèm bản tóm các lượt trước (chỉ gửi cho agent, không hiện trong chat).
   if (chat.preamble) { display = display || text; text = chat.preamble + text; delete chat.preamble; }
   // Diễn tập: agent làm như thật, xong Hub cất các thay đổi file lại để người dùng xem rồi Áp dụng hoặc Bỏ.
   if (rehearse) { display = display || text; text = `[Chế độ diễn tập: cứ làm như thật trong workspace; khi xong, Hub cất các thay đổi file lại để người dùng xem và chọn Áp dụng hoặc Bỏ. Không chạy lệnh có tác dụng ra ngoài workspace (gửi mạng, push, cài đặt).]\n\n${text}`; }
-  await pushEvent(chat.id, { t: 'user', text: display || text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}), ...(rehearse ? { rehearse: true } : {}) });
+  await pushEvent(chat.id, { t: 'user', run: job.id, text: display || text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}), ...(rehearse ? { rehearse: true } : {}) });
   if (chat.title === 'Cuộc trò chuyện mới') chat.title = (display || text).slice(0, 60);
   chat.updated = new Date().toISOString();
   await saveChat(chat);
 
-  const job = { proc: null, session: chat.session, before: null, started: new Date().toISOString(), model: chat.model || null, effort: chat.effort || null, rehearse };
-  running.set(chat.id, job);
-  // Chụp trước khi chạy để sau đó xem được agent đã đổi gì và hoàn tác từng file.
-  try { job.before = await snaps.snap(`trước ${chat.id}`); } catch (e) { console.error('snapshot:', e.message); }
+  if (job.cancelled) return finishJob(chat, job, { stopped: true });
   if (api) return startApiJob(chat, text, job, display || text);
 
   // Phiên mới: kèm mục lục memory để mọi agent (kể cả Codex, agy) có cùng bối cảnh về người dùng.
   let cmd, args, stdin;
-  try {
+  {
     const memo = chat.session ? '' : await mem.indexText();
     // Đổi model giữa chừng: lần resume sau chạy với model mới (cờ được đưa lại mỗi lần).
     [cmd, args, stdin] = agentCommand(chat.agent, chat.session, buildPrompt(chat, text, memo), { model: chat.model, effort: chat.effort });
-  } catch (e) { running.delete(chat.id); throw e; }
+  }
   // MYNAS_HUB=1 bật hook guard của agy (xem .agents/hooks.json).
-  let proc;
-  try { [cmd, args] = spawnable(cmd, args); proc = spawn(cmd, args, { cwd: ROOT, env: agentEnv(chat.agent), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); }
-  catch (e) { running.delete(chat.id); throw httpError(500, e.message); }
-  job.proc = proc;
-  await pushEvent(chat.id, { t: 'state', state: 'running', model: chat.model || null, ...(chat.effort ? { effort: chat.effort } : {}) });
-
-  proc.stdin.end(stdin);
-  const timer = setTimeout(() => proc.kill('SIGTERM'), JOB_TIMEOUT_MS);
-
-  let buf = '';
-  let stderr = '';
-  let queue = Promise.resolve();
-  proc.stdout.on('data', (d) => {
-    buf += d;
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (!line.startsWith('{')) continue;
-      let obj;
-      try { obj = JSON.parse(line); } catch { continue; }
-      for (const ev of parseAgentLine(chat.agent, obj, job)) queue = queue.then(() => pushEvent(chat.id, ev));
-    }
+  const env = await agentEnv(chat.agent);
+  if (job.cancelled) return finishJob(chat, job, { stopped: true });
+  [cmd, args] = spawnable(cmd, args);
+  const proc = spawn(process.execPath, [path.join(import.meta.dirname, 'core/run-child.mjs'), cmd, ...args], {
+    cwd: ROOT, env, stdio: ['pipe', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
-  proc.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
+  job.proc = proc;
+  let queue = pushEvent(chat.id, { t: 'state', state: 'running', model: chat.model || null, ...(chat.effort ? { effort: chat.effort } : {}) });
+  let stderr = '';
+  const timer = setTimeout(() => cancelJob(job), JOB_TIMEOUT_MS);
+  let seenNotices;
+  const emit = ev => {
+    queue = queue.then(async () => {
+      if (ev.t === 'cli-notice') {
+        seenNotices ??= new Set((await readEvents(chat.id)).filter(e => e.t === 'cli-notice').map(e => e.text));
+        if (seenNotices.has(ev.text)) return;
+        seenNotices.add(ev.text);
+      }
+      await pushEvent(chat.id, ev);
+    });
+  };
+  const lines = jsonLines(obj => {
+    for (const ev of parseAgentLine(chat.agent, obj, job)) emit(ev);
+  });
+  proc.stdout.on('data', d => lines.write(d));
+  proc.stdout.on('end', () => lines.end());
+  proc.stdin.on('error', e => { if (e.code !== 'EPIPE') stderr = e.message; });
+  proc.stdin.end(stdin);
+  if (baseAgent(chat.agent) === 'codex') {
+    createInterface({ input: proc.stderr, crlfDelay: Infinity }).on('line', line => {
+      const notice = codexNotice(line);
+      if (notice) return emit({ t: 'cli-notice', text: notice });
+      const error = codexStderrError(line);
+      if (error) emit({ t: 'cli-error', text: error });
+      stderr = (stderr + line + '\n').slice(-4000);
+    });
+  } else proc.stderr.on('data', d => { stderr = (stderr + d).slice(-4000); });
 
   proc.on('close', (code, signal) => {
     clearTimeout(timer);
     queue = queue.then(() => finishJob(chat, job, {
-      stopped: !!signal, failed: !!code,
-      error: !signal && code !== 0 ? `Agent thoát với mã ${code}. ${stderr.trim().split('\n').slice(-3).join(' ')}` : null,
+      stopped: !!job.cancelled, failed: !!code || !!signal,
+      error: signal && !job.cancelled ? `Agent: ${signal}` : !signal && code !== 0 ? `Agent thoát với mã ${code}. ${stderr.trim().split('\n').slice(-3).join(' ')}` : null,
     }));
   });
   proc.on('error', (err) => {
@@ -837,32 +1009,45 @@ const PUBLIC_FILES = new Set(['/', ...fs.readdirSync(PUBLIC, { withFileTypes: tr
 const AUTH_OPEN = new Set(['POST /api/auth/login', 'POST /api/auth/setup', 'POST /api/auth/logout', 'GET /api/auth/me']);
 const users = AUTH_MODE === 'password' ? userStore() : null;
 const sessions = AUTH_MODE === 'password' ? sessionStore() : null;
-const loginFails = failLimiter({ max: 5, lockMs: 15 * 60e3 });
+const loginFails = failLimiter({ max: 5, lockMs: 15 * 60e3 }); // theo địa chỉ
+const nameFails = failLimiter({ max: 20, lockMs: 15 * 60e3 }); // theo tên đăng nhập, cộng mọi địa chỉ (dò từ nhiều máy)
+const audit = auditStore();
 let setupCode = null;
 async function ensureSetupCode() {
   if (AUTH_MODE !== 'password' || setupCode) return;
   if (await users.hasOwner()) return;
   setupCode = newSetupCode();
   // In một lần ra log của máy chủ: ai đọc được log (chủ máy) mới tạo được tài khoản chủ.
-  console.log(`\n[Wishbench] No owner yet. One-time setup code / Mã thiết lập (dùng một lần): ${setupCode}\n  Open the Hub in a browser and enter it, or: node apps/tools/hub-user.mjs add <name> --owner\n`);
+  console.log(`\n[Wishbench] No owner yet. One-time setup code: ${setupCode}\n  Open the Hub in a browser and enter it, or: node apps/tools/hub-user.mjs add <name> --owner\n`);
 }
 // Sau proxy trên chính máy này (Tailscale Serve, Caddy…) thì lấy địa chỉ do proxy gần nhất thêm vào X-Forwarded-For.
 function clientIp(req) {
   const ra = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   const xff = String(req.get('x-forwarded-for') || '');
-  if (xff && LOOPBACK_HOST.test(ra)) return xff.split(',').map((x) => x.trim()).filter(Boolean).pop() || ra;
+  if (xff && LOOPBACK_HOST.test(ra)) {
+    const forwarded = xff.split(',').at(-1).trim();
+    if (isIP(forwarded)) return forwarded;
+  }
   return ra;
 }
 const isHttps = (req) => req.secure || String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase() === 'https';
 function setSessionCookie(req, res, token, maxAgeSec = SESSION_IDLE_MS / 1000) {
   res.append('Set-Cookie', `hub_s=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAgeSec)}${isHttps(req) ? '; Secure' : ''}`);
 }
+async function newSession(req, res, name, version) {
+  const token = await sessions.create(name, { ua: req.get('user-agent'), ip: clientIp(req) });
+  if (version !== undefined && !(await users.isCurrent(name, version))) {
+    await sessions.destroy(token);
+    throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu');
+  }
+  setSessionCookie(req, res, token);
+}
 const sessionToken = (req) => parseCookies(req.get('cookie')).hub_s || '';
 
 app.use(wrap(async (req, res, next) => {
   if (AUTH_MODE === 'none') { req.user = { name: 'local', role: 'owner' }; return next(); }
   if (AUTH_MODE === 'tailscale') { req.user = { name: String(req.get('tailscale-user-login') || OWNER || 'local').toLowerCase(), role: 'owner' }; return next(); }
-  const s = await sessions.lookup(sessionToken(req));
+  const s = await sessions.lookup(sessionToken(req), clientIp(req));
   if (s) {
     const u = await users.get(s.user);
     if (u) { req.user = u; return next(); }
@@ -879,25 +1064,50 @@ app.use(wrap(async (req, res, next) => {
   if (req.method === 'GET' && (req.get('accept') || '').includes('text/html')) return res.redirect(302, '/');
   res.status(401).type('text/plain; charset=utf-8').send('Cần đăng nhập');
 }));
+app.use(auditMiddleware(audit, clientIp));
+app.use('/api/chats/:id', wrap(async (req, res, next) => {
+  if (req.user?.role !== 'owner') {
+    const chat = await readChat(req.params.id);
+    if (!chat || chat.user !== req.user.name) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
+  }
+  next();
+}));
 const ownerOnly = (req, res, next) => (req.user?.role === 'owner' ? next() : res.status(403).json({ error: 'Chỉ chủ Hub làm được việc này' }));
 const needPassword = () => { if (AUTH_MODE !== 'password') throw httpError(400, 'Hub không chạy ở chế độ đăng nhập bằng mật khẩu (HUB_AUTH=password)'); };
 
 app.get('/api/auth/me', wrap(async (req, res) => {
   if (AUTH_MODE === 'password' && !req.user) await ensureSetupCode();
-  res.json({ mode: AUTH_MODE, user: req.user ? { name: req.user.name, role: req.user.role } : null, setup: AUTH_MODE === 'password' && !req.user ? !(await users.hasOwner()) : false });
+  res.json({ mode: AUTH_MODE, user: req.user ? { name: req.user.name, role: req.user.role, totp: !!req.user.totp } : null, setup: AUTH_MODE === 'password' && !req.user ? !(await users.hasOwner()) : false });
 }));
 app.post('/api/auth/login', wrap(async (req, res) => {
   needPassword();
   const name = String(req.body?.name || '').trim().toLowerCase().slice(0, 64);
   const password = String(req.body?.password ?? '').slice(0, 1024);
-  const keys = [`ip:${clientIp(req)}`, `u:${name}`];
-  if (loginFails.locked(...keys)) throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.');
-  const u = name && password ? await users.verify(name, password) : (await users.verify('', 'x'), null);
-  if (!u) { loginFails.fail(...keys); throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu'); }
-  loginFails.reset(`u:${name}`);
-  setSessionCookie(req, res, await sessions.create(u.name));
-  await appendLog('hub', `${u.name} đăng nhập`);
-  res.json({ user: u });
+  const ip = clientIp(req), ipKey = `ip:${ip}`;
+  const logFailure = async event => audit.add(event, { who: (await users.get(name))?.name, ip });
+  const failedLogin = (event) => { loginFails.fail(ipKey); nameFails.fail(name); return logFailure(event); };
+  const locked = async () => { await logFailure('login-locked'); throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.'); };
+  const releaseIp = loginFails.reserve(ipKey);
+  if (!releaseIp) return locked();
+  const releaseName = nameFails.reserve(name);
+  try {
+    if (!releaseName && !(await sessions.knows(name, ip))) return await locked();
+    const credential = await users.verifyCredential(name, password);
+    if (!credential) { await failedLogin('login-failed'); throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu'); }
+    const { user: u, version } = credential;
+    let how = '';
+    if (u.totp) {
+      const code = String(req.body?.code || '').slice(0, 40);
+      if (!code) return res.status(401).json({ error: 'Nhập mã xác thực hai bước', totp: true });
+      how = await users.checkTotp(u.name, code);
+      if (!how) { await failedLogin('login-code-failed'); return res.status(401).json({ error: 'Mã xác thực không đúng hoặc đã dùng', totp: true }); }
+    }
+    await newSession(req, res, u.name, version);
+    nameFails.reset(name);
+    await audit.add(how === 'recovery' ? 'login-recovery' : 'login', { who: u.name, ip });
+    await appendLog('hub', `${u.name} đăng nhập`);
+    res.json({ user: u });
+  } finally { releaseName?.(); releaseIp(); }
 }));
 app.post('/api/auth/setup', wrap(async (req, res) => {
   needPassword();
@@ -908,7 +1118,7 @@ app.post('/api/auth/setup', wrap(async (req, res) => {
   if (!setupCode || !sameCode(req.body?.code, setupCode)) { loginFails.fail(ipKey); throw httpError(403, 'Mã thiết lập không đúng (xem log của máy chủ)'); }
   const u = await users.addFirstOwner({ name: req.body?.name, password: req.body?.password });
   setupCode = null;
-  setSessionCookie(req, res, await sessions.create(u.name));
+  await newSession(req, res, u.name);
   await appendLog('hub', `Tạo tài khoản chủ ${u.name}`);
   res.status(201).json({ user: u });
 }));
@@ -922,14 +1132,80 @@ app.post('/api/auth/logout', wrap(async (req, res) => {
 }));
 app.post('/api/auth/password', wrap(async (req, res) => {
   needPassword();
-  const keys = [`ip:${clientIp(req)}`, `u:${req.user.name}`];
-  if (loginFails.locked(...keys)) throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.');
-  if (!(await users.verify(req.user.name, String(req.body?.old ?? '')))) { loginFails.fail(...keys); throw httpError(403, 'Mật khẩu hiện tại không đúng'); }
-  await users.setPassword(req.user.name, req.body?.password);
+  const credential = await confirmPassword(req, req.body?.old);
+  await users.setPassword(req.user.name, req.body?.password, credential.version);
   // Đăng xuất mọi phiên khác của người này, giữ phiên đang dùng.
   await sessions.destroyUser(req.user.name, sessionToken(req));
+  await audit.add('password-change', { who: req.user.name, ip: clientIp(req) });
   await appendLog('hub', `${req.user.name} đổi mật khẩu`);
   res.json({ ok: true });
+}));
+// Việc nhạy cảm trên tài khoản của chính mình cần nhập lại mật khẩu, kể cả khi đã đăng nhập.
+async function confirmPassword(req, password) {
+  needPassword();
+  const key = `ip:${clientIp(req)}`;
+  if (loginFails.locked(key)) throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.');
+  const credential = await users.verifyCredential(req.user.name, String(password ?? '').slice(0, 1024));
+  if (!credential) { loginFails.fail(key); throw httpError(403, 'Mật khẩu hiện tại không đúng'); }
+  return credential;
+}
+
+// Xác thực hai bước: start (sinh khóa, chưa bật) → enable (nhập đúng một mã mới bật) → disable.
+const totpPending = new Map(); // session digest -> enrollment
+const enrollmentKey = (req) => crypto.createHash('sha256').update(sessionToken(req)).digest('hex');
+app.post('/api/auth/totp/start', wrap(async (req, res) => {
+  const credential = await confirmPassword(req, req.body?.password);
+  if (credential.user.totp) throw httpError(409, 'Xác thực hai bước đã bật');
+  for (const [key, pending] of totpPending) if (pending.until <= Date.now()) totpPending.delete(key);
+  const secret = newSecret();
+  totpPending.set(enrollmentKey(req), { secret, credential, until: Date.now() + 15 * 60e3 });
+  res.json({ secret, uri: otpauth(secret, req.user.name) });
+}));
+app.post('/api/auth/totp/enable', wrap(async (req, res) => {
+  needPassword();
+  const key = enrollmentKey(req), p = totpPending.get(key);
+  if (!p || p.until <= Date.now()) throw httpError(400, 'Hết thời gian thiết lập, hãy bắt đầu lại');
+  const step = matchStep(p.secret, req.body?.code);
+  if (step === null) throw httpError(400, 'Mã chưa đúng. Kiểm tra giờ trên điện thoại rồi thử mã mới.');
+  totpPending.delete(key);
+  const recovery = newRecoveryCodes();
+  await users.setTotp(req.user.name, { secret: p.secret, last: step, recovery: recovery.map(recoveryHash), at: new Date().toISOString() }, p.credential.version);
+  // Phiên cũ ở máy khác chưa qua bước hai: đăng xuất.
+  await sessions.destroyUser(req.user.name, sessionToken(req));
+  await audit.add('totp-on', { who: req.user.name, ip: clientIp(req) });
+  res.json({ recovery });
+}));
+app.post('/api/auth/totp/disable', wrap(async (req, res) => {
+  const credential = await confirmPassword(req, req.body?.password);
+  if (!(await users.checkTotp(req.user.name, req.body?.code))) { loginFails.fail(`ip:${clientIp(req)}`); throw httpError(403, 'Mã xác thực không đúng hoặc đã dùng'); }
+  await users.setTotp(req.user.name, null, credential.version);
+  await sessions.destroyUser(req.user.name, sessionToken(req));
+  await audit.add('totp-off', { who: req.user.name, ip: clientIp(req) });
+  res.json({ ok: true });
+}));
+
+// Phiên đăng nhập của chính mình: xem và đăng xuất từng máy.
+app.get('/api/auth/sessions', wrap(async (req, res) => { needPassword(); res.json({ sessions: await sessions.list(req.user.name, sessionToken(req)) }); }));
+app.post('/api/auth/sessions/revoke', wrap(async (req, res) => {
+  needPassword();
+  if (req.body?.others) await sessions.destroyUser(req.user.name, sessionToken(req));
+  else if (!(await sessions.destroyId(req.user.name, String(req.body?.id || '')))) throw httpError(404, 'Phiên này không còn');
+  await audit.add('session-revoke', { who: req.user.name, ip: clientIp(req) });
+  res.json({ ok: true });
+}));
+
+// Trang Cài đặt → Bảo mật: kiểm tra cấu hình và nhật ký (chỉ chủ).
+app.get('/api/security', ownerOnly, wrap(async (req, res) => {
+  const loopback = LOOPBACK_HOST.test(HOST);
+  const local = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(String(req.get('host') || ''));
+  res.json({
+    checks: securityChecks({
+      authMode: AUTH_MODE, loopback, https: isHttps(req) || local || !!req.get('tailscale-user-login'), totp: !!req.user.totp, devMode: currentMode().value === 'dev',
+      links: (await shares.load()).map((l) => ({ ...l, state: shares.linkState(l) })), plugins: await plug.list(),
+      files: [users?.file, sessions?.file, secrets.file, audit.file].filter(Boolean),
+    }),
+    log: await audit.list(100),
+  });
 }));
 
 // Quản lý người dùng: chỉ chủ.
@@ -958,13 +1234,15 @@ app.post('/api/users/:name/remove', ownerOnly, wrap(async (req, res) => {
 }));
 
 app.get('/api/status', wrap(async (req, res) => {
-  refreshAccounts();
+  await refreshAccountsAsync();
   await refreshApiAgents();
   let review = 0;
-  try { for (const f of fs.readdirSync(CHATS)) if (f.endsWith('.json') && /"review": "pending"/.test(fs.readFileSync(path.join(CHATS, f), 'utf8'))) review++; } catch {}
+  try {
+    review = (await visibleChats(req.user)).filter(c => c.review === 'pending').length;
+  } catch {}
   // Gia hạn cookie (hết hạn trượt 30 ngày) mỗi lần giao diện hỏi trạng thái.
   if (AUTH_MODE === 'password') { const t = sessionToken(req); if (t) setSessionCookie(req, res, t); }
-  res.json({ root: ROOT, agents: AGENTS, running: running.size, review, user: req.get('tailscale-user-login') || null, ownerName: OWNER_NAME,
+  res.json({ notices: notices.filter(n => n.user ? n.user === req.user.name : req.user.role === 'owner'), root: ROOT, agents: AGENTS, running: running.size, review, user: req.get('tailscale-user-login') || null, ownerName: OWNER_NAME,
     auth: { mode: AUTH_MODE, user: req.user ? { name: req.user.name, role: req.user.role } : null }, hubMode: currentMode(),
     publish: fs.existsSync(path.join(ROOT, 'site', '.git')) });
 }));
@@ -979,8 +1257,21 @@ app.put('/api/mode', ownerOnly, wrap(async (req, res) => {
 }));
 
 // ---------- trang Kết nối: CLI agent, tài khoản Claude phụ, nhà cung cấp API ----------
+app.get('/api/run-costs', wrap(async (req, res) => {
+  const calls = new Map(), rows = [], month = monthKey();
+  for (const c of await spend.calls()) {
+    if (!c.run) continue;
+    if (!calls.has(c.run)) calls.set(c.run, []);
+    calls.get(c.run).push(c);
+  }
+  for (const chat of await visibleChats(req.user, req.get('x-hub-lang'))) {
+    if (monthKey(chat.updated) < month) continue;
+    rows.push(...runCosts(chat, await readEvents(chat.id), calls, month));
+  }
+  res.json(rows.sort((a, b) => b.at.localeCompare(a.at)));
+}));
 app.get('/api/connections', wrap(async (req, res) => {
-  refreshAccounts();
+  await refreshAccountsAsync();
   await refreshApiAgents();
   const clis = (await cliStatus({ fresh: req.query.fresh === '1' })).map(({ cmd, ...c }) => c);
   res.json({
@@ -1036,7 +1327,6 @@ app.post('/api/connections/accounts/import', ownerOnly, uploadCreds.array('files
     }
     if (!reason) taken[type].add(name); // tên đã dùng trong cùng lượt cũng tính là trùng
     results.push({ file, type, name, agent: `${type}@${name}`, status: reason ? 'rejected' : dry ? 'ready' : 'added', ...(reason ? { reason } : {}) });
-    f.buffer = null;
   }
   if (!dry) {
     refreshAccounts();
@@ -1058,12 +1348,14 @@ app.get('/api/agents/:id/models', wrap(async (req, res) => {
 // ---------- giao diện theo người dùng: chủ đề, màu nhấn, nền, mật độ ----------
 const prefs = prefsStore();
 const prefsUser = (req) => { if (!req.user?.name) throw httpError(401, 'Cần đăng nhập'); return req.user.name; };
-const uploadBg = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 2 } });
+const uploadBg = uploadDisk({ fileSize: 5 * 1024 * 1024, files: 1, fields: 2 });
 app.get('/api/prefs', wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); res.json(await prefs.get(prefsUser(req))); }));
 app.put('/api/prefs', wrap(async (req, res) => { res.json(await prefs.update(prefsUser(req), req.body || {})); }));
-app.post('/api/prefs/background', uploadBg.single('image'), wrap(async (req, res) => {
+app.post('/api/prefs/background', uploadBg.single('image'), withStagedFiles(async (req, res) => {
   if (!req.file) throw httpError(400, 'Chưa chọn ảnh');
-  res.status(201).json(await prefs.setImage(prefsUser(req), req.file.buffer));
+  const data = await uploadData(req.file);
+  const out = await prefs.setImage(prefsUser(req), data);
+  res.status(201).json(out);
 }));
 app.post('/api/prefs/background/remove', wrap(async (req, res) => { res.json(await prefs.removeImage(prefsUser(req))); }));
 app.get('/api/prefs/background', wrap(async (req, res) => {
@@ -1106,31 +1398,36 @@ app.post('/api/providers/:id/remove', ownerOnly, wrap(async (req, res) => {
 // ---------- tổng quan ----------
 // Số liệu thật của PC lab cho trang Tổng quan. Lệnh ngoài (nvidia-smi, tailscale) được cache để trang tải nhanh.
 const cache = new Map();
+const cacheJobs = new Map();
 function cached(key, ms, fn) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.t < ms) return hit.v;
-  const v = fn();
-  cache.set(key, { t: Date.now(), v });
-  return v;
+  if (cacheJobs.has(key)) return cacheJobs.get(key);
+  const job = Promise.resolve().then(fn).then((v) => { cache.set(key, { t: Date.now(), v }); return v; }).finally(() => cacheJobs.delete(key));
+  cacheJobs.set(key, job);
+  return job;
 }
 
-function runQuiet(cmd, args) {
-  try { const [c, a] = spawnable(cmd, args); return { ok: true, out: execFileSync(c, a, { timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).toString() }; }
-  catch (e) { return { ok: false, out: `${e.stderr || ''}${e.stdout || ''}`.trim() || e.message }; }
+async function runQuiet(cmd, args) {
+  try {
+    const [c, a] = spawnable(cmd, args);
+    const r = await execFileP(c, a, { timeout: 4000, maxBuffer: 2 * 1024 * 1024, windowsHide: true, encoding: 'utf8' });
+    return { ok: true, out: r.stdout };
+  } catch (e) { return { ok: false, out: `${e.stderr || ''}${e.stdout || ''}`.trim() || e.message }; }
 }
 
-function gpuInfo() {
-  return cached('gpu', 30000, () => {
+async function gpuInfo() {
+  return cached('gpu', 30000, async () => {
     if (!hasCmd('nvidia-smi')) return { state: 'none' };
-    const r = runQuiet('nvidia-smi', ['--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits']);
+    const r = await runQuiet('nvidia-smi', ['--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits']);
     if (!r.ok) return { state: 'error', message: /mismatch/i.test(r.out) ? 'Driver NVIDIA lệch phiên bản, cần khởi động lại máy' : r.out.trim().split('\n')[0] };
     return { state: 'ok', gpus: r.out.trim().split('\n').map((l) => { const [name, used, total, util, temp] = l.split(',').map((x) => x.trim()); return { name, used: +used, total: +total, util: +util, temp: +temp }; }) };
   });
 }
 
-function tailscaleInfo() {
-  return cached('ts', 30000, () => {
-    const r = runQuiet('tailscale', ['status', '--json']);
+async function tailscaleInfo() {
+  return cached('ts', 30000, async () => {
+    const r = await runQuiet('tailscale', ['status', '--json']);
     if (!r.ok) return { ok: false };
     try { const o = JSON.parse(r.out); return { ok: o.BackendState === 'Running' && !!o.Self?.Online }; } catch { return { ok: false }; }
   });
@@ -1140,23 +1437,24 @@ async function probe(url) {
   try { const r = await fetch(url, { signal: AbortSignal.timeout(1500) }); return r.ok; } catch { return false; }
 }
 
-function memInfo() {
+async function memInfo() {
   try {
-    const m = Object.fromEntries(fs.readFileSync('/proc/meminfo', 'utf8').split('\n').filter(Boolean).map((l) => { const [k, v] = l.split(':'); return [k, parseInt(v, 10) * 1024]; }));
+    const m = Object.fromEntries((await fsp.readFile('/proc/meminfo', 'utf8')).split('\n').filter(Boolean).map((l) => { const [k, v] = l.split(':'); return [k, parseInt(v, 10) * 1024]; }));
     return { total: m.MemTotal, used: m.MemTotal - m.MemAvailable };
   } catch { return { total: os.totalmem(), used: os.totalmem() - os.freemem() }; }
 }
+
+app.get('/api/changelog', wrap(async (_req, res) => {
+  const markdown = await fs.promises.readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
+  res.json({ version: hubPackage.version, markdown });
+}));
 
 app.get('/api/overview', wrap(async (req, res) => {
   const st = await fsp.statfs(ROOT);
   const disk = { total: st.blocks * st.bsize, used: (st.blocks - st.bavail) * st.bsize };
 
-  const papers = [];
-  for (const d of await fsp.readdir(PAPERS, { withFileTypes: true })) {
-    if (!d.isDirectory() || !SLUG_RE.test(d.name)) continue;
-    const p = await readPaper(d.name);
-    if (p) papers.push(p);
-  }
+  const papers = await listPapers();
+  const paperNotes = papers.reduce((n, p) => n + (p.noteCount || 0), 0);
   const by = (k) => papers.filter((p) => p.status === k).length;
   const reading = papers.filter((p) => p.status === 'reading')
     .sort((a, b) => String(b.last_read || '').localeCompare(String(a.last_read || ''))).slice(0, 5)
@@ -1166,30 +1464,29 @@ app.get('/api/overview', wrap(async (req, res) => {
   const tags = {};
   for (const p of papers) for (const t of p.tags || []) tags[t] = (tags[t] || 0) + 1;
 
-  const chats = [];
-  for (const f of (await fsp.readdir(CHATS)).filter((f) => f.endsWith('.json'))) {
-    try { chats.push(JSON.parse(await fsp.readFile(path.join(CHATS, f), 'utf8'))); } catch {}
-  }
+  const chats = await visibleChats(req.user, req.get('x-hub-lang'));
   chats.sort((a, b) => b.updated.localeCompare(a.updated));
 
   let activity = [];
-  try { activity = (await fsp.readFile(LOG, 'utf8')).trim().split('\n').slice(-6).reverse().map((l) => { const [ts, who, ...m] = l.split(' | '); return { ts, who, msg: m.join(' | ') }; }); } catch {}
+  try { activity = (await fsp.readFile(LOG, 'utf8')).trim().split(/\r?\n/).slice(-6).reverse().map((l) => { const [ts, who, ...m] = l.split(' | '); return { ts, who, msg: m.join(' | ') }; }); } catch {}
 
-  const [share, nextcloud] = await Promise.all([probe(`${(process.env.SHARE_INTERNAL_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '')}/robots.txt`), probe('http://127.0.0.1:8080/status.php')]);
+  const [share, nextcloud] = await Promise.all([shareReachable(), probe('http://127.0.0.1:8080/status.php')]);
   res.json({
+    version: hubPackage.version,
+    starterNotes: await starterNoteCount(path.join(ROOT, 'notes'), paperNotes, papers.length + chats.length),
     host: os.hostname(),
     ownerName: OWNER_NAME,
     uptime: os.uptime(),
     load: os.loadavg()[0], cores: os.cpus().length,
-    mem: memInfo(), disk, gpu: gpuInfo(),
+    mem: await memInfo(), disk, gpu: await gpuInfo(),
     services: [
       { name: 'Wishbench', ok: true },
       { name: 'Nextcloud', ok: nextcloud },
       { name: 'Share (Funnel)', ok: share },
-      { name: 'Tailscale', ok: tailscaleInfo().ok },
+      { name: 'Tailscale', ok: (await tailscaleInfo()).ok },
     ],
     papers: { total: papers.length, todo: by('todo'), reading: by('reading'), done: by('done'), star: papers.filter((p) => p.star).length,
-      notes: papers.reduce((n, p) => n + (p.noteCount || 0), 0), photos: papers.reduce((n, p) => n + (p.photoCount || 0), 0),
+      notes: paperNotes, photos: papers.reduce((n, p) => n + (p.photoCount || 0), 0),
       current: reading, recent, tags: Object.entries(tags).sort((a, b) => b[1] - a[1]).slice(0, 8) },
     agents: Object.entries(AGENTS).map(([id, a]) => ({ id, ...a, running: [...running.keys()].filter((cid) => chats.find((c) => c.id === cid)?.agent === id).length })),
     chats: chats.slice(0, 5).map((c) => ({ id: c.id, title: c.title, agent: c.agent, updated: c.updated, running: running.has(c.id) })),
@@ -1200,7 +1497,7 @@ app.get('/api/overview', wrap(async (req, res) => {
 }));
 
 // ---------- memory chung ----------
-const mem = memoryStore({ root: ROOT, appendLog, today });
+const mem = memoryStore({ root: ROOT, io: fsp, appendLog, today });
 mem.writeIndex().catch((e) => console.error('memory index:', e.message));
 app.get('/api/memory', wrap(async (req, res) => { res.json(await mem.list()); }));
 app.post('/api/memory', wrap(async (req, res) => {
@@ -1219,7 +1516,9 @@ app.post('/api/memory/proposed/:slug/reject', ownerOnly, wrap(async (req, res) =
 
 // ---------- tóm tắt cuộc chat để lưu (chú thích cho paper, ghi chú, đề xuất memory) ----------
 // ---------- bảng việc của agent: thay đổi từng lần chạy, diff, hoàn tác, đánh dấu đã xem ----------
-const snaps = snapshots({ root: ROOT });
+const snaps = snapshots({ root: ROOT, io: fsp });
+const captureSnapshot = (label, omitted) => background.run('snapshot', () => snaps.snap(label, omitted));
+const activeRuns = secureJson(snaps.gitDir + '.runs.json', { runs: {} });
 snaps.init().catch((e) => console.error('snapshot init:', e.message));
 
 function chatColumn(chat, evs) {
@@ -1233,10 +1532,8 @@ function chatColumn(chat, evs) {
   if (after.some((e) => e.t === 'error')) return 'error';
   return 'done';
 }
-async function boardData() {
-  const names = (await fsp.readdir(CHATS).catch(() => [])).filter((f) => f.endsWith('.json'));
-  const chats = [];
-  for (const f of names) { try { chats.push(JSON.parse(await fsp.readFile(path.join(CHATS, f), 'utf8'))); } catch {} }
+async function boardData(user, lang) {
+  const chats = await visibleChats(user, lang);
   const since = Date.now() - 30 * 86400e3;
   const list = chats.filter((c) => !c.archived && (running.has(c.id) || Date.parse(c.updated) > since)).sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 120);
   const cards = [];
@@ -1245,8 +1542,9 @@ async function boardData() {
     const ch = evs.filter((e) => e.t === 'changes');
     const lastUser = evs.findLast((e) => e.t === 'user');
     const lastText = evs.findLast((e) => e.t === 'text');
-    const err = evs.slice(evs.findLastIndex((e) => e.t === 'user') + 1).findLast((e) => e.t === 'error');
+    const err = turnError(evs);
     cards.push({ id: c.id, title: c.title, agent: c.agent, agentLabel: AGENTS[c.agent]?.label || c.agent, model: c.lastModel || c.model || null, kind: c.kind, context: c.context, updated: c.updated,
+      lastRunAt: running.get(c.id)?.started || c.lastRun?.at || lastUser?.ts || null,
       column: chatColumn(c, evs), runs: ch.length, files: new Set(ch.flatMap((e) => e.files.map((f) => f.path))).size,
       ask: lastUser ? String(lastUser.text).slice(0, 200) : '', answer: lastText ? String(lastText.text).slice(0, 240) : '', error: err ? String(err.text).slice(0, 240) : '' });
   }
@@ -1255,7 +1553,7 @@ async function boardData() {
   for (const c of cards) if (out[c.column].length < per[c.column]) out[c.column].push(c);
   return out;
 }
-app.get('/api/board', wrap(async (req, res) => { res.json(await boardData()); }));
+app.get('/api/board', wrap(async (req, res) => { res.json(await boardData(req.user, req.get('x-hub-lang'))); }));
 async function chatRuns(id) {
   const chat = await readChat(id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
@@ -1271,7 +1569,10 @@ app.get('/api/chats/:id/changes', wrap(async (req, res) => {
   // Gộp các file đã hoàn tác (sự kiện 'reverted') vào lần chạy tương ứng.
   const evs = await readEvents(chat.id);
   for (const e of evs.filter((x) => x.t === 'reverted')) { const r = runs.find((x) => x.before === e.before && x.after === e.after); if (r) r.reverted.push(...e.paths); }
-  res.json({ id: chat.id, title: chat.title, agent: chat.agent, agentLabel: AGENTS[chat.agent]?.label || chat.agent, review: chat.review || null, running: running.has(chat.id), runs });
+  const completed = new Set(evs.filter(e => e.t === 'rehearsal-done').map(e => e.before + ':' + e.after));
+  const rehearsals = evs.filter(e => e.t === 'rehearsal' && !completed.has(e.before + ':' + e.after));
+  const outcomes = evs.filter(e => e.t === 'state' && e.outcome).map(e => ({ at: e.ts, outcome: e.outcome }));
+  res.json({ rehearsals, outcomes, id: chat.id, title: chat.title, agent: chat.agent, agentLabel: AGENTS[chat.agent]?.label || chat.agent, review: chat.review || null, running: running.has(chat.id), runs });
 }));
 app.get('/api/chats/:id/diff', wrap(async (req, res) => {
   const { runs } = await chatRuns(req.params.id);
@@ -1447,17 +1748,25 @@ app.post('/api/chats/:id/branch', wrap(async (req, res) => {
   let hist = turns.join('\n\n');
   if (hist.length > 14000) hist = '… (các lượt đầu đã lược bớt)\n\n' + hist.slice(-14000);
   const preamble = turns.length ? `[Cuộc chat này rẽ nhánh từ "${chat.title}" (${chat.id}). Các lượt trước đó, chỉ để làm bối cảnh${rewind ? '; file agent đổi từ lượt bị bỏ trở đi đã được hoàn tác, hãy xem trạng thái thật của file' : ''}:]\n\n${hist}\n\n[Hết bối cảnh. Tin nhắn mới của người dùng:]\n\n` : '';
-  const next = await createChat({ agent: chat.agent, context: chat.context, title: `${chat.title.slice(0, 50)} (nhánh)`, kind: chat.kind, user: req.user?.name || chat.user, model: chat.model, effort: chat.effort });
-  next.branchOf = { id: chat.id, at: pick.n ?? idx };
+  const lang = req.get('x-hub-lang');
+  const { __ } = visitorI18n(lang || 'vi');
+  const suffix = __("(nhánh)");
+  const parentTitle = localizedChat(chat, lang).title;
+  const next = await createChat({ agent: chat.agent, context: chat.context, title: `${parentTitle.slice(0, 50)} ${suffix}`, kind: chat.kind, user: req.user?.name || chat.user, model: chat.model, effort: chat.effort });
+  next.branchOf = { id: chat.id, at: pick.n ?? idx, suffix };
   if (preamble) next.preamble = preamble;
   await saveChat(next);
   const copy = kept.filter((e) => BRANCH_KEEP.has(e.t)).map(({ n, ...e }) => e);
   for (const n of [...copy, pick].flatMap((e) => (e.t === 'user' ? [...(Array.isArray(e.images) ? e.images : []), ...(Array.isArray(e.files) ? e.files : [])] : []))) {
-    try { await fsp.mkdir(chatFilesDir(next.id), { recursive: true }); await fsp.copyFile(path.join(chatFilesDir(chat.id), path.basename(String(n))), path.join(chatFilesDir(next.id), path.basename(String(n)))); } catch {}
+    const name = path.basename(String(n));
+    await fsp.mkdir(chatFilesDir(next.id), { recursive: true });
+    await fsp.copyFile(path.join(chatFilesDir(chat.id), name), path.join(chatFilesDir(next.id), name));
   }
   for (const e of copy) await pushEvent(next.id, e);
-  await pushEvent(next.id, { t: 'branch', from: chat.id, title: chat.title, rewind, reverted: reverted.done.length, conflicts: reverted.conflicts.length });
-  await appendLog('hub', `${rewind ? 'Tua lại' : 'Rẽ nhánh'} chat ${chat.id} → ${next.id}${rewind ? ` (hoàn tác ${reverted.done.length} file${reverted.conflicts.length ? `, ${reverted.conflicts.length} xung đột` : ''})` : ''}`);
+  await pushEvent(next.id, { t: 'branch', from: chat.id, title: parentTitle, rewind, reverted: reverted.done.length, conflicts: reverted.conflicts.length });
+  await appendLog('hub', rewind
+    ? `Tua lại chat ${chat.id} → ${next.id} (hoàn tác ${reverted.done.length} file${reverted.conflicts.length ? `, ${reverted.conflicts.length} xung đột` : ''})`
+    : `Rẽ nhánh chat ${chat.id} → ${next.id}`);
   res.status(201).json({ id: next.id, draft: pick.text, images: pick.images || [], files: pick.files || [], reverted });
 }));
 
@@ -1482,18 +1791,18 @@ app.post('/api/chats/:id/summarize', wrap(async (req, res) => {
 2. ${where}
 3. Nếu có điều BỀN VỮNG đáng nhớ (về người dùng, cách người dùng muốn làm việc, quyết định của dự án, nguồn tham chiếu), đề xuất mỗi điều một file memory/_proposed/<slug>.md theo định dạng trong CLAUDE.md, source: chat ${chat.id}. Đọc memory/MEMORY.md trước để không trùng. Không ghi chi tiết tạm thời của riêng cuộc chat, không ghi mật khẩu hay token. Không có gì đáng nhớ thì bỏ qua bước này.
 4. Thêm một dòng vào activity.log, rồi trả lời ngắn: đã lưu ở đâu, đề xuất memory nào.`;
-  await sendMessage(chat, text, { display: '📝 Tóm tắt & lưu' });
-  const fresh = (await readChat(chat.id)) || chat;
-  fresh.summary = { path: target, at: new Date().toISOString() };
-  await saveChat(fresh);
-  res.status(202).json(fresh.summary);
+  await sendMessage(chat, text, { display: '📝 Tóm tắt & lưu', summary: target });
+  res.status(202).json({ pending: true, path: target });
 }));
 
 // ---------- kết quả pipeline nghiên cứu ----------
 const lab = research({ root: ROOT, appendLog });
-const watchLab = () => lab.watch().catch((e) => console.error('research watch:', e.message));
-setTimeout(watchLab, 3000);
-setInterval(watchLab, Number(process.env.RESEARCH_WATCH_MS) || 60000);
+const watchMs = Number(process.env.RESEARCH_WATCH_MS) || 60000;
+const firstInterval = Date.now() + watchMs;
+let nextWatch = Math.min(Date.now() + 3000, firstInterval);
+const watchLab = () => background.run('watch', () => lab.watch()).catch((e) => console.error('research watch:', e.message));
+setTimeout(() => { nextWatch = Math.max(nextWatch, firstInterval); watchLab(); }, 3000);
+setInterval(() => { nextWatch = Date.now() + watchMs; watchLab(); }, watchMs);
 
 app.get('/api/research', wrap(async (req, res) => { res.json(await lab.summaries()); }));
 app.get('/api/research/:id', wrap(async (req, res) => { res.json(await lab.detail(req.params.id)); }));
@@ -1524,16 +1833,9 @@ app.post('/api/research/:id/messages', wrap(async (req, res) => {
 // Vùng ghi được: notes/, blog/ (trừ _site), cv/, inbox/, shares/, views/, skills/ và file bên trong papers/<slug>/.
 // research/, memory/ và gốc của từng thư mục chỉ đọc. Bản cũ được chép vào .trash/edits/ trước khi ghi đè.
 const EDIT_ROOTS = ['notes', 'blog/_drafts', 'cv'];
-const WRITE_ROOTS = ['notes', 'blog', 'news', 'cv', 'inbox', 'shares', 'views', 'skills'];
 const EDIT_EXT = new Set(['.md', '.markdown', '.txt', '.yaml', '.yml', '.json', '.bib', '.csv', '.tex', '.html', '.htm']);
 const TRASH_EDITS = path.join(ROOT, '.trash', 'edits');
 const TRASH_FILES = path.join(ROOT, '.trash', 'files');
-function canWrite(r) {
-  if (r.split('/').some((x) => !x || x.startsWith('.') || x === '..' || badSegment(x))) return false;
-  if (/^papers\/[a-z0-9][a-z0-9-]{0,80}\/.+/.test(r)) return true;
-  const top = r.split('/')[0];
-  return WRITE_ROOTS.includes(top) && r !== top && !/^blog\/_site(\/|$)/.test(r);
-}
 const isEditable = (r) => canWrite(r) && EDIT_EXT.has(path.extname(r).toLowerCase());
 // Không đi qua symlink ở bất kỳ cấp nào.
 async function noSymlink(abs, mustExist) {
@@ -1584,12 +1886,12 @@ app.get('/api/files', wrap(async (req, res) => {
 }));
 // ---------- Trình duyệt tệp (chỉ đọc) ----------
 // Các thư mục được duyệt; private/, .share/, chats/, apps/, site/ và file ẩn không bao giờ hiện.
-const BROWSE_ROOTS = [['notes', 'Ghi chú'], ['papers', 'Paper'], ['blog', 'Blog'], ['news', 'Bản tin'], ['cv', 'CV'], ['shares', 'Chia sẻ'], ['views', 'Trang tổng hợp'], ['research', 'Nghiên cứu'], ['inbox', 'Hộp thư'], ['memory', 'Memory'], ['plugins', 'Tiện ích'], ['skills', 'Skill']];
+const BROWSE_ROOTS = [['notes', 'Ghi chú'], ['papers', 'Paper'], ['blog', 'Blog'], ['news', 'Bản tin'], ['cv', 'CV'], ['shares', 'Chia sẻ'], ['views', 'Trang tổng hợp'], ['research', 'Nghiên cứu'], ['inbox', 'Hộp thư'], ['memory', 'Memory'], ['plugins', 'Tiện ích'], ['skills', 'Skill'], ['prompts', 'Mẫu lời nhắn']];
 async function browsable(rel) {
   rel = String(rel || '').replace(/^\/+|\/+$/g, '');
   if (!rel) return { abs: ROOT, rel: '' };
   const parts = rel.split('/');
-  if (!BROWSE_ROOTS.some(([d]) => d === parts[0]) || parts.some((x) => !x || x.startsWith('.') || x === '..' || badSegment(x))) throw httpError(403, 'Không xem được đường dẫn này');
+  if (!BROWSE_ROOTS.some(([d]) => d === parts[0]) || parts.some(hiddenOrInvalid)) throw httpError(403, 'Không xem được đường dẫn này');
   const abs = inside(ROOT, rel);
   for (let p = abs; p !== ROOT; p = path.dirname(p)) {
     const st = await fsp.lstat(p).catch(() => null);
@@ -1607,18 +1909,7 @@ async function listDir(abs, rel) {
     }
     return out;
   }
-  const ents = await fsp.readdir(abs, { withFileTypes: true });
-  const out = [];
-  for (const e of ents) {
-    if (e.name.startsWith('.') || e.isSymbolicLink() || (!e.isDirectory() && !e.isFile())) continue;
-    if (rel === 'blog' && e.name === '_site') continue;
-    const st = await fsp.stat(path.join(abs, e.name)).catch(() => null);
-    if (!st) continue;
-    const r = `${rel}/${e.name}`;
-    out.push({ name: e.name, dir: e.isDirectory(), size: e.isDirectory() ? 0 : st.size, mtime: st.mtime.toISOString(), ...(e.isFile() && isEditable(r) ? { editable: true } : {}), ...(canWrite(r) ? { writable: true } : {}) });
-    if (out.length >= 5000) break;
-  }
-  return out.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name, 'vi', { numeric: true }));
+  return listEntries(abs, rel, isEditable);
 }
 app.get('/api/fs', wrap(async (req, res) => {
   const { abs, rel } = await browsable(req.query.path);
@@ -1627,6 +1918,9 @@ app.get('/api/fs', wrap(async (req, res) => {
   const dir = path.posix.dirname(rel);
   res.json({ type: 'file', path: rel, dir, roots: BROWSE_ROOTS, writable: canWriteIn(dir), entries: await listDir(path.dirname(abs), dir) });
 }));
+app.get('/api/trash', wrap(async (req, res) => { res.json(await trash.list()); }));
+app.get('/api/trash/content', wrap(async (req, res) => { res.type('text/plain; charset=utf-8').send(await trash.read(String(req.query.path || ''))); }));
+app.post('/api/trash/restore', wrap(async (req, res) => { const restored = await trash.restore(String(req.body?.path || '')); await appendLog('Bạn', `Khôi phục ${restored} từ thùng rác`); res.json({ path: restored }); }));
 const RAW_TYPE = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
   '.md': 'text/plain; charset=utf-8', '.markdown': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.yaml': 'text/plain; charset=utf-8', '.yml': 'text/plain; charset=utf-8',
   '.json': 'text/plain; charset=utf-8', '.jsonl': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.bib': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8' };
@@ -1703,9 +1997,12 @@ async function saveText(rel, abs, text, { by = 'Bạn (Hub)', note = 'Sửa tron
 // Công cụ của agent API chỉ đi qua đúng các hàm kiểm tra của Hub.
 const apiDeps = {
   browsable, listDir,
-  editable: (rel, mustExist) => editable(rel, mustExist),
+  editable: async (rel, mustExist) => {
+    const file = await editable(rel, mustExist);
+    if (file.rel.startsWith('prompts/')) throw httpError(403, 'Chỉ đọc');
+    return file;
+  },
   saveText: (rel, abs, text, { by }) => saveText(rel, abs, text, { by, note: 'Agent API ghi' }),
-  search: (q) => searchFiles(ROOT, q, { limit: 20, budgetMs: 2500, content: true }),
   appendLog,
 };
 
@@ -1741,15 +2038,9 @@ app.get('/api/file/history/content', wrap(async (req, res) => {
 const NAME_RE = /^[^/\\\0<>:"|?*]{1,120}$/;
 const checkName = (n) => {
   n = String(n || '').trim();
-  if (!NAME_RE.test(n) || n.startsWith('.') || n === '..' || /\.tmp$/i.test(n)) throw httpError(400, 'Tên không hợp lệ (không bắt đầu bằng dấu chấm, không có / \\ : * ? " < > |)');
+  if (!NAME_RE.test(n) || badSegment(n) || n.startsWith('.') || n === '..' || /\.tmp$/i.test(n)) throw httpError(400, 'Tên không hợp lệ (không bắt đầu bằng dấu chấm, không có / \\ : * ? " < > |)');
   return n;
 };
-async function freeName(dirAbs, name) {
-  const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
-  let n = name;
-  for (let i = 2; await exists(path.join(dirAbs, n)); i++) n = `${base} (${i})${ext}`;
-  return n;
-}
 app.post('/api/fs/mkdir', wrap(async (req, res) => {
   const { dir, name } = req.body || {};
   const parent = await writableRel(`${dir}/${checkName(name).normalize('NFC')}`, false);
@@ -1759,8 +2050,8 @@ app.post('/api/fs/mkdir', wrap(async (req, res) => {
   res.status(201).json({ path: parent.rel });
 }));
 const UP_EXT = /\.(pdf|png|jpe?g|gif|webp|svg|md|markdown|txt|ya?ml|json|jsonl|csv|bib|tex|html?|zip|docx?|pptx?|xlsx?|ipynb|py|m4a|mp3|wav|mp4)$/i;
-const uploadFs = multer({ storage: multer.memoryStorage(), defParamCharset: 'utf8', limits: { fileSize: 100 * 1024 * 1024, files: 10, fieldSize: 4096 } });
-app.post('/api/fs/upload', uploadFs.array('files', 10), wrap(async (req, res) => {
+const uploadFs = uploadDisk({ fileSize: 100 * 1024 * 1024, files: 10, fieldSize: 4096 }, { defParamCharset: 'utf8' });
+app.post('/api/fs/upload', uploadFs.array('files', 10), withStagedFiles(async (req, res) => {
   const dir = String(req.body?.dir || '');
   if (!canWriteIn(dir)) throw httpError(403, 'Không tải lên vào thư mục này được');
   const { abs } = await browsable(dir);
@@ -1769,9 +2060,9 @@ app.post('/api/fs/upload', uploadFs.array('files', 10), wrap(async (req, res) =>
     const orig = f.originalname.normalize('NFC');
     const name = checkName(path.basename(orig));
     if (!UP_EXT.test(name)) throw httpError(400, `Không nhận loại file của ${name}`);
-    if (/\.pdf$/i.test(name) && !isPdfBuf(f.buffer)) throw httpError(400, `${name} không phải PDF thật`);
-    const n = await freeName(abs, name);
-    await fsp.writeFile(path.join(abs, n), f.buffer, { flag: 'wx' });
+    if (/\.pdf$/i.test(name) && !(await hasPdfHeader(f.path))) throw httpError(400, `${name} không phải PDF thật`);
+    const ext = path.extname(name), base = path.basename(name, ext);
+    const n = await storeUpload(f.path, abs, i => i === 1 ? name : `${base} (${i})${ext}`, fsp);
     out.push(`${dir}/${n}`);
   }
   if (!out.length) throw httpError(400, 'Chưa chọn file');
@@ -1783,7 +2074,9 @@ app.post('/api/fs/rename', wrap(async (req, res) => {
   const from = await writableRel(p);
   const to = await writableRel(`${path.posix.dirname(from.rel)}/${checkName(name).normalize('NFC')}`, false);
   if (from.rel === to.rel) return res.json({ path: to.rel });
-  if (await exists(to.abs)) throw httpError(409, 'Đã có mục cùng tên');
+  if (await exists(to.abs) && !caseOnlyRename(path.basename(from.abs), path.basename(to.abs), await fsp.readdir(path.dirname(to.abs)))) {
+    throw httpError(409, 'Đã có mục cùng tên');
+  }
   await fsp.rename(from.abs, to.abs);
   await appendLog('hub', `Đổi tên ${from.rel} → ${to.rel}`);
   res.json({ path: to.rel });
@@ -1799,26 +2092,47 @@ app.post('/api/fs/trash', wrap(async (req, res) => {
 }));
 
 // ---------- plugin (Tiện ích) ----------
-const plug = pluginManager({ root: ROOT, appendLog });
+const plug = pluginManager({ root: ROOT, io: fsp, appendLog });
+function pluginJob(id, request) {
+  const radar = id === 'radar' && (request.type === 'command' ? request.name === 'fetch' : request.method === 'POST' && request.path === '/fetch');
+  return background.run(radar ? 'radar' : 'plugin', () => plug.rpc(id, request));
+}
+
 process.on('exit', () => plug.stopAll());
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { plug.stopAll(); process.exit(0); });
-const market = createMarket({ proposedDir: plug.PROPOSED, installedDir: plug.DIR, appendLog });
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  plug.stopAll();
+  for (const job of running.values()) cancelJob(job);
+  // Even if a snapshot fails, the persisted before-id remains available on boot.
+  const limit = Date.now() + 8000;
+  while (running.size && Date.now() < limit) await new Promise(resolve => setTimeout(resolve, 40));
+  process.exit(0);
+}
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, shutdown);
+const market = createMarket({ io: fsp, proposedDir: plug.PROPOSED, appendLog });
+// Owner operations for one installation must finish in order (including provenance and trash moves).
+const pluginWrite = (id, fn) => withWriteLock('plugin:' + id, fn);
 app.get('/api/plugins', wrap(async (req, res) => {
-  // source: plugin tải từ chợ (luôn coi là chưa kiểm duyệt).
-  const src = market.sources();
-  const installed = (await plug.list()).map(({ dir, ...p }) => ({ ...p, source: p.builtin ? null : src[p.id] || null }));
-  const proposed = (await plug.proposals()).map((p) => ({ ...p, source: src[p.id] || null }));
-  res.json({ installed, proposed, perms: PERM_LABEL });
+  const installed = (await plug.list()).map(({ dir, ...p }) => p);
+  const proposed = (await plug.proposals()).map(p => ({ ...p, source: market.pendingSource(p.id, p.sha) }));
+  res.json({ installed, proposed, removed: plug.removed(), perms: PERM_LABEL });
 }));
-// Chợ plugin: xem danh sách (ai đăng nhập cũng xem được), tải về Chờ duyệt (chỉ chủ Hub). Không tự bật plugin.
 app.get('/api/market', wrap(async (req, res) => {
   const d = await market.list({ fresh: req.query.fresh === '1' });
-  const installed = new Set((await plug.list()).map((p) => p.id));
-  const proposed = new Set((await plug.proposals()).map((p) => p.id));
-  res.json({ ...d, plugins: d.plugins.map((p) => ({ ...p, trust: 'untrusted', state: proposed.has(p.id) ? 'proposed' : installed.has(p.id) ? 'installed' : 'available' })) });
+  const installed = new Map((await plug.list()).map(p => [p.id, p]));
+  const proposed = new Set((await plug.proposals()).map(p => p.id));
+  res.json({ ...d, plugins: d.plugins.map(p => {
+    const current = installed.get(p.id), src = current?.source;
+    const sameSource = src && src.market === p.market && src.repo === p.repo && src.path === p.path;
+    const updated = sameSource ? src.commit !== p.commit : !src && !current?.builtin && market.legacyListing(p.id, p);
+    const state = proposed.has(p.id) ? 'proposed' : !current ? 'available' : updated ? 'update' : 'installed';
+    return { ...p, trust: 'untrusted', state };
+  }) });
 }));
 app.post('/api/market/install', ownerOnly, wrap(async (req, res) => {
-  const r = await market.install({ market: String(req.body?.market || ''), id: String(req.body?.id || '') }, req.user?.name || '');
+  const id = String(req.body?.id || '');
+  const r = await pluginWrite(id, () => market.install({ market: String(req.body?.market || ''), commit: req.body?.commit, id }, req.user?.name || ''));
   res.status(201).json(r);
 }));
 app.post('/api/plugins/build', wrap(async (req, res) => {
@@ -1841,7 +2155,7 @@ Làm đúng quy trình (không sửa mã lõi trong apps/, không đụng plugin
   res.status(201).json({ chat: chat.id });
 }));
 // Skill viết plugin: xem danh sách và nội dung (ai đăng nhập cũng xem), chép ra skills/plugin/ để tự sửa.
-const skills = skillManager({ root: ROOT });
+const skills = skillManager({ root: ROOT, io: fsp });
 app.get('/api/plugin-skills', wrap(async (req, res) => { res.json({ skills: await skills.list(), dir: 'skills/plugin' }); }));
 app.get('/api/plugin-skills/:id', wrap(async (req, res) => { res.json(await skills.get(req.params.id)); }));
 app.post('/api/plugin-skills/:id/customize', wrap(async (req, res) => {
@@ -1851,20 +2165,36 @@ app.post('/api/plugin-skills/:id/customize', wrap(async (req, res) => {
 }));
 app.get('/api/plugins/:id/files', wrap(async (req, res) => { res.json(await plug.files(req.params.id, { proposed: req.query.proposed === '1' })); }));
 app.post('/api/plugins/:id/approve', ownerOnly, wrap(async (req, res) => {
-  const { dir, ...p } = await plug.approve(req.params.id, { fromInstalled: !req.body?.proposed });
+  const id = req.params.id, sha = req.body?.sha, proposed = !!req.body?.proposed;
+  const { dir, ...p } = await pluginWrite(id, async () => {
+    const source = proposed ? market.pendingSource(id, sha) : (await plug.get(id)).source;
+    const result = await plug.approve(id, { fromInstalled: !proposed, sha, source });
+    if (proposed) market.clearPending(id, true);
+    return result;
+  });
   res.json(p);
 }));
-app.post('/api/plugins/:id/reject', ownerOnly, wrap(async (req, res) => { await plug.reject(req.params.id); res.json({ ok: true }); }));
-app.post('/api/plugins/:id/enable', ownerOnly, wrap(async (req, res) => { await plug.setEnabled(req.params.id, !!req.body?.on); res.json({ ok: true }); }));
+app.post('/api/plugins/:id/reject', ownerOnly, wrap(async (req, res) => {
+  const id = req.params.id;
+  await pluginWrite(id, async () => { await plug.reject(id); market.clearPending(id); });
+  res.json({ ok: true });
+}));
+for (const action of ['uninstall', 'restore', 'enable']) {
+  app.post('/api/plugins/:id/' + action, ownerOnly, wrap(async (req, res) => {
+    const id = req.params.id;
+    await pluginWrite(id, () => action === 'enable' ? plug.setEnabled(id, !!req.body?.on) : plug[action](id));
+    res.json({ ok: true });
+  }));
+}
 app.post('/api/plugins/:id/cmd', wrap(async (req, res) => {
-  const r = await plug.rpc(req.params.id, { type: 'command', name: String(req.body?.name || ''), args: Array.isArray(req.body?.args) ? req.body.args.map(String).slice(0, 20) : [] });
+  const r = await pluginJob(req.params.id, { type: 'command', name: String(req.body?.name || ''), args: Array.isArray(req.body?.args) ? req.body.args.map(String).slice(0, 20) : [] });
   if (!r.ok || r.status >= 400) return res.status(r.status || 500).json({ error: r.error || 'Plugin lỗi' });
   res.json({ text: r.text ?? null, json: r.json ?? null });
 }));
 // Route của plugin: /api/plugins/<id>/x/<đường dẫn> → tiến trình con của plugin.
 app.all('/api/plugins/:id/x/*rest', wrap(async (req, res) => {
   const sub = '/' + [].concat(req.params.rest || []).join('/');
-  const r = await plug.rpc(req.params.id, { type: 'route', method: req.method, path: sub, query: req.query, body: req.body ?? null });
+  const r = await pluginJob(req.params.id, { type: 'route', method: req.method, path: sub, query: req.query, body: req.body ?? null });
   if (!r.ok || r.status >= 400) return res.status(r.status || 500).json({ error: r.error || 'Plugin lỗi' });
   if (r.text != null && r.json === undefined) return res.status(r.status).type('text/plain; charset=utf-8').send(r.text);
   res.status(r.status).json(r.json ?? null);
@@ -1872,16 +2202,10 @@ app.all('/api/plugins/:id/x/*rest', wrap(async (req, res) => {
 // Giao diện plugin: luôn chạy trong iframe sandbox (origin riêng), chỉ nói chuyện với Hub qua plugin-bridge.js.
 const PLUGIN_UI_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-forms allow-popups allow-downloads";
 app.get('/plugins/:id/ui{/*rest}', wrap(async (req, res) => {
-  const p = (await plug.list()).find((x) => x.id === req.params.id);
-  if (!p || p.status !== 'ok' || !p.ui) return res.status(404).send('Plugin chưa bật');
-  const uiDir = path.join(p.dir, path.posix.dirname(p.ui));
-  const rel = [].concat(req.params.rest || []).join('/') || path.posix.basename(p.ui);
-  const file = path.resolve(uiDir, rel);
-  if (!file.startsWith(uiDir + path.sep) || rel.split('/').some((x) => x.startsWith('.'))) return res.status(400).send('Đường dẫn không hợp lệ');
-  const st = await fsp.lstat(file).catch(() => null);
-  if (!st?.isFile()) return res.status(404).send('Không có file');
-  res.set({ 'Content-Security-Policy': PLUGIN_UI_CSP, 'Cache-Control': 'no-store' });
-  res.sendFile(file);
+  const asset = await plug.uiAsset(req.params.id, [].concat(req.params.rest || []).join('/'));
+  const csp = asset.inline ? PLUGIN_UI_CSP : PLUGIN_UI_CSP.replace("script-src 'self' 'unsafe-inline'", "script-src 'self'");
+  res.set({ 'Content-Security-Policy': csp, 'Cache-Control': 'no-store' });
+  res.type(path.extname(asset.name)).send(asset.bytes);
 }));
 
 // ---------- sổ dùng quota theo agent/tài khoản (log cục bộ của từng CLI + số lần chạy qua Hub) ----------
@@ -1892,7 +2216,8 @@ async function hubRuns() {
   const out = {};
   const since = Date.now() - 7 * 86400e3;
   for (const f of (await fsp.readdir(CHATS).catch(() => [])).filter((x) => x.endsWith('.json'))) {
-    let c; try { c = JSON.parse(await fsp.readFile(path.join(CHATS, f), 'utf8')); } catch { continue; }
+    const c = await cachedChatMeta(f.slice(0, -5));
+    if (!c) continue;
     if (Date.parse(c.updated) < since) continue;
     const o = (out[c.agent] ||= { day: 0, week: 0, lastLimit: null, quota: null });
     for (const e of await readEvents(c.id)) {
@@ -1927,7 +2252,7 @@ async function usageData(fresh = false) {
   return refreshUsage();
 }
 function refreshUsage() {
-  return (usageJob ||= computeUsage().finally(() => { usageJob = null; }));
+  return (usageJob ||= background.run('quota', computeUsage).finally(() => { usageJob = null; }));
 }
 async function computeUsage() {
   refreshAccounts();
@@ -1961,12 +2286,12 @@ async function quotaAlerts() {
     if (!a.installed) continue;
     for (const w of a.usage?.windows || []) {
       if (w.stale || !(w.usedPercent >= 80)) continue;
-      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}% quota ${w.label}`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
+      out.push({ kind: 'quota', level: 'warn', title: `${a.label} · ${w.label}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}%`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
     }
     const L = a.usage?.limits;
     for (const w of [L?.primary, L?.secondary]) {
       if (!w || w.stale || !(w.usedPercent >= 80)) continue;
-      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}% quota ${WIN(w.windowMinutes || 0)}`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
+      out.push({ kind: 'quota', level: 'warn', title: `${a.label} · ${WIN(w.windowMinutes || 0)}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}%`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
     }
     const q = a.hub?.quota;
     if (q && (!q.resetsAt || Date.parse(q.resetsAt) > now) && now - Date.parse(q.at) < 7 * 86400e3) {
@@ -2005,7 +2330,7 @@ app.get('/api/attention', wrap(async (req, res) => {
     }
   });
   await safe(async () => {
-    const b = await boardData();
+    const b = await boardData(req.user, req.get('x-hub-lang'));
     if (b.review.length) items.push({ kind: 'review', level: 'act', title: `${b.review.length} việc agent đã sửa file, chờ bạn xem`, sub: b.review.slice(0, 3).map((c) => c.title).join(' · '), href: '#/tasks', count: b.review.length });
     for (const c of b.error.filter((x) => Date.now() - Date.parse(x.updated) < 3 * 86400e3).slice(0, 3)) items.push({ kind: 'error', level: 'warn', title: `Chat lỗi: ${c.title}`, sub: c.error, href: `#/chat/${c.id}`, chat: c.id, limit: LIMIT_RE.test(c.error) });
   });
@@ -2044,19 +2369,89 @@ app.get('/api/attention', wrap(async (req, res) => {
 app.get('/api/search', wrap(async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 100);
   if (q.length < 2) return res.json({ hits: [] });
-  const r = await searchFiles(ROOT, q, { limit: 12, budgetMs: 1200, content: q.length >= 3 });
+  const r = await searchWorkspace(req.user, q, { limit: 12, budgetMs: 1200, content: q.length >= 3, snippets: true });
   res.json({ hits: r.hits, truncated: r.truncated });
+}));
+app.get('/api/wiki/resolve', wrap(async (req, res) => {
+  const target = String(req.query.target || '').trim();
+  if (!validWikiTarget(target)) throw httpError(400, 'Liên kết không hợp lệ');
+  if (SLUG_RE.test(target)) await noSymlink(path.join(PAPERS, target, 'meta.yaml'), false);
+  if (SLUG_RE.test(target) && await exists(path.join(PAPERS, target, 'meta.yaml'))) return res.json({ exists: true, href: `#/p/${encodeURIComponent(target)}` });
+  const note = `notes/${target}.md`;
+  await noSymlink(inside(ROOT, note), false);
+  res.json({ exists: await exists(inside(ROOT, note)), href: `#/files/${note.split('/').map(encodeURIComponent).join('/')}` });
+}));
+app.get('/api/wiki/backlinks', wrap(async (req, res) => {
+  const target = String(req.query.target || '').trim();
+  if (!validWikiTarget(target)) throw httpError(400, 'Liên kết không hợp lệ');
+  const r = await searchWorkspace(req.user, target, { limit: 100, budgetMs: 1200, names: false, wikiTarget: target });
+  res.json({ links: r.hits.map(({ path, line, text }) => ({ path, line, text })) });
+}));
+
+function citationFromInput(x) {
+  return { title: String(x.title || '').trim(), authors: Array.isArray(x.authors) ? x.authors.map(String) : [], firstFamily: String(x.firstFamily || '').trim(), year: Number(x.year) || null, venue: String(x.venue || ''), abstract: String(x.abstract || ''), doi: extractDoi(x.doi || x.url || ''), arxiv: extractArxivId(x.arxiv || x.url || ''), url: paperUrl(x.url) };
+}
+app.post('/api/citations/preview', wrap(async (req, res) => {
+  const source = String(req.body?.source || '').trim();
+  if (!source) throw httpError(400, 'Dán arXiv id, DOI, link hoặc BibTeX');
+  let items = normalizeEntries(source);
+  const arxiv = extractArxivId(source), doi = extractDoi(source);
+  if (!items.length && (arxiv || doi)) {
+    try {
+      if (arxiv) {
+        const xml = await fetchCitation(`https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxiv)}`);
+        const entry = /<entry>([\s\S]*?)<\/entry>/.exec(xml)?.[1] || '';
+        if (!entry) return res.status(404).json({ error: 'Không tìm thấy paper' });
+        const get = (n) => (new RegExp(`<${n}[^>]*>([\\s\\S]*?)<\/${n}>`).exec(entry)?.[1] || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+        items = [{ title: get('title'), authors: [...entry.matchAll(/<author>\s*<name>([\s\S]*?)<\/name>/g)].map((m) => m[1].trim()), year: Number(get('published').slice(0, 4)) || null, venue: 'arXiv', abstract: get('summary'), arxiv, doi: '', url: `https://arxiv.org/abs/${arxiv}` }];
+      } else {
+        const raw = await fetchCitation(`https://api.crossref.org/works/${encodeURIComponent(doi)}`);
+        const d = JSON.parse(raw).message || {}, title = d.title?.[0] || '';
+        items = [{ title, authors: (d.author || []).map((a) => [a.given, a.family].filter(Boolean).join(' ')), year: Number((d.published?.['date-parts']?.[0] || [])[0]) || null, venue: d['container-title']?.[0] || '', abstract: abstractText(d.abstract), doi, arxiv: '', url: d.URL || `https://doi.org/${doi}` }];
+      }
+    } catch (e) { throw httpError(502, `Không lấy được trích dẫn. Bạn có thể dán BibTeX khi offline. ${e.message}`); }
+  }
+  if (!items.length) throw httpError(400, 'Không nhận ra BibTeX hoặc mã trích dẫn');
+  const index = citationIndex(await listPapers());
+  res.json({ items: items.map((x) => { const c = citationFromInput(x); const duplicate = index.find(c); return { ...c, duplicate: duplicate ? { slug: duplicate.slug, title: duplicate.title } : null }; }) });
+}));
+async function importCitations(items) {
+  const index = citationIndex(await listPapers()), created = [], skipped = [];
+  const suffixes = new Map();
+  for (const raw of items) {
+    const c = citationFromInput(raw), duplicate = index.find(c);
+    if (duplicate) { skipped.push({ title: c.title, slug: duplicate.slug }); continue; }
+    const last = c.firstFamily || c.authors[0]?.split(/\s+/).pop() || 'unknown';
+    const year = /^\d{4}$/.test(String(c.year)) ? c.year : 'nd';
+    const base = `${year}-${slugify(last) || 'x'}-${slugify(c.title) || 'paper'}`.slice(0, 70).replace(/-+$/, '');
+    const first = suffixes.get(base) || 1;
+    const slug = await createNamedFile(PAPERS, i => {
+      const suffix = first + i - 1;
+      suffixes.set(base, suffix + 1);
+      return suffix === 1 ? base : `${base}-${suffix}`;
+    }, dest => fsp.mkdir(dest));
+    const dir = paperDir(slug);
+    await fsp.mkdir(path.join(dir, 'photos'));
+    const meta = { title: c.title || slug, authors: c.authors, year: c.year, venue: c.venue, abstract: c.abstract, doi: c.doi, arxiv: c.arxiv, url: c.url, tags: [], status: 'todo', star: false, progress: {}, added: today(), last_read: '', summary: c.abstract || '' };
+    await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta)); await fsp.writeFile(path.join(dir, 'notes.md'), '');
+    const p = await readPaper(slug); created.push(p); index.add(p); await appendLog('Bạn', `Thêm paper: ${c.title}`);
+  }
+  return { created, skipped };
+}
+app.post('/api/citations/create', wrap(async (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (!items.length) throw httpError(400, 'Chưa có paper để tạo');
+  res.status(201).json(await withWriteLock(PAPERS, () => importCitations(items)));
 }));
 
 app.get('/api/papers', wrap(async (req, res) => {
-  const dirs = await fsp.readdir(PAPERS, { withFileTypes: true });
-  const list = [];
-  for (const d of dirs) {
-    if (!d.isDirectory() || !SLUG_RE.test(d.name)) continue;
-    const p = await readPaper(d.name);
-    if (p) list.push(p);
-  }
-  res.json(list);
+  res.json(await listPapers());
+}));
+
+app.get('/api/papers/export.bib', wrap(async (req, res) => {
+  const wanted = new Set(String(req.query.slugs || '').split(',').filter(Boolean)), papers = await listPapers();
+  const out = wanted.size ? papers.filter((p) => wanted.has(p.slug)) : papers;
+  res.type('application/x-bibtex').set('Content-Disposition', 'attachment; filename="wishbench.bib"').send(writeBibtex(out));
 }));
 
 app.get('/api/papers/:slug', wrap(async (req, res) => {
@@ -2064,25 +2459,31 @@ app.get('/api/papers/:slug', wrap(async (req, res) => {
   if (!p) throw httpError(404, 'Không tìm thấy paper');
   res.json(p);
 }));
+app.get('/api/papers/:slug/bibtex', wrap(async (req, res) => {
+  const p = await readPaper(req.params.slug); if (!p) throw httpError(404, 'Không tìm thấy paper');
+  res.type('text/plain; charset=utf-8').send(writeBibtex([p]));
+}));
 
 app.post('/api/papers', wrap(async (req, res) => {
-  const { title, url, authors, year, venue, tags, agent, model, effort } = req.body || {};
-  if (!title && !url) throw httpError(400, 'Nhập tiêu đề hoặc link');
+  const { title, url: rawUrl, authors, year, venue, tags, doi, arxiv, abstract, agent, model, effort } = req.body || {};
+  const url = paperUrl(rawUrl);
+  if (!title && !rawUrl) throw httpError(400, 'Nhập tiêu đề hoặc link');
   if (!title) {
-    if (!/^https?:\/\//i.test(url)) throw httpError(400, 'Link phải bắt đầu bằng http(s)://');
+    if (!url) throw httpError(400, 'Link phải bắt đầu bằng http(s)://');
     const chat = await startTask(`Thêm paper từ link`, `Thêm paper từ link sau vào thư viện, đúng định dạng trong CLAUDE.md (tạo thư mục papers/<slug>/, meta.yaml với status: todo, notes.md rỗng, tải PDF về paper.pdf nếu công khai). Ghi một dòng vào activity.log khi xong.\n\nLink: ${url}`, '', agent, req.user?.name, { model, effort });
     return res.status(202).json({ task: chat.id });
   }
   const auths = Array.isArray(authors) ? authors : String(authors || '').split(',').map((s) => s.trim()).filter(Boolean);
   const y = Number(year) || new Date().getFullYear();
   const last = auths[0] ? auths[0].split(/\s+/).pop() : 'unknown';
-  let slug = `${y}-${slugify(last) || 'x'}-${slugify(title.split(/\s+/).slice(0, 3).join(' ')) || 'paper'}`.slice(0, 70).replace(/-+$/, '');
-  if (await exists(path.join(PAPERS, slug))) slug = `${slug}-${rand(2)}`;
+  const base = `${y}-${slugify(last) || 'x'}-${slugify(title.split(/\s+/).slice(0, 3).join(' ')) || 'paper'}`.slice(0, 70).replace(/-+$/, '');
+  paperDir(base);
+  const slug = await createNamedFile(PAPERS, i => i === 1 ? base : `${base}-${rand(2)}`, dest => fsp.mkdir(dest));
   const dir = paperDir(slug);
-  await fsp.mkdir(path.join(dir, 'photos'), { recursive: true });
+  await fsp.mkdir(path.join(dir, 'photos'));
   const meta = {
-    title, authors: auths, year: y, venue: venue || '', url: url || '',
-    tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((s) => s.trim()).filter(Boolean),
+    title, authors: auths, year: y, venue: venue || '', url,
+    tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((s) => s.trim()).filter(Boolean), doi: doi || '', arxiv: arxiv || extractArxivId(url || ''), abstract: abstract || '',
     status: 'todo', star: false, progress: {}, added: today(), last_read: '', summary: '',
   };
   await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta));
@@ -2099,21 +2500,25 @@ app.patch('/api/papers/:slug', wrap(async (req, res) => {
   if (['todo', 'reading', 'done'].includes(b.status)) patch.status = b.status;
   if (typeof b.star === 'boolean') patch.star = b.star;
   if (typeof b.public === 'boolean') patch.public = b.public;
-  if (b.progress && typeof b.progress === 'object') {
-    // Gộp với tiến độ đang có: chỉ đổi trường được gửi lên; gửi chuỗi rỗng để xóa.
-    const cur = (await readMeta(paperDir(req.params.slug)))?.progress || {};
-    patch.progress = { ...cur };
-    for (const k of ['page', 'total']) {
-      if (!(k in b.progress)) continue;
-      const v = b.progress[k];
-      if (v === '' || v === null) delete patch.progress[k];
-      else if (Number.isFinite(+v) && +v >= 0) patch.progress[k] = +v;
-    }
-  }
   if (typeof b.url === 'string') patch.url = b.url.trim();
+  if (typeof b.doi === 'string') patch.doi = extractDoi(b.doi);
+  if (typeof b.arxiv === 'string') patch.arxiv = extractArxivId(b.arxiv);
+  if (typeof b.abstract === 'string') patch.abstract = b.abstract.slice(0, 20000);
   if (typeof b.venue === 'string') patch.venue = b.venue.trim();
   if (b.year !== undefined && Number.isFinite(+b.year)) patch.year = +b.year;
-  await updateMeta(req.params.slug, patch);
+  await updateMeta(req.params.slug, meta => {
+    Object.assign(meta, patch);
+    if (b.progress && typeof b.progress === 'object') {
+      // Gộp với tiến độ đang có: chỉ đổi trường được gửi lên; gửi chuỗi rỗng để xóa.
+      meta.progress = { ...meta.progress };
+      for (const k of ['page', 'total']) {
+        if (!(k in b.progress)) continue;
+        const v = b.progress[k];
+        if (v === '' || v === null) delete meta.progress[k];
+        else if (Number.isFinite(+v) && +v >= 0) meta.progress[k] = +v;
+      }
+    }
+  });
   res.json(await readPaper(req.params.slug));
 }));
 
@@ -2126,11 +2531,11 @@ app.post('/api/papers/:slug/notes', wrap(async (req, res) => {
 }));
 
 const IMG_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif' };
-const uploadPhotos = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 12 } });
-const uploadPdf = multer({ storage: multer.memoryStorage(), limits: { fileSize: 150 * 1024 * 1024, files: 1 } });
-const uploadInbox = multer({ storage: multer.memoryStorage(), limits: { fileSize: 150 * 1024 * 1024, files: 10 } });
+const uploadPhotos = uploadDisk({ fileSize: 20 * 1024 * 1024, files: 12 });
+const uploadPdf = uploadDisk({ fileSize: 150 * 1024 * 1024, files: 1 });
+const uploadInbox = uploadDisk({ fileSize: 150 * 1024 * 1024, files: 10 });
 
-app.post('/api/papers/:slug/photos', uploadPhotos.array('photos', 12), wrap(async (req, res) => {
+app.post('/api/papers/:slug/photos', uploadPhotos.array('photos', 12), withStagedFiles(async (req, res) => {
   const slug = req.params.slug;
   if (!(await readPaper(slug))) throw httpError(404, 'Không tìm thấy paper');
   const files = (req.files || []).filter((f) => IMG_EXT[f.mimetype]);
@@ -2140,20 +2545,20 @@ app.post('/api/papers/:slug/photos', uploadPhotos.array('photos', 12), wrap(asyn
   await fsp.mkdir(path.join(dir, 'photos'), { recursive: true });
   const names = [];
   for (const f of files) {
-    const name = `${today()}_${page ? 'tr' + slugify(page) : 'x'}_${rand(3)}.${IMG_EXT[f.mimetype]}`;
-    await fsp.writeFile(inside(dir, 'photos', name), f.buffer);
+    const name = await storeUpload(f.path, inside(dir, 'photos'), () => `${today()}_${page ? 'tr' + slugify(page) : 'x'}_${rand(3)}.${IMG_EXT[f.mimetype]}`, fsp);
     names.push(`photos/${name}`);
   }
   await appendNote(slug, { page, text: String(req.body.text || '').slice(0, 5000), photos: names });
   res.status(201).json(await readPaper(slug, true));
 }));
 
-app.post('/api/papers/:slug/pdf', uploadPdf.single('pdf'), wrap(async (req, res) => {
+app.post('/api/papers/:slug/pdf', uploadPdf.single('pdf'), withStagedFiles(async (req, res) => {
   const slug = req.params.slug;
   if (!(await readPaper(slug))) throw httpError(404, 'Không tìm thấy paper');
   const f = req.file;
-  if (!f || f.buffer.subarray(0, 5).toString() !== '%PDF-') throw httpError(400, 'File không phải PDF');
-  await writeAtomic(path.join(paperDir(slug), 'paper.pdf'), f.buffer);
+  const data = await uploadData(f);
+  if (!f || !data || data.subarray(0, 5).toString() !== '%PDF-') throw httpError(400, 'File không phải PDF');
+  await writeAtomic(path.join(paperDir(slug), 'paper.pdf'), data);
   res.status(201).json(await readPaper(slug));
 }));
 
@@ -2168,13 +2573,13 @@ app.get('/files/papers/:slug/*rest', wrap(async (req, res) => {
   res.sendFile(file);
 }));
 
-app.post('/api/inbox', uploadInbox.array('files', 10), wrap(async (req, res) => {
+app.post('/api/inbox', uploadInbox.array('files', 10), withStagedFiles(async (req, res) => {
   const files = req.files || [];
   if (!files.length) throw httpError(400, 'Chưa chọn file');
   for (const f of files) {
     const ext = path.extname(f.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 8);
     const base = slugify(path.basename(f.originalname, path.extname(f.originalname))) || 'file';
-    await fsp.writeFile(inside(INBOX, `${today()}_${base}_${rand(2)}${ext}`), f.buffer);
+    await storeUpload(f.path, INBOX, () => `${today()}_${base}_${rand(2)}${ext}`, fsp);
   }
   await appendLog('Bạn', `Thả ${files.length} file vào inbox`);
   res.status(201).json({ ok: true, count: files.length });
@@ -2204,7 +2609,7 @@ async function settleRoutine(r) {
   try {
     const evs = await readEvents(l.chat).catch(() => null);
     if (!evs) return (await routines.record(r.id, { ...l, state: 'failed', error: 'Không còn cuộc chat của lần chạy này', replace: true })) || r;
-    const err = evs.slice(evs.findLastIndex((e) => e.t === 'user') + 1).findLast((e) => e.t === 'error');
+    const err = turnError(evs, { requireIdle: true });
     if (r.kind === 'news' && l.news) return await settleNews(r, l, err ? String(err.text) : '');
     const text = evs.findLast((e) => e.t === 'text')?.text || '';
     return (await routines.record(r.id, { ...l, state: err ? 'failed' : 'ok', error: err ? String(err.text) : '', text: String(text).slice(0, 300), replace: true })) || r;
@@ -2273,7 +2678,7 @@ async function runNews(r, rec, manual) {
   const cur = await fsp.readFile(newsPath(day), 'utf8').catch(() => null);
   if (cur != null && splitFront(cur).fm?.public === true) return rec({ state: 'ok', text: `Bản tin ${day} đã đăng, không viết lại` });
   if (!(await plug.list()).some((p) => p.id === 'ai-pulse' && p.status === 'ok')) return rec({ state: 'failed', error: 'Cần cài và bật tiện ích ai-pulse (nguồn tin)' });
-  const out = await plug.rpc('ai-pulse', { type: 'command', name: 'fetch', args: ['day'] }).catch((e) => ({ ok: false, error: e.message }));
+  const out = await pluginJob('ai-pulse', { type: 'command', name: 'fetch', args: ['day'] }).catch((e) => ({ ok: false, error: e.message }));
   const fetchNote = out.ok && !(out.status >= 400) ? '' : ` (quét nguồn lỗi: ${String(out.error || out.status).slice(0, 100)}; dùng tin đã có)`;
   const cands = pickCandidates(await readPulseItems(ROOT), await seenKeys(ROOT, day));
   const want = Object.values(quotas(cands)).reduce((a, b) => a + b, 0);
@@ -2288,13 +2693,17 @@ async function runNews(r, rec, manual) {
   await fsp.mkdir(path.join(ROOT, 'news'), { recursive: true });
   return startNewsAgent(r, rec, { day, cands, keys, want, agents, manual }, '').then((x) => (fetchNote && x?.last ? routines.record(r.id, { ...x.last, text: `${x.last.text}${fetchNote}`, replace: true }) : x));
 }
+const startingRoutines = new Set();
 async function runRoutine(r, { manual = false } = {}) {
+  if (startingRoutines.has(r.id)) throw httpError(409, 'Lần trước chưa xong, bỏ qua lần này');
+  startingRoutines.add(r.id);
   const at = new Date().toISOString();
   const rec = (x) => routines.record(r.id, { at, manual, ...x });
   try {
+    r = await routines.get(r.id);
     if (r.last?.state === 'running' && r.last.chat && running.has(r.last.chat)) return rec({ state: 'skipped', text: 'Lần trước chưa xong, bỏ qua lần này', chat: r.last.chat });
     if (r.kind === 'plugin') {
-      const out = await plug.rpc(r.plugin, { type: 'command', name: r.command, args: r.args || [] });
+      const out = await pluginJob(r.plugin, { type: 'command', name: r.command, args: r.args || [] });
       if (!out.ok || out.status >= 400) return rec({ state: 'failed', error: out.error || `Tiện ích trả lỗi ${out.status || ''}`.trim() });
       return rec({ state: 'ok', text: String(out.text ?? JSON.stringify(out.json ?? '')).slice(0, 400) });
     }
@@ -2310,12 +2719,13 @@ async function runRoutine(r, { manual = false } = {}) {
   } catch (e) {
     return rec({ state: 'failed', error: e.message });
   } finally {
+    startingRoutines.delete(r.id);
     await appendLog('hub', `Lịch "${r.name}" ${manual ? 'chạy tay' : 'tới giờ chạy'}`).catch(() => {});
   }
 }
 let routineBusy = false;
 async function routineTick() {
-  if (routineBusy) return;
+  if (routineBusy || shuttingDown) return;
   routineBusy = true;
   try {
     for (let r of await routines.list()) {
@@ -2326,6 +2736,20 @@ async function routineTick() {
   } catch (e) { console.error('routine:', e.message); } finally { routineBusy = false; }
 }
 const routineView = (r) => ({ ...r, next: r.enabled ? new Date(nextSlot(r)).toISOString() : null });
+app.get('/api/background', wrap(async (req, res) => {
+  const [reachable, schedules] = await Promise.all([shareReachable(), routines.list()]);
+  const jobs = Object.fromEntries(['quota', 'search', 'plugin', 'radar', 'snapshot', 'watch'].map(id => {
+    const job = background.status(id);
+    if (job.error && req.user.role !== 'owner') job.error = 'Lỗi';
+    return [id, job];
+  }));
+  jobs.watch.next = new Date(nextWatch).toISOString();
+  jobs.share = { state: reachable ? 'online' : 'offline', last: new Date().toISOString(), error: reachable ? null : 'Hub không kết nối được dịch vụ chia sẻ. Khởi động dịch vụ rồi thử lại.' };
+  res.json({ jobs, schedules: schedules.map(r => ({
+    name: r.name, next: routineView(r).next, last: r.last?.at, state: startingRoutines.has(r.id) ? 'running' : !r.enabled ? 'off' : r.last?.state || 'waiting',
+    error: r.history?.find(h => h.error)?.error, kind: r.kind, radar: r.kind === 'plugin' && r.plugin === 'radar' && r.command === 'fetch',
+  })) });
+}));
 app.get('/api/routines', wrap(async (req, res) => {
   const list = [];
   for (const r of await routines.list()) list.push(routineView(await settleRoutine(r)));
@@ -2361,7 +2785,7 @@ app.post('/api/publish/apply', ownerOnly, wrap(async (req, res) => {
   publishing = true;
   try {
     const r = await applyPublish(ROOT);
-    await appendLog('Bạn', `Cập nhật site: +${r.add.length} ~${r.update.length} -${r.remove.length}${r.commit ? ' (commit ' + r.commit + ')' : ''}`);
+    await appendLog('Bạn', `Cập nhật site: +${r.add.length} ~${r.update.length} -${r.remove.length}${r.commit ? ` (commit ${r.commit})` : ''}`);
     res.json(r);
   } finally { publishing = false; }
 }));
@@ -2385,27 +2809,24 @@ const publicLink = (l) => ({
 
 app.get('/api/shares', wrap(async (req, res) => {
   const links = await shares.load();
-  res.json({ base: SHARE_BASE, artifacts: await shares.listArtifacts(), links: links.map(publicLink).reverse() });
+  res.json({ base: SHARE_BASE, reachable: await shareReachable(), artifacts: await shares.listArtifacts(), links: links.map(publicLink).reverse() });
 }));
 
 const SHARE_EXT = /\.(html?|md|pdf)$/i;
 const SHARE_MAX = 60 * 1024 * 1024;
-const uploadShare = multer({ storage: multer.memoryStorage(), limits: { fileSize: SHARE_MAX, files: 1 } });
+const uploadShare = uploadDisk({ fileSize: SHARE_MAX, files: 1 });
 // Tên mới trong shares/, không đè file đã có.
-async function shareName(original) {
+function shareNames(original) {
   const ext = path.extname(original).toLowerCase();
   const base = slugify(path.basename(original, ext)) || 'artifact';
-  let name = `${base}${ext}`;
-  while (await exists(path.join(shares.SHARES, name))) name = `${base}-${rand(2)}${ext}`;
-  return name;
+  return i => i === 1 ? `${base}${ext}` : `${base}-${rand(2)}${ext}`;
 }
 const isPdfBuf = (b) => b.subarray(0, 5).toString() === '%PDF-';
-app.post('/api/shares/artifacts', uploadShare.single('file'), wrap(async (req, res) => {
+app.post('/api/shares/artifacts', uploadShare.single('file'), withStagedFiles(async (req, res) => {
   const f = req.file;
   if (!f || !SHARE_EXT.test(f.originalname)) throw httpError(400, 'Chỉ nhận file .html, .md hoặc .pdf');
-  if (/\.pdf$/i.test(f.originalname) && !isPdfBuf(f.buffer)) throw httpError(400, 'File không phải PDF thật');
-  const name = await shareName(f.originalname);
-  await fsp.writeFile(inside(shares.SHARES, name), f.buffer);
+  if (/\.pdf$/i.test(f.originalname) && !(await hasPdfHeader(f.path))) throw httpError(400, 'File không phải PDF thật');
+  const name = await storeUpload(f.path, shares.SHARES, shareNames(f.originalname), fsp);
   await appendLog('Bạn', `Thêm artifact: ${name}`);
   res.status(201).json({ path: name });
 }));
@@ -2429,14 +2850,16 @@ async function localFiles() {
       }
     }
   }
-  for (const r of LOCAL_ROOTS) await walk(r, 0);
+  for (const r of LOCAL_ROOTS) {
+    if ((await fsp.lstat(path.join(ROOT, r)).catch(() => null))?.isDirectory()) await walk(r, 0);
+  }
   return out.sort((a, b) => b.mtime.localeCompare(a.mtime));
 }
-function localPath(rel) {
+async function localPath(rel) {
   rel = String(rel || '');
   const top = rel.split('/')[0];
-  if (!LOCAL_ROOTS.includes(top) || rel.split('/').some((x) => !x || x.startsWith('.') || x === '..' || badSegment(x)) || !SHARE_EXT.test(rel)) throw httpError(400, 'File này không chia sẻ được');
-  return inside(ROOT, rel);
+  if (!LOCAL_ROOTS.includes(top) || rel.split('/').some(hiddenOrInvalid) || !SHARE_EXT.test(rel)) throw httpError(400, 'File này không chia sẻ được');
+  return (await browsable(rel)).abs;
 }
 app.get('/api/shares/local', wrap(async (req, res) => {
   const q = String(req.query.q || '').toLowerCase().trim();
@@ -2445,7 +2868,7 @@ app.get('/api/shares/local', wrap(async (req, res) => {
   res.json({ total: all.length, items: hit.slice(0, 200) });
 }));
 app.post('/api/shares/import', wrap(async (req, res) => {
-  const src = localPath(req.body?.path);
+  const src = await localPath(req.body?.path);
   const st = await fsp.lstat(src).catch(() => null);
   if (!st || !st.isFile() || st.isSymbolicLink()) throw httpError(404, 'Không thấy file');
   if (st.size > SHARE_MAX) throw httpError(400, 'File quá lớn (tối đa 60 MB)');
@@ -2453,13 +2876,14 @@ app.post('/api/shares/import', wrap(async (req, res) => {
   if (/\.pdf$/i.test(src) && !isPdfBuf(buf)) throw httpError(400, 'File không phải PDF thật');
   // Đặt tên theo thư mục chứa để dễ nhận ra, ví dụ papers/2023-gu-mamba/paper.pdf -> 2023-gu-mamba-paper.pdf
   const parts = String(req.body.path).split('/');
-  const name = await shareName(parts.length > 2 ? `${parts[parts.length - 2]}-${parts[parts.length - 1]}` : parts[parts.length - 1]);
-  await fsp.writeFile(inside(shares.SHARES, name), buf);
+  const candidate = shareNames(parts.length > 2 ? `${parts[parts.length - 2]}-${parts[parts.length - 1]}` : parts[parts.length - 1]);
+  const name = await createNamedFile(shares.SHARES, candidate, dest => fsp.writeFile(dest, buf, { flag: 'wx' }));
   await appendLog('Bạn', `Thêm artifact từ ${req.body.path}: ${name}`);
   res.status(201).json({ path: name });
 }));
 
 app.post('/api/shares/links', ownerOnly, wrap(async (req, res) => {
+  if (!await shareReachable()) throw httpError(503, 'Hub không kết nối được dịch vụ chia sẻ. Khởi động dịch vụ rồi thử lại.');
   const { artifact, title, expiresDays, password, maxViews, editable, comments } = req.body || {};
   if (!artifact) throw httpError(400, 'Chọn artifact trước');
   if (password && String(password).length < 4) throw httpError(400, 'Mật khẩu cần ít nhất 4 ký tự');
@@ -2506,11 +2930,10 @@ app.get('/api/shares/access', wrap(async (req, res) => {
 // Xem trước artifact cho chính chủ (qua Tailscale), luôn bị sandbox như khi chia sẻ.
 app.get('/preview/shares/*rest', wrap(async (req, res) => {
   const rel = [].concat(req.params.rest).join('/');
-  const file = shares.resolveArtifact(rel);
-  if (!file) throw httpError(400, 'Đường dẫn không hợp lệ');
-  const st = await fsp.stat(file).catch(() => null);
-  const target = st?.isDirectory() ? path.join(file, 'index.html') : file;
-  if (!(await exists(target))) throw httpError(404, 'Không tìm thấy');
+  if (!shares.resolveArtifact(rel)) throw httpError(400, 'Đường dẫn không hợp lệ');
+  const file = await shares.servable(rel);
+  const target = file && (await fsp.stat(file)).isDirectory() ? await shares.servable(rel, 'index.html') : file;
+  if (!target) throw httpError(404, 'Không tìm thấy');
   if (target.endsWith('.pdf')) { res.type('application/pdf'); res.set('X-Content-Type-Options', 'nosniff'); return res.sendFile(target); }
   res.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'none'; sandbox allow-scripts allow-popups allow-modals");
   if (target.endsWith('.md')) { res.type('text/html; charset=utf-8'); return res.send(mdToHtml(await fsp.readFile(target, 'utf8'), path.basename(target))); }
@@ -2521,7 +2944,7 @@ app.get('/preview/shares/*rest', wrap(async (req, res) => {
 // tz = getTimezoneOffset() của trình duyệt (phút), để chia ngày theo giờ của người xem.
 app.get('/api/activity', wrap(async (req, res) => {
   let lines = [];
-  try { lines = (await fsp.readFile(LOG, 'utf8')).split('\n').filter((l) => l.trim()); } catch {}
+  try { lines = (await fsp.readFile(LOG, 'utf8')).split(/\r?\n/).filter((l) => l.trim()); } catch {}
   const parse = (l) => { const [ts, who, ...msg] = l.split(' | '); return { ts, who, msg: msg.join(' | ') }; };
   const tz = Math.max(-840, Math.min(840, Number(req.query.tz) || 0));
   const dayOf = (ts) => { const t = Date.parse(ts); return Number.isFinite(t) ? new Date(t - tz * 60000).toISOString().slice(0, 10) : String(ts || '').slice(0, 10); };
@@ -2537,18 +2960,17 @@ app.get('/api/activity', wrap(async (req, res) => {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : '';
   const q = fold(String(req.query.q || '').trim().slice(0, 200));
   if (day || q) {
-    const out = lines.map(parse).filter((e) => (!day || dayOf(e.ts) === day) && (!q || fold(`${e.who} ${e.msg}`).includes(q)));
+    const locale = q && visitorI18n(req.get('x-hub-lang') || 'vi');
+    const tr = locale && serverTranslator(locale.dictionary, locale.__);
+    const matches = e => fold(`${e.who} ${e.msg}`).includes(q) || fold(`${e.who === 'Bạn' ? tr(e.who) : e.who} ${tr(e.msg)}`).includes(q);
+    const out = lines.map(parse).filter((e) => (!day || dayOf(e.ts) === day) && (!q || matches(e)));
     return res.json(out.reverse().slice(0, day ? 5000 : 300));
   }
   res.json(lines.slice(-60).reverse().map(parse));
 }));
 
 app.get('/api/chats', wrap(async (req, res) => {
-  const files = (await fsp.readdir(CHATS)).filter((f) => f.endsWith('.json'));
-  const list = [];
-  for (const f of files) {
-    try { list.push(JSON.parse(await fsp.readFile(path.join(CHATS, f), 'utf8'))); } catch {}
-  }
+  const list = await visibleChats(req.user, req.get('x-hub-lang'));
   list.sort((a, b) => b.updated.localeCompare(a.updated));
   res.json(list.slice(0, 400).map((c) => ({ ...c, running: running.has(c.id) })));
 }));
@@ -2563,7 +2985,12 @@ app.patch('/api/chats/:id', wrap(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
   const { title, pinned, archived, agent, model, effort } = req.body || {};
-  if (title !== undefined) { const t = String(title).replace(/\s+/g, ' ').trim().slice(0, 120); if (!t) throw httpError(400, 'Tên trống'); chat.title = t; }
+  if (title !== undefined) {
+    const t = String(title).replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!t) throw httpError(400, 'Tên trống');
+    chat.title = t;
+    if (chat.branchOf) chat.branchOf.suffix = null;
+  }
   if (pinned !== undefined) chat.pinned = !!pinned;
   if (archived !== undefined) chat.archived = !!archived;
   if (agent !== undefined && String(agent) !== chat.agent) {
@@ -2602,7 +3029,7 @@ app.post('/api/chats/:id/delete', wrap(async (req, res) => {
 app.get('/api/chats/:id', wrap(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
-  res.json({ ...chat, running: running.has(chat.id), events: await readEvents(chat.id) });
+  res.json({ ...localizedChat(chat, req.get('x-hub-lang')), running: running.has(chat.id), events: await readEvents(chat.id) });
 }));
 
 // Ảnh đính kèm trong chat: chats/<id>.files/<tên ngẫu nhiên>.<đuôi>. Agent nhận đường dẫn trong prompt và tự mở ảnh.
@@ -2619,8 +3046,8 @@ const cleanFileName = (s) => {
   const ext = (base.match(/\.[\p{L}\p{N}]{1,10}$/u) || [''])[0];
   return (base.length > 100 ? base.slice(0, 100 - ext.length) + ext : base) || 'file';
 };
-const uploadChatFile = multer({ storage: multer.memoryStorage(), limits: { fileSize: FILE_MAX, files: FILE_MAX_COUNT } });
-app.post('/api/chats/:id/files', uploadChatFile.array('file', FILE_MAX_COUNT), wrap(async (req, res) => {
+const uploadChatFile = uploadDisk({ fileSize: FILE_MAX, files: FILE_MAX_COUNT });
+app.post('/api/chats/:id/files', uploadChatFile.array('file', FILE_MAX_COUNT), withStagedFiles(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
   if (!req.files?.length) throw httpError(400, 'Chưa chọn file');
@@ -2630,8 +3057,7 @@ app.post('/api/chats/:id/files', uploadChatFile.array('file', FILE_MAX_COUNT), w
   for (const f of req.files) {
     // multer giải mã tên theo latin1; đổi lại sang UTF-8 để giữ tên tiếng Việt.
     const orig = Buffer.from(f.originalname || 'file', 'latin1').toString('utf8');
-    const name = `${crypto.randomBytes(8).toString('hex')}-${cleanFileName(orig)}`;
-    await fsp.writeFile(path.join(dir, name), f.buffer);
+    const name = await storeUpload(f.path, dir, () => `${crypto.randomBytes(8).toString('hex')}-${cleanFileName(orig)}`, fsp);
     out.push({ name, size: f.size });
   }
   res.status(201).json({ files: out });
@@ -2644,8 +3070,8 @@ app.get('/api/chats/:id/files/:name', wrap(async (req, res) => {
   res.set('X-Content-Type-Options', 'nosniff').set('Cache-Control', 'private, max-age=86400');
   res.download(f, fileOrig(req.params.name));
 }));
-const uploadChatImg = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 4 } });
-app.post('/api/chats/:id/images', uploadChatImg.array('image', 4), wrap(async (req, res) => {
+const uploadChatImg = uploadDisk({ fileSize: 10 * 1024 * 1024, files: 4 });
+app.post('/api/chats/:id/images', uploadChatImg.array('image', 4), withStagedFiles(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
   if (!req.files?.length) throw httpError(400, 'Chưa chọn ảnh');
@@ -2653,10 +3079,10 @@ app.post('/api/chats/:id/images', uploadChatImg.array('image', 4), wrap(async (r
   await fsp.mkdir(dir, { recursive: true });
   const names = [];
   for (const f of req.files) {
-    const ext = Object.keys(IMG_SIG).find((k) => IMG_SIG[k].every((b, i) => f.buffer[i] === b) && (k !== 'webp' || f.buffer.subarray(8, 12).toString() === 'WEBP'));
+    const data = await uploadData(f);
+    const ext = Object.keys(IMG_SIG).find((k) => IMG_SIG[k].every((b, i) => data[i] === b) && (k !== 'webp' || data.subarray(8, 12).toString() === 'WEBP'));
     if (!ext) throw httpError(400, `${f.originalname}: chỉ nhận ảnh PNG, JPG, GIF, WebP`);
-    const name = `${crypto.randomBytes(8).toString('hex')}.${ext}`;
-    await fsp.writeFile(path.join(dir, name), f.buffer);
+    const name = await storeUpload(f.path, dir, () => `${crypto.randomBytes(8).toString('hex')}.${ext}`, fsp);
     names.push(name);
   }
   res.status(201).json({ images: names });
@@ -2678,7 +3104,7 @@ app.post('/api/chats/:id/messages', wrap(async (req, res) => {
 }));
 
 // Hàng đợi: thêm tin khi agent còn đang trả lời (không chạy thì gửi luôn, trừ khi hàng đang tạm dừng), sửa, bỏ, tiếp tục, xóa hết.
-const queueItemText = (t) => String(t ?? '').trim().slice(0, 20000);
+const queueItemText = messageText;
 app.post('/api/chats/:id/queue', wrap(async (req, res) => {
   const chat = await readChat(req.params.id);
   if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
@@ -2728,7 +3154,7 @@ app.delete('/api/chats/:id/queue', wrap(async (req, res) => {
 app.post('/api/chats/:id/stop', wrap(async (req, res) => {
   checkId(req.params.id);
   const job = running.get(req.params.id);
-  if (job) job.proc?.kill('SIGTERM');
+  if (job) cancelJob(job);
   res.json({ ok: true });
 }));
 
@@ -2741,12 +3167,27 @@ app.get('/api/chats/:id/stream', wrap(async (req, res) => {
   res.flushHeaders();
   const set = listeners.get(chat.id) || new Set();
   listeners.set(chat.id, set);
-  set.add(res);
-  const past = await readEvents(chat.id);
-  for (let i = after; i < past.length; i++) res.write(`data: ${JSON.stringify({ ...past[i], n: past[i].n ?? i })}\n\n`);
-  res.write(`event: sync\ndata: ${JSON.stringify({ running: running.has(chat.id), ...queueState(await readChat(chat.id)) })}\n\n`);
-  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-  req.on('close', () => { clearInterval(ping); set.delete(res); });
+  // A stream can outlive its sign-in. Check before each live delivery, including external CLI revocations.
+  const token = sessionToken(req);
+  let pending = Promise.resolve();
+  const send = chunk => {
+    if (!sessions) { res.write(chunk); return; }
+    pending = pending.then(async () => {
+      if (res.destroyed || res.writableEnded) return;
+      if (await sessions.lookup(token, '', { touch: false })) res.write(chunk);
+      else res.end();
+    }).catch(() => res.end());
+  };
+  await withWriteLock(chat.id, async () => {
+    const past = await readEvents(chat.id);
+    if (sessions && !(await sessions.lookup(token, '', { touch: false }))) { res.end(); return; }
+    for (let i = after; i < past.length; i++) res.write(`data: ${JSON.stringify({ ...past[i], n: past[i].n ?? i })}\n\n`);
+    if (!res.destroyed && !res.writableEnded) set.add(send);
+  });
+  if (res.destroyed || res.writableEnded) return;
+  const ping = setInterval(() => send(': ping\n\n'), 25000);
+  res.on('close', () => { clearInterval(ping); set.delete(send); });
+  send(`event: sync\ndata: ${JSON.stringify({ running: running.has(chat.id), ...queueState(await readChat(chat.id)) })}\n\n`);
 }));
 
 // File tĩnh: nén gzip một lần rồi giữ trong bộ nhớ (theo mtime), cả từ điển i18n.
@@ -2758,21 +3199,21 @@ const STATIC_TYPE = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'te
 const VERSIONED = ['app.js', 'style.css', 'boot.js', ...['en', 'zh-CN', 'ja', 'ko', 'es'].map((l) => `i18n/${l}.json`)];
 let assetVer = { key: '', v: '' };
 async function assetVersion() {
-  const st = await Promise.all(VERSIONED.map((f) => fsp.stat(path.join(PUBLIC, f)).then((x) => `${f}:${x.mtimeMs}:${x.size}`, () => `${f}:-`)));
+  const st = await Promise.all(VERSIONED.map((f) => fileVersion(path.join(PUBLIC, f))));
   const key = st.join('|');
   if (key !== assetVer.key) assetVer = { key, v: crypto.createHash('sha1').update(key).digest('base64url').slice(0, 10) };
   return assetVer.v;
 }
 async function staticGz(name, transform) {
   const file = path.join(PUBLIC, name);
-  const st = await fsp.stat(file);
+  const stamp = await fileVersion(file);
   const ver = transform ? await assetVersion() : '';
   let hit = gzCache.get(name);
-  if (!hit || hit.mtime !== st.mtimeMs || hit.ver !== ver) {
+  if (!hit || hit.stamp !== stamp || hit.ver !== ver) {
     let raw = await fsp.readFile(file);
     if (transform) raw = Buffer.from(transform(raw.toString('utf8'), ver));
     const buf = zlib.gzipSync(raw, { level: 9 });
-    hit = { mtime: st.mtimeMs, ver, raw, buf, etag: `"${crypto.createHash('sha1').update(buf).digest('base64url').slice(0, 16)}"` };
+    hit = { stamp, ver, raw, buf, etag: `"${crypto.createHash('sha1').update(buf).digest('base64url').slice(0, 16)}"` };
     gzCache.set(name, hit);
   }
   return hit;
@@ -2799,16 +3240,38 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: status === err.status || status === 413 ? err.message : 'Lỗi máy chủ' });
 });
 
-app.listen(PORT, HOST, async () => {
-  console.log(`Wishbench: http://${HOST}:${PORT}  (dữ liệu: ${ROOT}, đăng nhập: ${AUTH_MODE})`);
-  pauseQueuesOnBoot().catch((e) => console.error('queue boot:', e.message));
+await fsp.mkdir(path.join(ROOT, 'prompts'), { recursive: true });
+await pauseQueuesOnBoot();
+for (const [id, job] of Object.entries((await activeRuns.read()).runs)) {
+  const chat = await readChat(id);
+  const events = chat ? await readEvents(id) : [];
+  if (chat && !events.some(e => e.t === 'state' && e.id === job.id && e.outcome)) {
+    const plan = events.findLast(e => e.t === 'rehearsal-prepared' && e.before === job.before);
+    if (plan && !events.some(e => e.t === 'rehearsal' && e.after === plan.after)) {
+      const stashed = [], conflicts = [];
+      for (const f of plan.files) {
+        const cur = await fsp.readFile(inside(ROOT, f.path)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
+        const old = await snaps.show(plan.before, f.path);
+        if ((cur === null && old === null) || (cur && old && cur.equals(old))) stashed.push(f.path);
+        else conflicts.push({ path: f.path });
+      }
+      await pushEvent(id, { ...plan, ts: new Date().toISOString(), t: 'rehearsal', stashed, conflicts });
+    }
+    await finishJob(chat, { ...job, interrupted: true, overlap: true });
+  }
+  else await activeRuns.update(d => { delete d.runs[id]; });
+}
+
+const httpServer = app.listen(PORT, HOST, async error => {
+  if (error) throw error;
+  console.log(`Wishbench: http://${HOST}:${httpServer.address().port}  (data: ${ROOT}, auth: ${AUTH_MODE})`);
   // Lịch tự động: kiểm tra mỗi 30 giây (test đặt nhanh hơn bằng HUB_ROUTINE_TICK_MS).
   setInterval(routineTick, Math.max(200, Number(process.env.HUB_ROUTINE_TICK_MS) || 30000)).unref();
   // Tính sẵn quota lúc khởi động để lần mở Tổng quan đầu tiên không phải chờ đọc log.
   setTimeout(() => usageData().catch((e) => console.error('usage:', e.message)), 1500).unref();
   if (AUTH_MODE === 'none' && !LOOPBACK_HOST.test(HOST)) {
-    console.warn(`\n!!! CẢNH BÁO: HUB_AUTH=none mà đang lắng nghe trên ${HOST} (không phải localhost).\n!!! Ai vào được địa chỉ này đều dùng được Hub và agent với toàn quyền. Chỉ dùng khi phát triển.\n`);
+    console.warn(`\n!!! WARNING: HUB_AUTH=none is listening on a non-localhost address (${HOST}).\n!!! Anyone who can reach this address has full access to the Hub and its agents. Use only for development.\n`);
   }
-  if (AUTH_MODE === 'tailscale' && !OWNER) console.warn('Cảnh báo: HUB_AUTH=tailscale nhưng chưa đặt HUB_OWNER, mọi người trong tailnet đều vào được.');
+  if (AUTH_MODE === 'tailscale' && !OWNER) console.warn('Warning: HUB_AUTH=tailscale is enabled without HUB_OWNER. Everyone in the tailnet has access.');
   if (AUTH_MODE === 'password') await ensureSetupCode().catch((e) => console.error('users:', e.message));
 });

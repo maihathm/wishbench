@@ -32,7 +32,7 @@ Wishbench là workspace web tự host cho Claude Code, Codex, Antigravity và m�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/overview-dark.webp">
-    <img src="docs/screenshots/vi/overview-light.webp" alt="Trang Tổng quan của Wishbench: thư viện, việc cần xử lý, pipeline nghiên cứu, quota agent" width="900">
+    <img src="docs/screenshots/vi/overview-light.webp" alt="Tổng quan Wishbench với yêu cầu đang soạn cho agent, câu hỏi nghiên cứu và các mục chờ duyệt" width="900">
   </picture>
   <br><sub>Trang Tổng quan với dữ liệu demo. Giao diện có English, Tiếng Việt, 简体中文, 日本語, 한국어 và Español.</sub>
 </p>
@@ -72,14 +72,14 @@ Wishbench là workspace web tự host cho Claude Code, Codex, Antigravity và m�
 **Thư viện paper và ghi chú**<br>
 Mỗi paper một thư mục (`meta.yaml`, `notes.md`, `paper.pdf`, `photos/`). Lọc theo trạng thái, tag, chữ; ghi chú theo trang; tiến độ đọc; gắn sao.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/library-dark.webp"><img src="docs/screenshots/vi/library-light.webp" alt="Thư viện"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/library-dark.webp"><img src="docs/screenshots/vi/library-light.webp" alt="Thư viện hiển thị bản xem trước của trích dẫn BibTeX sắp nhập"></picture>
 </td>
 <td width="50%" valign="top">
 
 **Chat với mọi agent**<br>
 Agent CLI và model API trong cùng một khung chat. Phiên được nối tiếp, vẫn chạy khi trình duyệt mất kết nối, và có thể **bàn giao** sang agent hay tài khoản khác khi hết quota.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/chat-dark.webp"><img src="docs/screenshots/vi/chat-light.webp" alt="Chat"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/chat-dark.webp"><img src="docs/screenshots/vi/chat-light.webp" alt="Cuộc chat đã so sánh S4 với Mamba, kèm số token và chi phí ước tính"></picture>
 </td>
 </tr>
 <tr>
@@ -88,7 +88,7 @@ Agent CLI và model API trong cùng một khung chat. Phiên được nối ti�
 **Bảng việc agent có diff và hoàn tác**<br>
 Mỗi lần chạy được chụp vào một kho git ẩn ngoài thư mục làm việc. Xem diff, hoàn tác một file hoặc cả lần chạy; hoàn tác từ chối ghi đè chỗ bạn sửa sau đó.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/task-diff-dark.webp"><img src="docs/screenshots/vi/task-diff-light.webp" alt="Diff của việc agent"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/task-diff-dark.webp"><img src="docs/screenshots/vi/task-diff-light.webp" alt="Thay đổi của tác vụ bổ sung phép so sánh ở độ dài 4K vào kế hoạch đọc"></picture>
 </td>
 <td valign="top">
 
@@ -104,7 +104,7 @@ Pipeline ở máy khác (ví dụ máy GPU) đẩy `status.json`, `papers.json` 
 **Tệp, trình soạn thảo và lịch sử**<br>
 Duyệt, tải lên, đổi tên, sửa Markdown có xem trước. Giữ bản cũ, phát hiện khi hai nơi cùng ghi một file, không xoá gì cả: file bỏ đi nằm trong `.trash/`.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/files-dark.webp"><img src="docs/screenshots/vi/files-light.webp" alt="Sửa file"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/files-dark.webp"><img src="docs/screenshots/vi/files-light.webp" alt="Trình soạn thảo hiển thị kế hoạch đọc bằng Markdown bên cạnh bản xem trước"></picture>
 </td>
 <td valign="top">
 
@@ -127,7 +127,7 @@ GPU cục bộ và máy SSH: GPU rảnh, VRAM, job đang chạy (chỉ đọc, l
 **Plugin có duyệt và sandbox**<br>
 Agent viết plugin vào `plugins/_proposed/`; bạn đọc mã, quyền rồi duyệt. Mã server chạy trong tiến trình con Node `--permission`, giao diện trong iframe sandbox. [Hướng dẫn](docs/PLUGINS.md).
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/plugins-dark.webp"><img src="docs/screenshots/vi/plugins-light.webp" alt="Tiện ích"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/plugins-dark.webp"><img src="docs/screenshots/vi/plugins-light.webp" alt="Màn hình duyệt tiện ích danh sách đọc với quyền yêu cầu, các tệp mã nguồn và mã băm SHA-256"></picture>
 </td>
 </tr>
 <tr>
@@ -136,7 +136,7 @@ Agent viết plugin vào `plugins/_proposed/`; bạn đọc mã, quyền rồi d
 **Kết nối mọi agent hoặc API**<br>
 Xem CLI nào đã cài và đăng nhập, thêm tài khoản Claude và Codex phụ (`claude setup-token`, hoặc thả nhiều file thông tin đăng nhập cùng lúc), thêm nhà cung cấp API (Anthropic, mọi endpoint tương thích OpenAI). Chọn model cho từng chat. Khoá nằm trên server.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/connections-dark.webp"><img src="docs/screenshots/vi/connections-light.webp" alt="Connections"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/connections-dark.webp"><img src="docs/screenshots/vi/connections-light.webp" alt="Trang kết nối hiển thị số token và chi phí ước tính của hai lượt chạy đã hoàn tất"></picture>
 </td>
 <td valign="top">
 
@@ -158,7 +158,7 @@ Xem CLI nào đã cài và đăng nhập, thêm tài khoản Claude và Codex ph
 - **Đăng nhập**: mật khẩu với vai trò chủ/thành viên và mã thiết lập dùng một lần, hoặc danh tính Tailscale. Xem [Bảo mật](#security-model).
 - **Share service**: phần duy nhất ra internet. Link có token tới artifact trong `shares/` hoặc file trong thư mục làm việc, có mật khẩu, hạn dùng, giới hạn lượt xem, thu hồi, link cho sửa có lịch sử phiên bản và diff.
 - **Ingest service**: endpoint HTTPS (Basic auth, mật khẩu băm scrypt) cho máy pipeline ghi một số file cố định vào `research/<tên>/` và lấy góp ý của bạn.
-- **CLI `mynas` và MCP một tool**: tìm không dấu, paper, ghi chú, bối cảnh pipeline, idea đã loại, đề xuất memory, plugin, quota, GPU. MCP server chỉ có một tool gọi CLI, cho agent không có shell. Công cụ dòng lệnh tên là `mynas` (tên cũ từ trước); `wishbench` là bí danh của cùng lệnh đó.
+- **CLI `mynas` và MCP một tool**: tìm không dấu, paper, ghi chú, bối cảnh pipeline, idea đã loại, đề xuất memory, plugin, quota, GPU. MCP server chỉ có một tool gọi CLI, cho agent không có shell. `wishbench` chạy các lệnh của `mynas` và thêm `demo`, `doctor`, `backup`, `restore`.
 - **Bảng lệnh** (Ctrl+K), nhật ký hoạt động, hộp "Cần xử lý", giao diện điện thoại.
 
 <p>
@@ -166,8 +166,8 @@ Xem CLI nào đã cài và đăng nhập, thêm tài khoản Claude và Codex ph
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vi/shares-dark.webp"><img src="docs/screenshots/vi/shares-light.webp" alt="Link chia sẻ" width="49%"></picture>
 </p>
 <p align="center">
-<img src="docs/screenshots/vi/phone-overview.webp" alt="Điện thoại: tổng quan" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/vi/phone-paper.webp" alt="Điện thoại: trang paper (tối)" width="200">
+<img src="docs/screenshots/vi/phone-overview.webp" alt="Trang tổng quan trên điện thoại với ô nhập yêu cầu cho agent và các mục chờ duyệt" width="200">&nbsp;&nbsp;
+<img src="docs/screenshots/vi/phone-paper.webp" alt="Trang bài báo Mamba trên điện thoại ở chế độ tối, với tiến độ đọc 14/36 trang và ghi chú về độ trễ của phép quét" width="200">
 </p>
 
 </details>
@@ -242,7 +242,7 @@ Tuỳ chọn: `pdftotext` (poppler-utils), `nvidia-smi`, Tailscale, và các age
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788, link chia sẻ
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789, chỉ khi dùng pipeline
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # tùy chọn: bí danh
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench   # tùy chọn: bí danh
 ```
 
 `~/.config/systemd/user/research-hub.service`:
@@ -325,7 +325,7 @@ Mọi cấu hình qua biến môi trường.
 | `HUB_PREFS_DIR` | hub | Tuỳ chọn giao diện và ảnh nền của từng người dùng | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | Sổ memory đã duyệt | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub, `mynas` | Sổ plugin đã duyệt (mã băm file) | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | Chợ plugin (URL cách nhau bằng dấu phẩy, `off` để tắt). Plugin từ chợ luôn mang nhãn Chưa kiểm duyệt | `registry/plugins.json` của Wishbench |
+| `HUB_PLUGIN_MARKETS` | hub | Chợ plugin (URL cách nhau bằng dấu phẩy, `off` để tắt). Hub hiển thị nhà phát hành và chính sách thẩm định mã của chợ | `registry/plugins.json` của Wishbench |
 | `PLUGIN_SOURCES` | hub | Nguồn gốc plugin tải từ chợ (repo, commit) | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | Kho chụp các lần agent chạy | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub, `mynas` | Danh sách máy GPU qua SSH | `~/.config/mynas-hub/gpu-hosts.json` |

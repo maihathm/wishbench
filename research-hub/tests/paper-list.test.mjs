@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { paperList } from '../core/paper-list.mjs';
+
+test('paper summaries reuse parses and follow external edits, replacements, PDFs and directory changes', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-papers-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'study');
+  const meta = path.join(dir, 'meta.yaml'), notes = path.join(dir, 'notes.md'), pdf = path.join(dir, 'paper.pdf');
+  await fs.mkdir(dir);
+  await fs.writeFile(meta, 'first');
+  let reads = 0;
+  const list = paperList(root, /^study$/, async (slug, hasPdf) => {
+    reads++;
+    const title = await fs.readFile(meta, 'utf8');
+    const text = await fs.readFile(notes, 'utf8').catch(() => '');
+    return { slug, title, text, hasPdf };
+  });
+  assert.deepEqual(await list(), [{ slug: 'study', title: 'first', text: '', hasPdf: false }]);
+  await list();
+  assert.equal(reads, 1);
+  await fs.writeFile(notes, 'new note');
+  assert.equal((await list())[0].text, 'new note');
+  await fs.writeFile(notes, 'modified in place');
+  assert.equal((await list())[0].text, 'modified in place');
+  await fs.writeFile(meta + '.tmp', 'other');
+  await fs.rename(meta + '.tmp', meta);
+  assert.equal((await list())[0].title, 'other');
+  await fs.writeFile(pdf, '%PDF-');
+  assert.equal((await list())[0].hasPdf, true);
+  await Promise.all([fs.unlink(pdf), fs.unlink(notes)]);
+  assert.deepEqual(await list(), [{ slug: 'study', title: 'other', text: '', hasPdf: false }]);
+  await fs.rename(dir, dir + '-ignored');
+  assert.deepEqual(await list(), []);
+  await fs.rename(dir + '-ignored', dir);
+  await list();
+  assert.equal(reads, 7);
+});

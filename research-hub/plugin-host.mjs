@@ -8,9 +8,13 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
+import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
+import { fold } from './public/text.js';
+import { guardNet } from './core/net-guard.mjs';
 
-const [, , PLUGIN_DIR, ROOT, DATA_DIR] = process.argv;
+const [, , PLUGIN_DIR, ROOT, DATA_DIR, HOSTS, NET] = process.argv;
+guardNet(NET === 'net', JSON.parse(HOSTS));
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 console.log = console.info = (...a) => process.stderr.write(a.map(String).join(' ') + '\n');
 
@@ -31,7 +35,7 @@ const ctx = {
   root: ROOT,
   yaml: { parse: (t) => YAML.parse(t), stringify: (o) => YAML.stringify(o) },
   today: () => new Date().toISOString().slice(0, 10),
-  fold: (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase(),
+  fold,
   async read(rel) { return fsp.readFile(resolve(rel), 'utf8'); },
   async readJson(rel, fallback = null) { try { return JSON.parse(await fsp.readFile(resolve(rel), 'utf8')); } catch { return fallback; } },
   async exists(rel) { try { await fsp.access(resolve(rel)); return true; } catch { return false; } },
@@ -60,7 +64,7 @@ const ctx = {
 
 let mod = {};
 try {
-  if (manifest.server) mod = (await import(path.join(PLUGIN_DIR, manifest.server))).default || {};
+  if (manifest.server) mod = (await import(pathToFileURL(path.join(PLUGIN_DIR, manifest.server)).href)).default || {};
 } catch (e) {
   out({ type: 'fatal', error: `Không nạp được ${manifest.server}: ${e.message}` });
   process.exit(2);

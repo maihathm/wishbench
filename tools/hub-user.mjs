@@ -5,10 +5,12 @@
 //   node apps/tools/hub-user.mjs list
 //   node apps/tools/hub-user.mjs add <tên> [--owner]     mật khẩu nhập từ bàn phím (không hiện), hoặc từ stdin nếu không phải TTY
 //   node apps/tools/hub-user.mjs passwd <tên>             đổi mật khẩu, đăng xuất mọi phiên của người đó
+//   node apps/tools/hub-user.mjs 2fa-off <tên>            tắt xác thực hai bước (mất điện thoại và mã dự phòng)
 //   node apps/tools/hub-user.mjs remove <tên>             chuyển vào danh sách removed, đăng xuất mọi phiên
 //
 // File: HUB_USERS (mặc định ~/.config/mynas-hub/users.json), HUB_SESSIONS (sessions.json), quyền 600.
 import fs from 'node:fs';
+import { auditStore } from '../research-hub/core/security.mjs';
 import { userStore, sessionStore, checkName, MIN_PASSWORD } from '../research-hub/core/auth.mjs';
 
 const [cmd, rawName, ...flags] = process.argv.slice(2);
@@ -65,5 +67,11 @@ try {
     await users.remove(name);
     await sessions.destroyUser(name);
     console.log(`Đã bỏ ${name} (giữ trong mục removed của ${users.file}).`);
-  } else die('lệnh: list | add <tên> [--owner] | passwd <tên> | remove <tên>');
+  } else if (cmd === '2fa-off') {
+    const name = checkName(rawName);
+    await users.setTotp(name, null);
+    await sessions.destroyUser(name);
+    await auditStore().add('totp-off', { who: 'hub-user', detail: name });
+    console.log(`Đã tắt xác thực hai bước của ${name}.`);
+  } else die('lệnh: list | add <tên> [--owner] | passwd <tên> | 2fa-off <tên> | remove <tên>');
 } catch (e) { die(e.message); }

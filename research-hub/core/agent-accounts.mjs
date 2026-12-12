@@ -4,6 +4,7 @@
 // Nội dung file chỉ được parse trong bộ nhớ để kiểm tra hình dạng, rồi ghi nguyên văn ra file quyền 600 (thư mục 700).
 // Không bao giờ trả về, in ra hay ghi log nội dung; lỗi chỉ nói "thiếu trường gì", không trích dữ liệu.
 import fs from 'node:fs';
+import { fold } from '../public/text.js';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -45,8 +46,7 @@ export function detectCredential(buf) {
 
 /** claude_2.json → claude-2; auth_codex_work.json → codex-work; .credentials.json → claude (+ số nếu trùng). */
 export function suggestName(filename, type, taken = new Set()) {
-  const base = String(filename || '').split(/[\\/]/).pop().replace(/\.json$/i, '').toLowerCase()
-    .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+  const base = fold(String(filename || '').split(/[\\/]/).pop().replace(/\.json$/i, ''));
   const words = base.split(/[^a-z0-9]+/).filter((w) => w && !['auth', 'credentials', 'credential', 'creds', 'cred', 'json', 'copy'].includes(w));
   let name = words.join('-').slice(0, 21).replace(/-+$/, '');
   if (!name || !ACCOUNT_RE.test(name)) name = type;

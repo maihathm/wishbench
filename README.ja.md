@@ -32,7 +32,7 @@ Wishbench は、Claude Code、Codex、Antigravity とあらゆる LLM API（Anth
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/overview-dark.webp">
-    <img src="docs/screenshots/ja/overview-light.webp" alt="Wishbench の概要ページ：ライブラリ、対応が必要な項目、研究パイプライン、エージェントのクォータ" width="900">
+    <img src="docs/screenshots/ja/overview-light.webp" alt="Wishbench の概要画面に表示されたエージェントへの依頼の下書き、研究上の質問、レビュー待ちの作業" width="900">
   </picture>
   <br><sub>デモデータでの概要ページ。UI は English、Tiếng Việt、简体中文、日本語、한국어、Español に対応しています。</sub>
 </p>
@@ -72,14 +72,14 @@ Wishbench は、Claude Code、Codex、Antigravity とあらゆる LLM API（Anth
 **論文とノートのライブラリ**<br>
 論文ごとに 1 フォルダー（`meta.yaml`、`notes.md`、`paper.pdf`、`photos/`）。状態・タグ・テキストで絞り込み、ページ単位のノート、読書の進捗、スター。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/library-dark.webp"><img src="docs/screenshots/ja/library-light.webp" alt="ライブラリ"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/library-dark.webp"><img src="docs/screenshots/ja/library-light.webp" alt="BibTeX の引用情報を取り込む前のライブラリ画面"></picture>
 </td>
 <td width="50%" valign="top">
 
 **どのエージェントともチャット**<br>
 CLI エージェントと API モデルを同じチャットで。セッションは再開でき、ブラウザーが切断されても実行を続け、クォータが尽きたら別のエージェントやアカウントへ**引き継げ**ます。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/chat-dark.webp"><img src="docs/screenshots/ja/chat-light.webp" alt="チャット"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/chat-dark.webp"><img src="docs/screenshots/ja/chat-light.webp" alt="S4 と Mamba を比較したチャットと、使用トークン数・推定費用"></picture>
 </td>
 </tr>
 <tr>
@@ -88,7 +88,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 **diff と取り消しのあるタスクボード**<br>
 各実行はワークスペース外の隠し git リポジトリにスナップショットされます。diff を確認し、1 ファイルまたは実行全体を取り消せます。その後にあなたが編集していれば、取り消しは上書きを拒否します。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/task-diff-dark.webp"><img src="docs/screenshots/ja/task-diff-light.webp" alt="タスクの diff"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/task-diff-dark.webp"><img src="docs/screenshots/ja/task-diff-light.webp" alt="輪読計画に系列長 4K の比較を追加したタスクの差分"></picture>
 </td>
 <td valign="top">
 
@@ -104,7 +104,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 **ファイル、エディター、履歴**<br>
 閲覧、アップロード、名前変更、プレビュー付きの Markdown 編集。旧版を保持し、競合する書き込みを検出し、何も削除しません。不要なファイルは `.trash/` へ。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/files-dark.webp"><img src="docs/screenshots/ja/files-light.webp" alt="ファイルエディター"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/files-dark.webp"><img src="docs/screenshots/ja/files-light.webp" alt="輪読計画の Markdown とプレビューを並べた編集画面"></picture>
 </td>
 <td valign="top">
 
@@ -127,7 +127,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 **レビューとサンドボックス付きプラグイン**<br>
 エージェントは `plugins/_proposed/` にプラグインを書き、あなたがコードと権限を読んで承認します。サーバーコードは Node `--permission` の子プロセス、UI はサンドボックス iframe で動きます。[ガイド](docs/PLUGINS.md)。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/plugins-dark.webp"><img src="docs/screenshots/ja/plugins-light.webp" alt="プラグイン"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/plugins-dark.webp"><img src="docs/screenshots/ja/plugins-light.webp" alt="輪読リストのプラグインを審査する画面。要求権限、ソースファイル、SHA-256 を表示"></picture>
 </td>
 </tr>
 <tr>
@@ -136,7 +136,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 **あらゆるエージェント・API に接続**<br>
 どの CLI がインストール・ログイン済みかを確認し、Claude と Codex の追加アカウント（`claude setup-token`、または複数の認証ファイルをまとめてドロップ）や API プロバイダー（Anthropic、任意の OpenAI 互換エンドポイント）を追加。チャットごとにモデルを選べます。キーはサーバーに残ります。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/connections-dark.webp"><img src="docs/screenshots/ja/connections-light.webp" alt="Connections"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/connections-dark.webp"><img src="docs/screenshots/ja/connections-light.webp" alt="完了した 2 回の実行のトークン数と推定費用を表示する接続画面"></picture>
 </td>
 <td valign="top">
 
@@ -158,7 +158,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 - **ログイン**：オーナー/メンバーのロールとワンタイムのセットアップコードによるパスワードログイン、または Tailscale の ID。[セキュリティ](#security-model)を参照。
 - **共有サービス**：インターネットに面する唯一の部分。`shares/` 内の成果物やワークスペース内のファイルへのトークンリンクで、パスワード、有効期限、閲覧回数制限、失効、バージョン履歴と diff 付きの編集可能リンクに対応。
 - **インジェストサービス**：パイプラインサーバーが決められたファイルだけを `research/<名前>/` に書き込み、あなたのフィードバックを取得するための HTTPS エンドポイント（Basic 認証、scrypt ハッシュのパスワード）。
-- **`mynas` CLI とツール 1 つの MCP**：アクセント無視の検索、論文、ノート、パイプラインの文脈、却下済みアイデア、メモリ提案、プラグイン、使用量、GPU。MCP サーバーは CLI を呼ぶツールを 1 つだけ公開し、シェルのないエージェント向けです。コマンドラインツールの名前は `mynas`（以前からの名前）で、`wishbench` は同じコマンドの別名です。
+- **`mynas` CLI とツール 1 つの MCP**：アクセント無視の検索、論文、ノート、パイプラインの文脈、却下済みアイデア、メモリ提案、プラグイン、使用量、GPU。MCP サーバーは CLI を呼ぶツールを 1 つだけ公開し、シェルのないエージェント向けです。`wishbench` は `mynas` のコマンドを転送し、`demo`、`doctor`、`backup`、`restore` を追加します。
 - **コマンドパレット**（Ctrl+K）、アクティビティログ、「対応が必要」受信箱、モバイルレイアウト。
 
 <p>
@@ -166,8 +166,8 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/shares-dark.webp"><img src="docs/screenshots/ja/shares-light.webp" alt="共有リンク" width="49%"></picture>
 </p>
 <p align="center">
-<img src="docs/screenshots/ja/phone-overview.webp" alt="スマートフォン：概要" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/ja/phone-paper.webp" alt="スマートフォン：論文ページ（ダーク）" width="200">
+<img src="docs/screenshots/ja/phone-overview.webp" alt="エージェントへの入力欄とレビュー待ちの作業が並ぶスマートフォンの概要画面" width="200">&nbsp;&nbsp;
+<img src="docs/screenshots/ja/phone-paper.webp" alt="スマートフォンのダークモードで開いた Mamba 論文。全36ページ中14ページまでの読書進捗とスキャンの遅延に関するメモ" width="200">
 </p>
 
 </details>
@@ -242,7 +242,7 @@ HUB_ROOT=~/wishbench node server.js                                # http://127.
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788、共有リンク
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789、パイプラインを使う場合のみ
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # 任意：別名
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench   # 任意：別名
 ```
 
 `~/.config/systemd/user/research-hub.service`：
@@ -325,7 +325,7 @@ Hub で **接続** ページを開きます。誰でも閲覧でき、変更で�
 | `HUB_PREFS_DIR` | hub | ユーザーごとの外観設定と背景画像 | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | 承認済みメモリの登録簿 | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub、`mynas` | 承認済みプラグインの登録簿（ファイルハッシュ） | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | プラグインマーケット（カンマ区切りの URL、`off` で無効）。マーケットのプラグインは常に「未審査」と表示 | Wishbench の `registry/plugins.json` |
+| `HUB_PLUGIN_MARKETS` | hub | プラグインマーケット（カンマ区切りの URL、`off` で無効）。公開元とマーケットのコード審査方針を表示 | Wishbench の `registry/plugins.json` |
 | `PLUGIN_SOURCES` | hub | マーケットからダウンロードしたプラグインの出所（リポジトリ、コミット） | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | エージェント実行のスナップショットリポジトリ | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub、`mynas` | SSH GPU ホスト一覧 | `~/.config/mynas-hub/gpu-hosts.json` |

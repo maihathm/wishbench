@@ -4,7 +4,39 @@
   "version": "0.1.0",
   "description": "Mỗi lần chạy lấy bài mới trên arXiv theo từ khóa của bạn, chấm độ liên quan, cho lưu bài đáng đọc vào inbox/ để agent thêm vào thư viện.",
   "icon": "pulse",
-  "permissions": ["net", "write:inbox", "read:papers"],
+  "permissions": [
+    "net",
+    "write:inbox"
+  ],
   "server": "server.mjs",
-  "ui": "ui/index.html"
+  "ui": "ui/index.html",
+  "hosts": [
+    "export.arxiv.org"
+  ],
+  "i18n": {
+    "en": {
+      "name": "arXiv Radar",
+      "description": "Find new arXiv papers that match your keywords and save papers to your inbox."
+    },
+    "vi": {
+      "name": "Radar arXiv",
+      "description": "Mỗi lần chạy lấy bài mới trên arXiv theo từ khóa của bạn, chấm độ liên quan, cho lưu bài đáng đọc vào inbox/ để agent thêm vào thư viện."
+    },
+    "es": {
+      "name": "Radar de arXiv",
+      "description": "Busca artículos nuevos en arXiv según tus palabras clave, los ordena por relevancia y permite guardar los más interesantes en la bandeja de entrada."
+    },
+    "ja": {
+      "name": "arXiv レーダー",
+      "description": "キーワードで arXiv の新着論文を検索し、関連度順に表示します。気になる論文は受信箱に保存できます。"
+    },
+    "ko": {
+      "name": "arXiv 레이더",
+      "description": "키워드에 맞는 arXiv 새 논문을 관련도순으로 찾아 관심 있는 논문을 받은 편지함에 저장합니다."
+    },
+    "zh-CN": {
+      "name": "arXiv 雷达",
+      "description": "根据关键词查找 arXiv 新论文，按相关度排序，并可将感兴趣的论文保存到收件箱。"
+    }
+  }
 }

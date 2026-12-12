@@ -32,7 +32,7 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/overview-dark.webp">
-    <img src="docs/screenshots/zh-CN/overview-light.webp" alt="Wishbench 概览页：文献库、待处理事项、研究流水线、智能体配额" width="900">
+    <img src="docs/screenshots/zh-CN/overview-light.webp" alt="Wishbench 概览，显示给智能体的请求草稿、研究问题和待审核事项" width="900">
   </picture>
   <br><sub>使用演示数据的概览页。界面支持 English、Tiếng Việt、简体中文、日本語、한국어 和 Español。</sub>
 </p>
@@ -72,14 +72,14 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 **论文与笔记库**<br>
 每篇论文一个文件夹（`meta.yaml`、`notes.md`、`paper.pdf`、`photos/`）。按状态、标签或文本筛选；按页笔记；阅读进度；星标。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/library-dark.webp"><img src="docs/screenshots/zh-CN/library-light.webp" alt="文献库"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/library-dark.webp"><img src="docs/screenshots/zh-CN/library-light.webp" alt="文献库中待导入的 BibTeX 引用预览"></picture>
 </td>
 <td width="50%" valign="top">
 
 **与任意智能体聊天**<br>
 命令行智能体和 API 模型在同一个聊天界面里。会话可续接，浏览器断开后仍继续运行；某个账号配额用完时，可以**移交**给另一个智能体或账号。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/chat-dark.webp"><img src="docs/screenshots/zh-CN/chat-light.webp" alt="聊天"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/chat-dark.webp"><img src="docs/screenshots/zh-CN/chat-light.webp" alt="比较 S4 和 Mamba 的已完成对话，附词元用量和预估费用"></picture>
 </td>
 </tr>
 <tr>
@@ -88,7 +88,7 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 **带 diff 与撤销的智能体任务看板**<br>
 每次运行都快照到工作区之外的隐藏 git 仓库。查看 diff，撤销单个文件或整次运行；如果你之后又改过文件，撤销会拒绝覆盖。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/task-diff-dark.webp"><img src="docs/screenshots/zh-CN/task-diff-light.webp" alt="任务 diff"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/task-diff-dark.webp"><img src="docs/screenshots/zh-CN/task-diff-light.webp" alt="任务差异视图，显示阅读计划中新增的 4K 序列对照实验"></picture>
 </td>
 <td valign="top">
 
@@ -104,7 +104,7 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 **文件、编辑器与历史**<br>
 浏览、上传、重命名，带预览地编辑 Markdown。保留旧版本，检测冲突写入，不删除任何东西：丢弃的文件进入 `.trash/`。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/files-dark.webp"><img src="docs/screenshots/zh-CN/files-light.webp" alt="文件编辑器"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/files-dark.webp"><img src="docs/screenshots/zh-CN/files-light.webp" alt="并排显示阅读计划的 Markdown 原文和预览的编辑器"></picture>
 </td>
 <td valign="top">
 
@@ -127,7 +127,7 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 **需审阅的沙箱插件**<br>
 智能体把插件写进 `plugins/_proposed/`；你阅读代码和权限后批准。服务端代码运行在 Node `--permission` 子进程中，界面运行在沙箱 iframe 中。[指南](docs/PLUGINS.md)。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/plugins-dark.webp"><img src="docs/screenshots/zh-CN/plugins-light.webp" alt="插件"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/plugins-dark.webp"><img src="docs/screenshots/zh-CN/plugins-light.webp" alt="待读论文插件的审核界面，显示所需权限、源文件和 SHA-256 摘要"></picture>
 </td>
 </tr>
 <tr>
@@ -136,7 +136,7 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 **连接任意智能体或 API**<br>
 查看哪些 CLI 已安装并登录，添加更多 Claude 和 Codex 账号（`claude setup-token`，或一次拖入多个凭据文件），添加 API 提供方（Anthropic、任何 OpenAI 兼容端点）。每个对话可选模型。密钥留在服务器上。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/connections-dark.webp"><img src="docs/screenshots/zh-CN/connections-light.webp" alt="Connections"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/connections-dark.webp"><img src="docs/screenshots/zh-CN/connections-light.webp" alt="连接页面显示两次已完成运行的词元数和预估费用"></picture>
 </td>
 <td valign="top">
 
@@ -158,7 +158,7 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 - **登录**：带所有者/成员角色和一次性设置码的密码登录，或 Tailscale 身份。见[安全模型](#security-model)。
 - **分享服务**：唯一面向互联网的部分。指向 `shares/` 中的作品或工作区文件的令牌链接，支持密码、有效期、浏览次数上限、撤销，以及带版本历史和 diff 的可编辑链接。
 - **接收服务（ingest）**：HTTPS 端点（Basic 认证，scrypt 哈希密码），让流水线服务器把固定的一组文件写入 `research/<名称>/` 并取回你的反馈。
-- **`mynas` 命令行与单工具 MCP**：忽略重音的搜索、论文、笔记、流水线上下文、已否决的想法、记忆提议、插件、用量、GPU。MCP 服务器只暴露一个调用命令行的工具，供没有 shell 的智能体使用。命令行工具名为 `mynas`（沿用的旧名）；`wishbench` 是同一命令的别名。
+- **`mynas` 命令行与单工具 MCP**：忽略重音的搜索、论文、笔记、流水线上下文、已否决的想法、记忆提议、插件、用量、GPU。MCP 服务器只暴露一个调用命令行的工具，供没有 shell 的智能体使用。`wishbench` 转发 `mynas` 的命令，并新增 `demo`、`doctor`、`backup`、`restore`。
 - **命令面板**（Ctrl+K）、活动日志、“待处理”收件箱、移动端布局。
 
 <p>
@@ -166,8 +166,8 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/shares-dark.webp"><img src="docs/screenshots/zh-CN/shares-light.webp" alt="分享链接" width="49%"></picture>
 </p>
 <p align="center">
-<img src="docs/screenshots/zh-CN/phone-overview.webp" alt="手机：概览" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/zh-CN/phone-paper.webp" alt="手机：论文页（深色）" width="200">
+<img src="docs/screenshots/zh-CN/phone-overview.webp" alt="手机概览中的智能体请求输入框和待审核事项" width="200">&nbsp;&nbsp;
+<img src="docs/screenshots/zh-CN/phone-paper.webp" alt="手机深色模式下的 Mamba 论文页，显示已读至第 14 页（共 36 页）以及有关扫描延迟的笔记" width="200">
 </p>
 
 </details>
@@ -242,7 +242,7 @@ HUB_ROOT=~/wishbench node server.js                                # http://127.
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788，分享链接
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789，仅在使用流水线时
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # 可选：别名
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench   # 可选：别名
 ```
 
 `~/.config/systemd/user/research-hub.service`：
@@ -325,7 +325,7 @@ tailscale funnel --bg --https=10000 http://127.0.0.1:8788   # 分享链接：公
 | `HUB_PREFS_DIR` | hub | 每个用户的外观设置和背景图片 | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | 已批准记忆的登记表 | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub、`mynas` | 已批准插件的登记表（文件哈希） | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | 插件市场（逗号分隔的 URL，`off` 关闭）。来自市场的插件始终标记为未审核 | Wishbench 的 `registry/plugins.json` |
+| `HUB_PLUGIN_MARKETS` | hub | 插件市场（逗号分隔的 URL，`off` 关闭）。界面显示发布者和市场的代码审核政策 | Wishbench 的 `registry/plugins.json` |
 | `PLUGIN_SOURCES` | hub | 从市场下载的插件来源（仓库、提交） | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | 智能体运行的快照仓库 | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub、`mynas` | SSH GPU 主机列表 | `~/.config/mynas-hub/gpu-hosts.json` |

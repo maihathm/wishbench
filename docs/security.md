@@ -24,7 +24,7 @@ Non-goals: containing a fully malicious agent running as your OS user; protectin
 
 | Mode | Use when | How it works |
 |---|---|---|
-| `password` (default when `HUB_OWNER` is not set) | Any setup without Tailscale identity | Users in `~/.config/mynas-hub/users.json` (scrypt, N=16384, r=8, 32-byte salt). While no owner exists, a one-time 8-character setup code is printed in the server log; creating the owner needs it. Sessions: random 32-byte token in an `HttpOnly; SameSite=Strict` cookie (`Secure` over HTTPS); only its SHA-256 is stored (`sessions.json`), 30-day sliding expiry, 90 days max. 5 failed logins lock the IP and the user name for 15 minutes. Manage users in the Hub or with `node apps/tools/hub-user.mjs list|add|passwd|remove`. |
+| `password` (default when `HUB_OWNER` is not set) | Any setup without Tailscale identity | Users in `~/.config/mynas-hub/users.json` (scrypt, N=16384, r=8, 32-byte salt). While no owner exists, a one-time 8-character setup code is printed in the server log; creating the owner needs it. Sessions: random 32-byte token in an `HttpOnly; SameSite=Strict` cookie (`Secure` over HTTPS); only its SHA-256 is stored (`sessions.json`), 30-day sliding expiry, 90 days max. 5 failures from one IP or 20 for one account trigger a 15-minute lock. The account lock still allows sign-in from an IP with a live session for that account. The IP lock still applies. Manage users in the Hub or with `node apps/tools/hub-user.mjs list|add|passwd|remove`. |
 | `tailscale` (default when `HUB_OWNER` is set) | The Hub sits behind `tailscale serve` | The `Tailscale-User-Login` header from Tailscale Serve must equal `HUB_OWNER`; proxied requests without an identity are rejected. Every allowed user is an owner. Do not use this mode if anything other than Tailscale Serve can reach the port. |
 | `none` | Local development only | No login; the server warns loudly if it listens on a non-loopback address. |
 
@@ -40,6 +40,28 @@ Non-goals: containing a fully malicious agent running as your OS user; protectin
 | Create or revoke share links, switch USER/DEV mode | ✅ | ❌ |
 
 Members can run agents, so treat them as trusted.
+
+## Two-step sign-in
+
+In password mode, open **Settings → Security** and choose **Turn on two-step sign-in**. Enter the current password. Wishbench shows an `otpauth://` URI and QR code for an authenticator app. Scan it, or enter the displayed secret, then enter the six-digit code shown by the app. Setup expires after 15 minutes and the code must match the current or adjacent 30-second TOTP step.
+
+After confirmation, Wishbench shows eight recovery codes. They are random 10-character codes formatted with one hyphen. Only their SHA-256 hashes are stored in `users.json`. Each code is accepted once and is removed when used. The codes are shown only after enrollment, so save them before leaving the page.
+
+Enabling two-step sign-in signs out every other session for the account. Future password sign-ins need a six-digit TOTP code or one unused recovery code. A TOTP time step cannot be used twice.
+
+To turn it off in the Hub, enter the current password and a current six-digit TOTP or recovery code in **Settings → Security**. This also signs out every other session. If the phone and recovery codes are both lost, a local administrator can run:
+
+```bash
+node apps/tools/hub-user.mjs 2fa-off <name>
+```
+
+The command removes two-step sign-in for that account, signs out all its sessions and records `totp-off` in the security log. Sign in with the password and enroll a new authenticator.
+
+## Signed-in devices
+
+In **Settings → Security**, each password-mode account can list its live sessions. The list shows a browser and operating system label derived from the user-agent, the recorded IP address, the last use time and the sign-in time. The current session is marked **This device**. Revoke one session or choose **Sign out every other device**.
+
+Sessions store only a SHA-256 token identifier. A session expires after 30 days without use and no later than 90 days after sign-in. Password changes, two-step enrollment, two-step removal and `hub-user 2fa-off` invalidate the account's other sessions.
 
 Always, in every mode:
 
@@ -73,13 +95,15 @@ How it is enforced:
 
 | What | Where | Protection |
 |---|---|---|
-| Users, sessions | `~/.config/mynas-hub/users.json`, `sessions.json` | mode 600, dir 700, atomic writes; hashes only |
+| Users, sessions | `~/.config/mynas-hub/users.json`, `sessions.json` | mode 600, dir 700, atomic writes. Passwords, recovery codes and session tokens are hashed. An enrolled user's TOTP secret is stored in `users.json`. |
 | API keys | `~/.config/mynas-hub/secrets.json` (`HUB_SECRETS`) | mode 600; used server-side only, never returned to the browser, never given to agents |
 | Extra Claude accounts | `~/.config/mynas-hub/claude-accounts/<name>/` (`CLAUDE_ACCOUNTS_DIR`) | outside the workspace; credential files mode 600, dirs 700 |
 | Extra Codex accounts | `~/.config/mynas-hub/codex-accounts/<name>/auth.json` (`CODEX_ACCOUNTS_DIR`) | same; run with that dir as `CODEX_HOME`, host `OPENAI_API_KEY` removed |
 | Appearance settings, background images | `~/.config/mynas-hub/prefs/` (`HUB_PREFS_DIR`) | mode 600; image served only to its owner after login, `Cache-Control: private` |
 | Approval registries, snapshots | `~/.config/mynas-hub/` | outside the workspace, so agents cannot approve their own proposals |
 | Share links, passwords | `<workspace>/.share/` | agents are told not to read it; the Hub never serves it |
+
+If you lose your authenticator, sign in with a saved recovery code. If you also lose the codes, a local administrator can run `node apps/tools/hub-user.mjs 2fa-off <name>` on the Hub machine. This signs out that account’s devices. Sign in with your password and enroll the new authenticator.
 
 Back up `~/.config/mynas-hub` as a secret.
 
@@ -89,9 +113,37 @@ Back up `~/.config/mynas-hub` as a secret.
 
 **Background images** are accepted only as PNG, JPEG or WebP by magic bytes (not by extension or `Content-Type`), up to 5 MB, and served with `X-Content-Type-Options: nosniff`.
 
+## Security log
+
+The owner can open **Settings → Security → Security log**. In password mode the log is `~/.config/mynas-hub/security.jsonl`, next to `users.json` and `sessions.json`. Set `HUB_USERS` to move the user file and the log moves with its directory. The file is outside the workspace, is created with mode 600 in a mode-700 directory, and rotates to `security.jsonl.1` after it grows past 1 MiB. The page shows the newest 100 records from both files.
+
+Each record contains an ISO timestamp, an event name, the user name when known, the client IP and a short detail value. The log records login success, recovery-code login, password failures, failed second-factor sign-ins including wrong or reused codes, rate-limit locks, password changes, successful two-step changes, session revocation, user changes, plugin approval and market downloads, share-link changes, mode changes, provider and agent-account changes and publishing. Successful sensitive API actions are recorded after the response succeeds.
+
+The log never stores passwords, TOTP secrets or codes, recovery codes, session tokens, API-key contents, imported credential contents or file contents. It stores only the selected short identifiers such as a user, plugin, provider, artifact, mode or share-link prefix. Login failures can include the attempted user name when that account exists and always include the client IP.
+
+## Security check-up
+
+Owners see the check-up in **Settings → Security**. It is computed when the page requests `/api/security`:
+
+- Authentication is OK when the Hub uses `password` or `tailscale`. `HUB_AUTH=none` is a warning on loopback and a danger on another listen address.
+- In password mode, two-step sign-in is OK when enabled for the current account and a warning when it is off.
+- HTTP is a warning. Local HTTP, HTTPS and a request carrying a Tailscale identity are treated as protected for this check.
+- Active share links without a password and without an expiry are counted as open links and shown as a warning.
+- A non-built-in plugin is risky when it is enabled, has `net`, has a non-empty or unspecified host scope, and also has a `read:` or `write:` permission. A plugin with `hosts: []` is not counted by this check because it cannot reach a destination.
+- DEV mode and running the Hub as root are warnings.
+- On non-Windows systems, the check reports a danger when the config directory, users, sessions, secrets or security-log file is readable or writable by group or other users. Windows skips this Unix mode-bit check.
+
+The check-up does not change settings. Fix links and risky plugins from the linked pages, then reload the check-up.
+
 ## Plugins
 
-Server code runs in a child process with Node's `--permission` model: file access limited to the approved areas, no child processes. The UI runs in a sandboxed iframe (own origin, no cookies, `connect-src 'none'`) and talks to the Hub only through `plugin-bridge.js`. File hashes are recorded at approval; a plugin edited afterwards is disabled. **Known limit:** Node 22 cannot block network access, so the `net` permission is a declaration for the reviewer, not an enforcement.
+Server code runs in a child process with Node's `--permission` model. The child can read only the reviewed plugin files, the approved workspace areas and its own data directory. It cannot start child processes. The UI runs in a sandboxed iframe with its own origin, no cookies and `connect-src 'none'`, and talks to the Hub only through `plugin-bridge.js`.
+
+The approval page shows a SHA-256 for the exact package snapshot. The digest covers every non-hidden file except a root `data/` directory. The same snapshot is checked again when you approve it. If the bytes change, approval fails. After approval, a changed file or changed permission makes the plugin `changed` and it will not run until you review and approve it again. A plugin can start an agent without a confirmation only with the `agent` permission. Without it, the Hub shows the full prompt and asks first.
+
+Without `net`, the plugin process refuses listeners, socket connections, datagram operations and DNS lookups. With `net`, an optional `hosts` list is an exact, case-insensitive list of DNS names. It accepts at most 64 valid DNS names. No wildcards, URLs or IP addresses are accepted. `hosts: []` blocks every destination. If `hosts` is omitted, any DNS name is allowed. Every lookup requests all addresses and rejects private, loopback, link-local, carrier-grade NAT, multicast, benchmarking and other reserved ranges before the socket connects. The guard also rejects Unix sockets, file descriptors and numeric private addresses.
+
+On Node 22 this policy runs inside the plugin process because the runtime does not provide the `--allow-net` permission used by newer Node versions. It is defence in depth, not an operating-system network sandbox. Read the code before approving a plugin.
 
 ## Share service and ingest exposure
 

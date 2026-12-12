@@ -1,21 +1,26 @@
-// Loaded into the Hub process with `node --import` by capture.mjs (never in normal use).
-// Keeps screenshots free of machine details and keeps the demo off any live service:
-//  - os.hostname() returns a demo name instead of the real host name;
-//  - the Hub's built-in probe of the share service (127.0.0.1:8788) is redirected to the
-//    demo share service started by capture.mjs; other local probes (e.g. :8080) fail fast.
+// The screenshot Hub sees only the throwaway services and fictional workstation.
 import os from 'node:os';
+import fs from 'node:fs/promises';
 
-os.hostname = () => process.env.DEMO_HOSTNAME || 'mynas-demo';
+os.hostname = () => 'northstar-demo';
+os.uptime = () => 12 * 86400;
+os.loadavg = () => [1.6, 1.4, 1.2];
+os.cpus = () => Array.from({ length: 16 }, () => ({ model: 'Demo CPU' }));
+const read = fs.readFile.bind(fs);
+fs.readFile = (file, ...args) => file === '/proc/meminfo'
+  ? Promise.resolve('MemTotal: 67108864 kB\nMemAvailable: 46137344 kB\n')
+  : read(file, ...args);
+const statfs = fs.statfs.bind(fs);
+fs.statfs = (file, ...args) => file === process.env.HUB_ROOT
+  ? Promise.resolve({ blocks: 134217728, bavail: 83886080, bsize: 4096 })
+  : statfs(file, ...args);
 
-const SHARE_PORT = process.env.DEMO_SHARE_PORT;
-const SELF_PORT = process.env.PORT;
 const realFetch = globalThis.fetch;
-globalThis.fetch = async (input, init) => {
-  const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
-  if (local && url.port !== SELF_PORT && url.port !== SHARE_PORT) {
-    if (url.port === '8788' && SHARE_PORT) { url.port = SHARE_PORT; return realFetch(url, init); }
-    throw new TypeError(`demo: blocked ${url.host}`);
+globalThis.fetch = (input, init) => {
+  const url = new URL(input.url || input);
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||
+      ![process.env.PORT, process.env.DEMO_SHARE_PORT].includes(url.port)) {
+    throw new TypeError('Demo service unavailable');
   }
-  return realFetch(input, init);
+  return realFetch(input, { ...init, redirect: 'error' });
 };

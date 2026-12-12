@@ -32,7 +32,7 @@ Wishbench는 Claude Code, Codex, Antigravity와 모든 LLM API(Anthropic, OpenAI
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/overview-dark.webp">
-    <img src="docs/screenshots/ko/overview-light.webp" alt="Wishbench 개요 페이지: 라이브러리, 처리할 일, 연구 파이프라인, 에이전트 할당량" width="900">
+    <img src="docs/screenshots/ko/overview-light.webp" alt="에이전트에게 보낼 요청 초안, 연구 질문, 검토할 작업이 보이는 Wishbench 개요" width="900">
   </picture>
   <br><sub>데모 데이터로 본 개요 페이지. UI는 English, Tiếng Việt, 简体中文, 日本語, 한국어, Español을 지원합니다.</sub>
 </p>
@@ -72,14 +72,14 @@ Wishbench는 Claude Code, Codex, Antigravity와 모든 LLM API(Anthropic, OpenAI
 **논문 & 노트 라이브러리**<br>
 논문마다 폴더 하나(`meta.yaml`, `notes.md`, `paper.pdf`, `photos/`). 상태·태그·텍스트로 필터링, 페이지별 노트, 읽기 진행률, 별표.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/library-dark.webp"><img src="docs/screenshots/ko/library-light.webp" alt="라이브러리"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/library-dark.webp"><img src="docs/screenshots/ko/library-light.webp" alt="가져올 BibTeX 인용 정보를 미리 보여 주는 라이브러리"></picture>
 </td>
 <td width="50%" valign="top">
 
 **어떤 에이전트와도 채팅**<br>
 CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행되고, 브라우저 연결이 끊겨도 계속 실행되며, 할당량이 떨어지면 다른 에이전트나 계정으로 **인계**할 수 있습니다.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/chat-dark.webp"><img src="docs/screenshots/ko/chat-light.webp" alt="채팅"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/chat-dark.webp"><img src="docs/screenshots/ko/chat-light.webp" alt="S4와 Mamba를 비교한 채팅과 사용한 토큰 수 및 예상 비용"></picture>
 </td>
 </tr>
 <tr>
@@ -88,7 +88,7 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 **diff와 되돌리기가 있는 작업 보드**<br>
 각 실행은 작업 공간 밖의 숨겨진 git 저장소에 스냅샷됩니다. diff를 검토하고 파일 하나 또는 실행 전체를 되돌립니다. 이후 당신이 수정한 내용은 덮어쓰지 않습니다.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/task-diff-dark.webp"><img src="docs/screenshots/ko/task-diff-light.webp" alt="작업 diff"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/task-diff-dark.webp"><img src="docs/screenshots/ko/task-diff-light.webp" alt="읽기 계획에 시퀀스 길이 4K 비교를 추가한 작업의 변경 내역"></picture>
 </td>
 <td valign="top">
 
@@ -104,7 +104,7 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 **파일, 편집기 & 기록**<br>
 탐색, 업로드, 이름 변경, 미리보기가 있는 Markdown 편집. 이전 버전을 보관하고, 충돌하는 쓰기를 감지하며, 아무것도 삭제하지 않습니다. 버린 파일은 `.trash/`로 갑니다.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/files-dark.webp"><img src="docs/screenshots/ko/files-light.webp" alt="파일 편집기"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/files-dark.webp"><img src="docs/screenshots/ko/files-light.webp" alt="읽기 계획의 Markdown 원문과 미리보기를 나란히 표시한 편집기"></picture>
 </td>
 <td valign="top">
 
@@ -127,7 +127,7 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 **검토와 샌드박스가 있는 플러그인**<br>
 에이전트가 `plugins/_proposed/`에 플러그인을 쓰면, 당신이 코드와 권한을 읽고 승인합니다. 서버 코드는 Node `--permission` 자식 프로세스에서, UI는 샌드박스 iframe에서 실행됩니다. [가이드](docs/PLUGINS.md).
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/plugins-dark.webp"><img src="docs/screenshots/ko/plugins-light.webp" alt="플러그인"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/plugins-dark.webp"><img src="docs/screenshots/ko/plugins-light.webp" alt="읽을 논문 플러그인의 요청 권한, 소스 파일, SHA-256 해시를 확인하는 검토 화면"></picture>
 </td>
 </tr>
 <tr>
@@ -136,7 +136,7 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 **어떤 에이전트나 API든 연결**<br>
 어떤 CLI가 설치·로그인되어 있는지 보고, Claude와 Codex 추가 계정(`claude setup-token`, 또는 여러 자격 증명 파일을 한 번에 끌어다 놓기)과 API 제공자(Anthropic, 모든 OpenAI 호환 엔드포인트)를 추가합니다. 채팅마다 모델을 고를 수 있습니다. 키는 서버에 남습니다.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/connections-dark.webp"><img src="docs/screenshots/ko/connections-light.webp" alt="Connections"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/connections-dark.webp"><img src="docs/screenshots/ko/connections-light.webp" alt="완료된 두 실행의 토큰 수와 예상 비용을 보여 주는 연결 화면"></picture>
 </td>
 <td valign="top">
 
@@ -158,7 +158,7 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 - **로그인**: 소유자/멤버 역할과 일회용 설정 코드를 쓰는 비밀번호 로그인, 또는 Tailscale ID. [보안 모델](#security-model) 참고.
 - **공유 서비스**: 인터넷에 노출되는 유일한 부분. `shares/`의 결과물이나 작업 공간 파일로 가는 토큰 링크로, 비밀번호, 만료, 조회수 제한, 취소, 버전 기록과 diff가 있는 편집 가능 링크를 지원합니다.
 - **수집(ingest) 서비스**: 파이프라인 서버가 정해진 파일만 `research/<이름>/`에 쓰고 당신의 피드백을 가져가는 HTTPS 엔드포인트(Basic 인증, scrypt 해시 비밀번호).
-- **`mynas` CLI와 도구 하나짜리 MCP**: 악센트 무시 검색, 논문, 노트, 파이프라인 맥락, 기각된 아이디어, 메모리 제안, 플러그인, 사용량, GPU. MCP 서버는 CLI를 호출하는 도구 하나만 노출하며, 셸이 없는 에이전트용입니다. 명령줄 도구의 이름은 `mynas`(예전부터 쓰던 이름)이며, `wishbench`는 같은 명령의 별칭입니다.
+- **`mynas` CLI와 도구 하나짜리 MCP**: 악센트 무시 검색, 논문, 노트, 파이프라인 맥락, 기각된 아이디어, 메모리 제안, 플러그인, 사용량, GPU. MCP 서버는 CLI를 호출하는 도구 하나만 노출하며, 셸이 없는 에이전트용입니다. `wishbench`는 `mynas` 명령을 전달하고 `demo`, `doctor`, `backup`, `restore`를 추가합니다.
 - **명령 팔레트**(Ctrl+K), 활동 로그, "처리할 일" 받은편지함, 모바일 레이아웃.
 
 <p>
@@ -166,8 +166,8 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/shares-dark.webp"><img src="docs/screenshots/ko/shares-light.webp" alt="공유 링크" width="49%"></picture>
 </p>
 <p align="center">
-<img src="docs/screenshots/ko/phone-overview.webp" alt="휴대폰: 개요" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/ko/phone-paper.webp" alt="휴대폰: 논문 페이지(다크)" width="200">
+<img src="docs/screenshots/ko/phone-overview.webp" alt="에이전트 요청 입력란과 검토할 작업이 보이는 휴대폰 개요" width="200">&nbsp;&nbsp;
+<img src="docs/screenshots/ko/phone-paper.webp" alt="휴대폰 다크 모드에서 본 Mamba 논문. 전체 36쪽 중 14쪽까지의 읽기 진도와 스캔 지연 시간에 관한 메모" width="200">
 </p>
 
 </details>
@@ -242,7 +242,7 @@ HUB_ROOT=~/wishbench node server.js                                # http://127.
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788, 공유 링크
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789, 파이프라인을 쓸 때만
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # 선택: 별칭
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench   # 선택: 별칭
 ```
 
 `~/.config/systemd/user/research-hub.service`:
@@ -325,7 +325,7 @@ Hub에서 **연결** 페이지를 엽니다. 누구나 볼 수 있지만 변경�
 | `HUB_PREFS_DIR` | hub | 사용자별 외관 설정과 배경 이미지 | `~/.config/mynas-hub/prefs` |
 | `MEMORY_REGISTRY` | hub | 승인된 메모리 등록부 | `~/.config/mynas-hub/memory-approved.json` |
 | `PLUGIN_REGISTRY` | hub, `mynas` | 승인된 플러그인 등록부(파일 해시) | `~/.config/mynas-hub/plugins-approved.json` |
-| `HUB_PLUGIN_MARKETS` | hub | 플러그인 마켓(쉼표로 구분한 URL, `off`로 끄기). 마켓 플러그인은 항상 '검토 안 됨'으로 표시 | Wishbench의 `registry/plugins.json` |
+| `HUB_PLUGIN_MARKETS` | hub | 플러그인 마켓(쉼표로 구분한 URL, `off`로 끄기). 게시자와 마켓의 코드 검토 정책을 표시 | Wishbench의 `registry/plugins.json` |
 | `PLUGIN_SOURCES` | hub | 마켓에서 받은 플러그인의 출처(저장소, 커밋) | `~/.config/mynas-hub/plugin-sources.json` |
 | `SHADOW_GIT` | hub | 에이전트 실행 스냅샷 저장소 | `~/.config/mynas-hub/shadow.git` |
 | `GPU_HOSTS` | hub, `mynas` | SSH GPU 호스트 목록 | `~/.config/mynas-hub/gpu-hosts.json` |

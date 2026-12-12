@@ -2,6 +2,12 @@
 // Chạy trên BẢN SAO dữ liệu tạm (không đụng Wishbench thật), với agent "claude" giả trả lời cố định.
 //   node tests/e2e.mjs            (E2E_TMP=<thư mục tạm>, E2E_OUT=<nơi lưu ảnh chụp>)
 import { chromium } from 'playwright';
+import { exportLargeLibrary, leavePaper, memberSharing } from './qa-library-ui.mjs';
+import { libraryEditorChecks } from './library-editor-ui.mjs';
+import { checkAccessibility } from './accessibility-ui.mjs';
+import { checkChatLayout } from './chat-layout-ui.mjs';
+import { productChecks } from './product-ui.mjs';
+import { checkShell } from './shell-ui.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,10 +19,12 @@ const REAL = path.resolve(APP, '../..');
 const TMP = fs.mkdtempSync(path.join(process.env.E2E_TMP || os.tmpdir(), 'hub-e2e-'));
 const ROOT = path.join(TMP, 'Wishbench');
 const OUT = process.env.E2E_OUT || path.join(TMP, 'shots');
-const HUB = 'http://127.0.0.1:8797';
-const SHARE = 'http://127.0.0.1:8798';
+// E2E_PORT_BASE: cho phép chạy nhiều bộ test song song trên cùng máy (mặc định 8796…8801).
+const PB = Number(process.env.E2E_PORT_BASE) || 8796;
+const HUB = `http://127.0.0.1:${PB + 1}`;
+const SHARE = `http://127.0.0.1:${PB + 2}`;
 // Chợ plugin giả: sổ đăng ký + tarball kiểu GitHub (thư mục gốc <repo>-<sha>/), phục vụ cục bộ.
-const MARKET = 'http://127.0.0.1:8812';
+const MARKET = `http://127.0.0.1:${PB + 5}`;
 const MKT_SHA = 'a'.repeat(40), MKT_BAD = 'b'.repeat(40);
 function tarGz(files) {
   const blocks = [];
@@ -42,7 +50,7 @@ const mktFiles = {
   ] }),
 };
 const mktServer = (await import('node:http')).createServer((req, res) => { const b = mktFiles[req.url]; res.writeHead(b ? 200 : 404); res.end(b || ''); });
-await new Promise((r) => mktServer.listen(8812, '127.0.0.1', r));
+await new Promise((r) => mktServer.listen(PB + 5, '127.0.0.1', r));
 fs.mkdirSync(OUT, { recursive: true });
 
 // ---------- dữ liệu mẫu ----------
@@ -107,6 +115,8 @@ echo "CFG=$CLAUDE_CONFIG_DIR" >> "${path.join(TMP, 'fake-env')}"
 IN=$(cat); printf '%s\n' "$IN" >> "${path.join(TMP, 'fakebin', 'stdin-log')}"
 if grep -q "Viết bản tin AI ngày" <<< "$IN"; then node "${path.join(TMP, 'fakebin', 'fake-news.mjs')}" <<< "$IN"; fi
 if grep -q "SỬA_FILE" <<< "$IN"; then echo "dòng agent thêm" >> notes/y-tuong.md; echo "agent tạo" > notes/agent-moi.md; fi
+if grep -q "Thêm một mục MỚI vào cuối papers/2017-vaswani-attention/notes.md" <<< "$IN"; then echo "Summary fixture" >> papers/2017-vaswani-attention/notes.md; fi
+if grep -q "RESTART_FIXTURE" <<< "$IN"; then echo "partial" > notes/restart-fixture.md; sleep 20; echo "orphan" >> notes/restart-fixture.md; fi
 if grep -q "HAI_CHO" <<< "$IN"; then sed -i -e 's/^dòng 2$/DÒNG 2 AGENT/' -e 's/^dòng 28$/DÒNG 28 AGENT/' notes/hai-cho.md; fi
 M=claude-fake-default; A=("$@"); for ((i=0;i<\${#A[@]};i++)); do [ "\${A[$i]}" = "--model" ] && M="\${A[$((i+1))]}"; done
 echo '{"type":"system","subtype":"init","session_id":"fake-session-1","model":"'"$M"'"}'
@@ -133,6 +143,8 @@ fs.writeFileSync(path.join(FAKE, 'codex'), `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "${path.join(TMP, 'codex-args')}"
 echo "HOME=$CODEX_HOME KEY=\${OPENAI_API_KEY:+set}" >> "${path.join(TMP, 'codex-env')}"
 cat > /dev/null
+echo 'WARN: [features].multi_agent is deprecated. It still controls the V1 fallback.' >&2
+echo '{"type":"item.completed","item":{"type":"error","message":"[features].multi_agent is deprecated. It still controls the V1 fallback."}}'
 echo '{"type":"thread.started","thread_id":"codex-thread-1"}'
 echo '{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Codex giả trả lời."}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5}}'
@@ -170,7 +182,7 @@ fs.mkdirSync(REMOTE);
 const rg = [gpuRow(0, 'NVIDIA A100-SXM4-80GB', 97, 61000, 81920, 71), gpuRow(1, 'NVIDIA A100-SXM4-80GB', 0, 4, 81920, 30)];
 fs.writeFileSync(path.join(REMOTE, 'nvidia-smi'), fakeSmi(rg, [{ gpu_uuid: rg[0].uuid, pid: 4242, process_name: '/usr/bin/python3', used_memory: 60500 }]), { mode: 0o755 });
 fs.writeFileSync(path.join(REMOTE, 'ps'), `#!/usr/bin/env bash
-grep -q -- "4242" <<< "$*" && echo "   4242 alice       3725 python train.py --lr 3e-4 --epochs 100"
+[[ "$*" == *etime=* && "$*" == *4242* ]] && echo "   4242 alice   01:02:05 python train.py --lr 3e-4 --epochs 100"
 exit 0
 `, { mode: 0o755 });
 fs.writeFileSync(path.join(FAKE, 'ssh'), `#!/usr/bin/env bash
@@ -207,18 +219,19 @@ fs.mkdirSync(cdir, { recursive: true });
 fs.writeFileSync(path.join(cdir, 'rollout-x.jsonl'), JSON.stringify({ timestamp: nowIso, type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 5000, cached_input_tokens: 4000, output_tokens: 200 } }, rate_limits: { primary: { used_percent: 12, window_minutes: 300, resets_at: Math.floor(Date.now() / 1000) + 3600 }, secondary: { used_percent: 97, window_minutes: 10080, resets_at: Math.floor(Date.now() / 1000) + 86400 }, plan_type: 'team' } } }) + '\n');
 const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'claude-home'), CODEX_HOME: path.join(TMP, 'codex-home'), SHADOW_GIT: path.join(TMP, 'shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'plugins-approved.json'), PLUGIN_SOURCES: path.join(TMP, 'plugin-sources.json'), HUB_PLUGIN_MARKETS: `${MARKET}/plugins.json`, HUB_MARKET_TARBALL_BASE: MARKET, CLAUDE_ACCOUNTS_DIR: path.join(TMP, 'claude-accounts'), CODEX_ACCOUNTS_DIR: path.join(TMP, 'codex-accounts'), HUB_PREFS_DIR: path.join(TMP, 'prefs'), HUB_MODE_FILE: path.join(TMP, 'mode.json'), HUB_MODE: '', MEMORY_REGISTRY: path.join(TMP, 'memory-approved.json'), HUB_ROUTINES: path.join(TMP, 'routines.json'), HUB_ROUTINE_TICK_MS: '400', HUB_ROOT: ROOT, HOST: '127.0.0.1', PATH: `${FAKE}:${process.env.PATH}`, SHARE_BASE_URL: SHARE, GPU_HOSTS: path.join(TMP, 'gpu-hosts.json'), HUB_OWNER_NAME: 'Alex',
   // Các bước cũ chạy không đăng nhập; file bí mật luôn ở thư mục tạm, không bao giờ đụng ~/.config/mynas-hub thật.
-  HUB_AUTH: 'none', HUB_USERS: path.join(TMP, 'hub-users.json'), HUB_SESSIONS: path.join(TMP, 'hub-sessions.json'), HUB_SECRETS: path.join(TMP, 'hub-secrets.json') };
+  SHARE_INTERNAL_URL: SHARE, HUB_AUTH: 'none', HUB_USERS: path.join(TMP, 'hub-users.json'), HUB_SESSIONS: path.join(TMP, 'hub-sessions.json'), HUB_SECRETS: path.join(TMP, 'hub-secrets.json') };
 delete env.HUB_OWNER;
 delete env.ANTHROPIC_API_KEY;
+const startHub = () => spawn(process.execPath, ['server.js'], { cwd: APP, env: { ...env, PORT: String(PB + 1), RESEARCH_WATCH_MS: '1500' }, stdio: ['ignore', 'pipe', 'pipe'] });
 const procs = [
-  spawn(process.execPath, ['server.js'], { cwd: APP, env: { ...env, PORT: '8797', RESEARCH_WATCH_MS: '1500' }, stdio: ['ignore', 'pipe', 'pipe'] }),
-  spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../share-service'), env: { ...env, PORT: '8798' }, stdio: ['ignore', 'pipe', 'pipe'] }),
-  spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../ingest'), env: { ...env, PORT: '8796', INGEST_USERS: path.join(TMP, 'users.json') }, stdio: ['ignore', 'pipe', 'pipe'] }),
+  startHub(),
+  spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../share-service'), env: { ...env, PORT: String(PB + 2) }, stdio: ['ignore', 'pipe', 'pipe'] }),
+  spawn(process.execPath, ['server.js'], { cwd: path.join(APP, '../ingest'), env: { ...env, PORT: String(PB + 0), INGEST_USERS: path.join(TMP, 'users.json') }, stdio: ['ignore', 'pipe', 'pipe'] }),
 ];
-const INGEST = 'http://127.0.0.1:8796/ingest';
+const INGEST = `http://127.0.0.1:${PB + 0}/ingest`;
 
 // ---------- LLM giả: Anthropic Messages (SSE như API thật) và OpenAI Chat Completions ----------
-const LLM = 'http://127.0.0.1:8804';
+const LLM = `http://127.0.0.1:${PB + 4}`;
 const KEY_A = `sk-ant-api03-FAKE${'k'.repeat(30)}Q9w8`;
 const KEY_O = `sk-proj-FAKE${'o'.repeat(30)}Zx7y`;
 const llmLog = []; // { kind, auth, body }
@@ -289,7 +302,7 @@ const llm = (await import('node:http')).createServer((req, res) => {
     }
     res.writeHead(404); res.end();
   });
-}).listen(8804, '127.0.0.1');
+}).listen(PB + 4, '127.0.0.1');
 const LAB_PW = /Mật khẩu: (\S+)/.exec(execFileSync(process.execPath, ['server.js', 'add', 'lab'], { cwd: path.join(APP, '../ingest'), env: { ...env, INGEST_USERS: path.join(TMP, 'users.json') } }).toString())[1];
 fs.writeFileSync(path.join(TMP, 'netrc'), `machine 127.0.0.1 login lab password ${LAB_PW}\n`, { mode: 0o600 });
 const serverLog = [];
@@ -315,6 +328,25 @@ async function step(name, fn) {
 const promptAnswers = [];
 function assert(c, msg) { if (!c) throw new Error(msg); }
 const api = async (p, opts = {}) => (await fetch(HUB + p, { ...opts, headers: { 'x-hub': '1', 'content-type': 'application/json', ...(opts.headers || {}) } })).json();
+async function until(read, ready, description, timeout = 10000) {
+  const end = Date.now() + timeout;
+  do {
+    const value = await read();
+    if (ready(value)) return value;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  } while (Date.now() < end);
+  throw new Error('Timed out waiting for ' + description);
+}
+const idleChat = id => until(() => api(`/api/chats/${id}`), chat => chat.id === id && !chat.running, 'idle chat ' + id, 30000);
+
+async function rendered(page, hash) {
+  const route = hash.split('/')[1];
+  const selector = { '': '#usage h3', library: '#chips [data-f="all"]', p: '#pdfBtn', chat: '#agentSel',
+    tasks: '.taskbar', settings: '#runNotify', connections: '#runCosts', research: '.lanes',
+    files: '#ftext', memory: '#mhist', gpu: '#gpuFree', plugins: '#pluginSearch' }[route];
+  await page.locator(selector).waitFor({ state: 'attached' });
+  await page.evaluate(() => document.fonts.ready);
+}
 const shot = (name, full = true) => page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: full });
 
 try {
@@ -341,11 +373,111 @@ try {
     await shot('00-tong-quan');
   });
 
+  await step('First-run checklist reflects workspace data and remembers dismissal', async () => {
+    const card = page.locator('.starter');
+    await card.waitFor();
+    assert(JSON.stringify(await card.locator('.starter-mark').allTextContents()) === JSON.stringify(['✓', '✓', '✓', '']), 'incorrect checklist progress');
+    await card.locator('a[href="#/library?add=1"]').click();
+    await page.locator('#addTitle').waitFor();
+    await page.goto(HUB + '/#/');
+    await card.getByRole('button').click();
+    await card.waitFor({ state: 'detached' });
+    await page.reload();
+    await page.locator('.kpi .kh').first().waitFor();
+    assert(await card.count() === 0, 'dismissed checklist returned');
+  });
+
+  await step('Release notice opens the read-only changelog and remembers the version', async () => {
+    const version = JSON.parse(fs.readFileSync(path.join(APP, 'package.json'))).version;
+    const markdown = fs.readFileSync(path.join(APP, '../CHANGELOG.md'), 'utf8');
+    const release = page.locator('.release-line');
+    assert((await release.innerText()).includes(version), 'missing Hub version');
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/prefs') && r.request().method() === 'PUT'),
+      release.getByRole('link').click(),
+    ]);
+    await page.locator('.release-notes h1', { hasText: 'Changelog' }).waitFor();
+    assert(await page.locator('.release-notes h2').count() > 0, 'Markdown headings missing');
+    assert((await api('/api/changelog?path=package.json')).markdown === markdown, 'unexpected changelog source');
+    assert((await fetch(HUB + '/api/changelog', { method: 'PUT', headers: { 'x-hub': '1' } })).status === 404, 'changelog must be read-only');
+    await page.locator('.release-notes a[href="#/"]').click();
+    await page.locator('.kpi .kh').first().waitFor();
+    assert(await release.count() === 0, 'read version still announced');
+    await api('/api/prefs', { method: 'PUT', body: JSON.stringify({ seenVersion: 'older' }) });
+    await page.reload();
+    await release.getByRole('button').click();
+    await release.waitFor({ state: 'detached' });
+    assert((await api('/api/prefs')).seenVersion === version, 'dismissed version not saved');
+  });
+
+  await step('Review help, CLI notices, parent folder, offline sharing and background activity', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en' });
+    try {
+      const p = await ctx.newPage();
+      for (const check of ['chat', 'files', 'share', 'background']) await productChecks(p, HUB, check);
+    } finally { await ctx.close(); }
+  });
+
+  await step('Shell: bàn phím, điện thoại, trạng thái lỗi và phản hồi đến muộn', () => checkShell(browser, HUB));
+
+  await step('Accessible names, keyboard focus, and live results at 320px', () => checkAccessibility(browser, HUB));
+
+  await step('Chat actions, messages and running composer fit narrow columns', async () => {
+    const p = await browser.newPage({ locale: 'en' });
+    try { await checkChatLayout(p, HUB); } finally { await p.close(); }
+  });
+
   await step('Thư viện hiện paper mẫu', async () => {
     await page.goto(HUB + '/#/library');
     await page.getByText('Attention Is All You Need').waitFor();
     assert(await page.locator('.prow').count() === 1, 'phải có đúng 1 paper');
     await shot('01-thu-vien');
+  });
+
+  await step('Library bulk selection keeps row controls aligned on desktop and mobile', async () => {
+    const viewport = page.viewportSize(), row = page.locator('.prow').first();
+    try {
+      for (const size of [viewport, { width: 390, height: 844 }]) {
+        await page.setViewportSize(size);
+        const aligned = await row.evaluate(el => {
+          const boxes = [...el.children].filter(c => c.getClientRects().length).map(c => c.getBoundingClientRect());
+          return Math.max(...boxes.map(b => b.top)) < Math.min(...boxes.map(b => b.bottom));
+        });
+        assert(aligned, 'paper row wraps its controls onto another line');
+        await row.focus(); await row.press('x');
+        assert(await row.locator('[data-check]').isChecked(), 'keyboard selection failed');
+        await row.press('x');
+      }
+    } finally { await page.setViewportSize(viewport); }
+  });
+  for (const [name, check] of Object.entries({ ...libraryEditorChecks, 'Export 1,999 matching papers': exportLargeLibrary, 'Leave a paper while chat loads': leavePaper })) {
+    await step(name, async () => {
+      const p = await browser.newPage({ locale: 'en' });
+      try { await check(p, HUB); } finally { await p.close(); }
+    });
+  }
+
+  await step('Preview identifiers in the Add paper link field without launching an agent', async () => {
+    const seen = [], viewport = page.viewportSize();
+    await page.route('**/api/citations/preview', route => {
+      seen.push(route.request().postDataJSON().source);
+      return route.fulfill({ json: { items: [{ title: 'Citation fixture', authors: ['Văn An Nguyễn'], year: 2025 }] } });
+    });
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('#addBtn').click();
+      assert(await page.locator('#addUrl').evaluate(el => el.clientWidth >= el.parentElement.clientWidth * 0.9), 'identifier field is squeezed by its buttons on mobile');
+      for (const source of ['2312.00752', '10.1234/fixture', 'https://arxiv.org/abs/2312.00752']) {
+        await page.fill('#addUrl', source);
+        const done = page.waitForResponse(r => r.url().endsWith('/api/citations/preview'));
+        await page.click('#previewUrl');
+        await done;
+        await page.locator('#citationPreview', { hasText: 'Citation fixture' }).waitFor();
+        assert(seen.at(-1) === source && page.url().endsWith('#/library'), 'preview used the wrong input or launched a chat');
+      }
+      await page.fill('#addUrl', '');
+      await page.click('#addClose');
+    } finally { await page.unroute('**/api/citations/preview'); await page.setViewportSize(viewport); }
   });
 
   await step('Lọc theo trạng thái, tag và tìm kiếm', async () => {
@@ -365,8 +497,7 @@ try {
 
   await step('Bỏ đánh dấu sao được lưu xuống file', async () => {
     await page.locator('[data-star="2017-vaswani-attention"]').click();
-    await page.waitForTimeout(300);
-    const p = await api('/api/papers/2017-vaswani-attention');
+    const p = await until(() => api('/api/papers/2017-vaswani-attention'), p => p.star === false, 'saved star');
     assert(p.star === false, 'star phải thành false');
     await page.locator('[data-star="2017-vaswani-attention"]').click();
   });
@@ -382,6 +513,21 @@ try {
     await page.waitForURL(/#\/p\/2024-lovelace-test-paper-playwright/);
     await page.locator('h1', { hasText: 'Test Paper Playwright' }).waitFor();
     assert(fs.existsSync(path.join(ROOT, 'papers/2024-lovelace-test-paper-playwright/meta.yaml')), 'phải tạo meta.yaml');
+  });
+
+  await step('Paper source links accept HTTPS and omit a javascript: URL written to meta.yaml', async () => {
+    const file = path.join(ROOT, 'papers/2024-lovelace-test-paper-playwright/meta.yaml');
+    const original = fs.readFileSync(file, 'utf8');
+    const source = page.locator('.row:has(> #copyBib) > a');
+    try {
+      for (const url of ['https://example.invalid/paper', 'javascript:void(0)']) {
+        fs.writeFileSync(file, original.replace(/^url:.*$/m, 'url: ' + JSON.stringify(url)));
+        await page.reload();
+        await page.locator('#copyBib').waitFor();
+        if (url.startsWith('https:')) assert(await source.getAttribute('href') === url, 'missing HTTPS source');
+        else assert(await source.count() === 0, 'unexpected source anchor');
+      }
+    } finally { fs.writeFileSync(file, original); }
   });
 
   await step('Ghi chú theo trang, tự chuyển sang Đang đọc', async () => {
@@ -406,9 +552,27 @@ try {
     await page.locator('.lightbox img').waitFor();
     await shot('02-anh-phong-to', false);
     await page.locator('.lightbox').click();
-    assert(await page.locator('.lightbox').count() === 0, 'lightbox phải đóng');
+    await page.locator('.lightbox').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement.matches('.thumbs button'));
     const files = fs.readdirSync(path.join(ROOT, 'papers/2024-lovelace-test-paper-playwright/photos'));
     assert(files.length === 2, `phải lưu 2 ảnh, thấy ${files.length}`);
+  });
+
+  await step('Concurrent paper updates keep independent fields and allocate distinct folders', async () => {
+    const create = () => api('/api/papers', { method: 'POST', body: JSON.stringify({ title: 'Concurrent review fixture', year: 2026 }) });
+    const [a, b] = await Promise.all([create(), create()]);
+    assert(a.slug && b.slug && a.slug !== b.slug, 'paper folders collided');
+    const url = '/api/papers/' + a.slug;
+    await Promise.all([{ progress: { total: 30 } }, { progress: { page: 7 } }, { tags: ['parallel'] }].map(
+      patch => api(url, { method: 'PATCH', body: JSON.stringify(patch) })));
+    const paper = await api(url);
+    assert(paper.progress.total === 30 && paper.progress.page === 7 && paper.tags[0] === 'parallel', 'concurrent metadata lost');
+    const importOne = () => api('/api/citations/create', { method: 'POST',
+      body: JSON.stringify({ items: [{ title: 'Concurrent citation fixture', year: 2026 }] }) });
+    const imports = await Promise.all([importOne(), importOne()]);
+    const created = imports.flatMap(result => result.created);
+    assert(created.length === 1 && imports.flatMap(result => result.skipped).length === 1, 'concurrent duplicate import');
+    for (const slug of [a.slug, b.slug, created[0].slug]) fs.rmSync(path.join(ROOT, 'papers', slug), { recursive: true });
   });
 
   await step('Đổi tag, tiến độ, bật công khai', async () => {
@@ -417,8 +581,8 @@ try {
     await page.fill('#pgTotal', '20');
     await page.locator('#pgTotal').blur();
     await page.check('#pub');
-    await page.waitForTimeout(400);
-    const p = await api('/api/papers/2024-lovelace-test-paper-playwright');
+    const p = await until(() => api('/api/papers/2024-lovelace-test-paper-playwright'),
+      p => p.tags.join(',') === 'test,e2e' && p.progress.total === 20 && p.public, 'saved paper metadata');
     assert(p.tags.join(',') === 'test,e2e', `tag sai: ${p.tags}`);
     assert(p.progress.total === 20, 'tổng số trang phải là 20');
     assert(p.progress.page === 4, `trang đang đọc phải giữ là 4, thấy ${p.progress.page}`);
@@ -430,7 +594,7 @@ try {
     await page.setInputFiles('#pdfFile', { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
     await page.locator('#toast', { hasText: 'không phải PDF' }).waitFor();
     await page.setInputFiles('#pdfFile', { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
-    await page.getByRole('button', { name: 'Mở PDF' }).waitFor();
+    await page.getByRole('link', { name: 'Mở PDF' }).waitFor();
     await shot('03-trang-paper');
   });
 
@@ -501,7 +665,8 @@ try {
     await page.locator('.mdwin [data-mdmode="md"]').click();
     await page.locator('.mdwin .mdreader h3').waitFor();
     await page.keyboard.press('Escape');
-    assert(await page.locator('.mdwin').count() === 0, 'cửa sổ Đọc Markdown không đóng khi bấm Esc');
+    await page.locator('.mdwin').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement.matches('[data-viewmsg]'));
   });
 
   await step('Chat mới với ngữ cảnh toàn Wishbench', async () => {
@@ -592,7 +757,7 @@ try {
   });
 
   await step('Người ngoài: sai mật khẩu bị chặn, đúng mật khẩu thì xem được trong sandbox', async () => {
-    const guest = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+    const guest = await browser.newContext({ locale: 'vi-VN', viewport: { width: 1100, height: 800 } });
     const g = await guest.newPage();
     const resp = await g.goto(shareUrl);
     assert((resp.headers()['x-robots-tag'] || '').includes('noindex'), 'phải có noindex');
@@ -685,7 +850,7 @@ try {
     await page.locator('#mk').click();
     await page.locator('#links .pill', { hasText: 'cho sửa' }).waitFor();
     const url = await page.locator('#newLink code').textContent();
-    const guest = await browser.newContext();
+    const guest = await browser.newContext({ locale: 'vi-VN' });
     const g = await guest.newPage();
     assert((await (await fetch(url + '/edit', { redirect: 'manual' })).status) === 303, 'vào trang sửa không cần mật khẩu');
     await g.goto(url);
@@ -736,7 +901,7 @@ try {
     await page.locator('#links .pill', { hasText: 'góp ý' }).waitFor();
     const url = (await page.locator('#newLink code').textContent()).replace(/\/$/, '');
     assert((await fetch(url + '/c', { redirect: 'manual' })).status === 303, 'vào trang góp ý không cần mật khẩu');
-    const guest = await browser.newContext();
+    const guest = await browser.newContext({ locale: 'vi-VN' });
     const g = await guest.newPage();
     await g.goto(url);
     await g.fill('input[name=pw]', 'gopy1234'); await g.click('button');
@@ -806,7 +971,7 @@ try {
   await step('Ô hỏi agent ở Tổng quan tạo cuộc chat mới và gửi tin', async () => {
     await page.goto(HUB + '/#/');
     await page.locator('#askText').fill('Tóm tắt thư viện giúp tôi');
-    await page.locator('#ask button').click();
+    await page.locator('#ask [type=submit]').click();
     await page.waitForURL(/#\/chat\/.+/);
     await page.getByText('Tóm tắt thư viện giúp tôi').first().waitFor();
   });
@@ -851,7 +1016,8 @@ try {
   });
 
   await step('Pipeline đẩy bản mới: nhật ký hoạt động ghi thay đổi, trang tự cập nhật', async () => {
-    await new Promise((r) => setTimeout(r, 2000));
+    await until(() => fs.readFileSync(path.join(ROOT, 'activity.log'), 'utf8'),
+      log => log.includes('pipeline:lab | Bắt đầu nhận kết quả'), 'initial pipeline observation');
     labStatus.ideas.find((i) => i.id === 'I90').status = 'pos';
     labStatus.ideas.find((i) => i.id === 'I90').result = 'Qua cổng GO';
     labStatus.ideas.push({ id: 'I92', at: '2026-12-09T09:00:00+08:00', status: 'run', title: 'Idea mới toanh' });
@@ -871,7 +1037,7 @@ try {
     await page.goto(HUB + '/#/research/lab');
     await page.locator('#askLab').click();
     await page.waitForURL(/#\/chat\?context=research%3Alab/);
-    await page.getByText('Ngữ cảnh: Pipeline lab').waitFor();
+    await page.getByText('Ngữ cảnh: Quy trình lab').waitFor();
     assert(!(await page.locator('#agentSel').isDisabled()), 'ô chọn agent trong chat pipeline bị khóa trước khi gửi');
     await page.locator('#agentSel').selectOption('claude@acc2');
     await page.locator('#inp').fill('I10 tới đâu rồi?');
@@ -891,8 +1057,7 @@ try {
     await page.waitForFunction(() => document.querySelector('#agentSel')?.value === 'claude');
     assert(!(await page.locator('#agentSel').isDisabled()), 'cuộc chat trống bị khóa ô chọn agent');
     await page.locator('#agentSel').selectOption('claude@acc2');
-    await page.waitForTimeout(300);
-    assert((await api(`/api/chats/${empty.id}`)).agent === 'claude@acc2', 'đổi agent ở cuộc chat trống không lưu');
+    await until(() => api(`/api/chats/${empty.id}`), chat => chat.agent === 'claude@acc2', 'saved agent');
     const args = fs.readFileSync(path.join(TMP, 'fake-args'), 'utf8');
     assert(args.includes('Edit(./research/**)') && args.includes('Write(./research/**)'), 'agent vẫn được sửa research/');
   });
@@ -1020,6 +1185,32 @@ try {
   });
 
   console.log('Sửa file');
+  await step('Wiki links show create errors, keep unsafe targets inert and find exact backlinks', async () => {
+    const name = 'wiki-review';
+    const note = path.join(ROOT, 'notes', name + '.md'), ref = path.join(ROOT, 'notes', 'wiki-reference.md');
+    const created = path.join(ROOT, 'notes/missing-review-note.md');
+    try {
+      fs.writeFileSync(note, '[[missing-review-note]] [[a..b]] [[a/b]] [[a#b]] [[a"b]] [[<b>bad</b>]]');
+      fs.writeFileSync(ref, 'wiki-review mentioned first\n[[wiki-review-extra]]\n[[wiki-review|Reference]]');
+      await page.goto(HUB + '/#/files/notes');
+      await page.locator('[data-path="notes/wiki-review.md"]').click();
+      const body = page.locator('#pbody');
+      await body.locator('a[href*="wiki-reference"]').waitFor();
+      assert(await body.locator('[data-wiki]').count() === 1 && await body.locator('b', { hasText: /^bad$/ }).count() === 0, 'unsafe wiki target became markup');
+      await page.route('**/api/file', route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'fixture conflict' }) }));
+      try {
+        await body.locator('[data-wiki]').click();
+        await page.locator('#toast', { hasText: 'fixture conflict' }).waitFor();
+        assert(!page.url().includes('missing-review-note') && !fs.existsSync(path.join(ROOT, 'notes/missing-review-note.md')), 'failed create navigated');
+      } finally { await page.unroute('**/api/file'); }
+      await body.locator('[data-wiki]').click();
+      await page.waitForURL('**/#/files/notes/missing-review-note.md');
+      assert(fs.existsSync(path.join(ROOT, 'notes/missing-review-note.md')), 'wiki note missing');
+      await page.locator('#ftext').waitFor();
+    } finally {
+      for (const file of [note, ref, created]) fs.rmSync(file, { force: true });
+    }
+  });
   await step('Sửa ghi chú trên web: lưu, giữ bản cũ, chặn ghi đè khi file đổi ở nơi khác', async () => {
     await page.goto(HUB + '/#/files/notes');
     await page.locator('.fitem[data-path="notes/y-tuong.md"]').dblclick();
@@ -1046,8 +1237,10 @@ try {
     await page.locator('#fstate', { hasText: 'Chưa lưu' }).waitFor();
     await page.locator('#ftext').fill('# Ý tưởng\n\nBản ba, xem trực tiếp.\n');
     // Agent sửa file cùng lúc: bản trên web không được ghi đè.
-    await new Promise((r) => setTimeout(r, 20));
-    fs.writeFileSync(path.join(ROOT, 'notes/y-tuong.md'), 'agent sửa\n');
+    const file = path.join(ROOT, 'notes/y-tuong.md');
+    const modified = fs.statSync(file).mtimeMs + 2000;
+    fs.writeFileSync(file, 'agent sửa\n');
+    fs.utimesSync(file, modified / 1000, modified / 1000);
     await page.locator('#ftext').fill('ghi đè');
     await page.locator('#fsave').click();
     await page.locator('#fstate', { hasText: 'sửa ở nơi khác' }).waitFor();
@@ -1129,8 +1322,14 @@ try {
     await page.locator('.fitem[data-path="notes"]').dblclick();
     await page.locator('.crumbs', { hasText: 'Ghi chú' }).waitFor();
     await page.locator('#vlist').click();
+    const note = path.join(ROOT, 'notes/bao-cao-tuan.md');
+    fs.writeFileSync(note, '---\r\nsource: reader-fixture\r\n---\r\n' + fs.readFileSync(note, 'utf8').replace(/\r?\n/g, '\r\n'));
     await page.locator('tr.fitem[data-path="notes/bao-cao-tuan.md"]').click();
     await page.locator('#wpane .doc td', { hasText: 'Đọc Mamba' }).waitFor();
+    await page.click('#preader');
+    await page.locator('#mdReader td', { hasText: 'Đọc Mamba' }).waitFor();
+    assert(!(await page.locator('#mdReader').innerText()).includes('reader-fixture'), 'CRLF frontmatter visible');
+    await page.keyboard.press('Escape');
     await page.locator('#vgrid').click();
     await page.locator('#fup').click();
     await page.locator('.fitem[data-path="papers"]').waitFor();
@@ -1220,13 +1419,12 @@ try {
     assert(st.agents['claude@acc2']?.available, 'không thấy tài khoản phụ acc2');
     const c = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '' }) });
     await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'Viết tính năng X cho tôi' }) });
-    const idle = async (id) => { for (let i = 0; i < 60; i++) { const x = await api(`/api/chats/${id}`); if (!x.running) return x; await new Promise((r) => setTimeout(r, 200)); } throw new Error('agent chạy mãi'); };
-    await idle(c.id);
+    await idleChat(c.id);
     fs.writeFileSync(path.join(FAKE, 'stdin-log'), '');
     const r = await fetch(`${HUB}/api/chats/${c.id}/handoff`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ agent: 'claude@acc2' }) });
     assert(r.status === 201, `bàn giao lỗi ${r.status}`);
     const n = await r.json();
-    await idle(n.id);
+    await idleChat(n.id);
     const sent = fs.readFileSync(path.join(FAKE, 'stdin-log'), 'utf8');
     assert(/Bàn giao từ cuộc chat/.test(sent) && /Viết tính năng X/.test(sent) && /câu trả lời thử/.test(sent), 'gói bàn giao thiếu bối cảnh');
     assert(fs.readFileSync(path.join(TMP, 'fake-env'), 'utf8').includes(`CFG=${path.join(TMP, 'claude-accounts/acc2')}`), 'không chạy bằng tài khoản acc2');
@@ -1238,12 +1436,11 @@ try {
   });
 
   await step('Việc agent: chụp trước/sau, diff, hoàn tác từng file, xung đột, Cần xử lý', async () => {
-    const idle = async (id) => { for (let i = 0; i < 60; i++) { const x = await api(`/api/chats/${id}`); if (!x.running) return x; await new Promise((r) => setTimeout(r, 200)); } throw new Error('agent chạy mãi'); };
     const note = path.join(ROOT, 'notes/y-tuong.md');
     const orig = fs.readFileSync(note, 'utf8');
     const c = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '' }) });
     await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'SỬA_FILE ghi chú giúp tôi' }) });
-    await idle(c.id);
+    await idleChat(c.id);
     const ch = await api(`/api/chats/${c.id}/changes`);
     const files = Object.fromEntries(ch.runs[0].files.map((f) => [f.path, f.status]));
     assert(files['notes/y-tuong.md'] === 'M' && files['notes/agent-moi.md'] === 'A', `thay đổi không đúng: ${JSON.stringify(files)}`);
@@ -1274,7 +1471,7 @@ try {
     await page.locator(`.bcol[data-col="done"] .bcard[data-id="${c.id}"]`).waitFor();
     // Người dùng sửa file sau lần chạy: hoàn tác phải từ chối, không ghi đè.
     await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'SỬA_FILE lần hai' }) });
-    await idle(c.id);
+    await idleChat(c.id);
     const ch2 = await api(`/api/chats/${c.id}/changes`);
     const r2 = ch2.runs.at(-1);
     fs.appendFileSync(note, 'người dùng sửa tiếp\n');
@@ -1287,16 +1484,15 @@ try {
   });
 
   await step('Chat: rẽ nhánh và tua lại từ một tin nhắn (hoàn tác file từ lượt đó, điền sẵn tin để sửa)', async () => {
-    const idle = async (id) => { for (let i = 0; i < 60; i++) { const x = await api(`/api/chats/${id}`); if (!x.running) return x; await new Promise((r) => setTimeout(r, 200)); } throw new Error('agent chạy mãi'); };
     const note = path.join(ROOT, 'notes/y-tuong.md');
     const orig = fs.readFileSync(note, 'utf8');
     const moi = path.join(ROOT, 'notes/agent-moi.md');
     const hadMoi = fs.existsSync(moi) && fs.readFileSync(moi, 'utf8') === 'agent tạo\n';
     const c = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '' }) });
     await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'Xin chào nhánh' }) });
-    await idle(c.id);
+    await idleChat(c.id);
     await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'SỬA_FILE theo nhánh cũ' }) });
-    await idle(c.id);
+    await idleChat(c.id);
     assert(fs.existsSync(path.join(ROOT, 'notes/agent-moi.md')) && fs.readFileSync(note, 'utf8') !== orig, 'agent giả chưa sửa file');
     await page.goto(`${HUB}/#/chat/${c.id}`);
     const m2 = page.locator('.msg.me', { hasText: 'SỬA_FILE theo nhánh cũ' });
@@ -1305,7 +1501,7 @@ try {
     await page.waitForURL((u) => !u.hash.endsWith(c.id) && u.hash.startsWith('#/chat/'));
     await page.locator('.chg', { hasText: `đã hoàn tác ${hadMoi ? 1 : 2} file` }).waitFor();
     await page.locator('.msg.ai', { hasText: 'câu trả lời thử' }).first().waitFor();
-    assert(await page.locator('#inp').inputValue() === 'SỬA_FILE theo nhánh cũ', 'chưa điền sẵn tin nhắn');
+    await page.waitForFunction(() => document.querySelector('#inp')?.value === 'SỬA_FILE theo nhánh cũ');
     assert(await page.locator('.msg.me', { hasText: 'SỬA_FILE' }).count() === 0, 'nhánh còn tin nhắn đã bỏ');
     assert(fs.readFileSync(note, 'utf8') === orig && fs.existsSync(moi) === hadMoi, 'tua lại không hoàn tác file');
     await shot('28-chat-re-nhanh');
@@ -1315,21 +1511,35 @@ try {
     await page.locator('#inp').fill('Làm khác đi');
     await page.locator('#inp').press('Enter');
     await page.locator('.msg.me', { hasText: 'Làm khác đi' }).waitFor();
-    await idle(nid);
+    await idleChat(nid);
     const sent = fs.readFileSync(path.join(FAKE, 'stdin-log'), 'utf8');
     assert(/rẽ nhánh từ/.test(sent) && /Xin chào nhánh/.test(sent) && !/SỬA_FILE theo nhánh cũ/.test(sent), 'agent của nhánh không nhận đúng bối cảnh');
     assert(!(await api(`/api/chats/${nid}`)).events.some((e) => e.t === 'user' && /rẽ nhánh từ/.test(e.text)), 'bối cảnh nhánh lộ ra chat');
     // Rẽ nhánh từ tin đầu: không có bối cảnh, cuộc cũ giữ nguyên.
     const first = (await api(`/api/chats/${c.id}`)).events.find((e) => e.t === 'user');
-    const r = await fetch(`${HUB}/api/chats/${c.id}/branch`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ at: first.n }) });
-    const b = await r.json();
-    assert(r.status === 201 && b.draft === 'Xin chào nhánh' && b.reverted.done.length === 0, `rẽ nhánh lỗi ${JSON.stringify(b)}`);
+    const english = await browser.newPage({ locale: 'en' });
+    try {
+      await english.goto(`${HUB}/#/chat/${c.id}`);
+      const turn = english.locator('.msg.me', { hasText: first.text });
+      await turn.hover();
+      const [response] = await Promise.all([
+        english.waitForResponse(`${HUB}/api/chats/${c.id}/branch`),
+        turn.getByRole('button', { name: 'Edit and retry' }).click(),
+      ]);
+      const b = await response.json();
+      assert(response.status() === 201 && b.draft === first.text && b.reverted.done.length === 0, 'Edit and retry failed');
+      const title = first.text + ' (branch)';
+      await english.locator(`#chatlist a[href="#/chat/${b.id}"]`).getByText(title, { exact: true }).waitFor();
+      assert((await api(`/api/chats/${b.id}`)).title === title, 'English branch saved with the wrong suffix');
+      await english.goto(HUB + '/#/connections');
+      await english.locator('#runCosts summary').click();
+      await english.locator(`.run-cost a[href="#/chat/${nid}"]`).filter({ hasText: title }).waitFor();
+    } finally { await english.close(); }
     const bad = await fetch(`${HUB}/api/chats/${c.id}/branch`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ at: first.n + 1 }) });
     assert(bad.status === 400, 'rẽ nhánh từ tin của agent');
   });
 
   await step('Diễn tập: agent chạy như thật, file được cất lại; xem diff rồi Áp dụng hoặc Bỏ', async () => {
-    const idle = async (id) => { for (let i = 0; i < 60; i++) { const x = await api(`/api/chats/${id}`); if (!x.running) return x; await new Promise((r) => setTimeout(r, 200)); } throw new Error('agent chạy mãi'); };
     const f = path.join(ROOT, 'notes/hai-cho.md');
     const v0 = Array.from({ length: 30 }, (_, i) => `dòng ${i + 1}`).join('\n') + '\n';
     fs.writeFileSync(f, v0);
@@ -1339,7 +1549,7 @@ try {
     await page.locator('#inp').fill('HAI_CHO diễn tập trước');
     await page.locator('#inp').press('Enter');
     await page.locator('.chg.reh').waitFor();
-    await idle(c.id);
+    await idleChat(c.id);
     assert(fs.readFileSync(f, 'utf8') === v0, 'diễn tập mà file đã đổi');
     assert(await page.locator('#rehearse').getAttribute('aria-pressed') === 'false', 'nút diễn tập không tự tắt');
     const sent = fs.readFileSync(path.join(FAKE, 'stdin-log'), 'utf8');
@@ -1359,7 +1569,7 @@ try {
     // Lần hai: người dùng sửa file trong lúc chờ, rồi Bỏ: file giữ nguyên bản người dùng.
     fs.writeFileSync(f, v0);
     await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'HAI_CHO lần nữa', rehearse: true }) });
-    await idle(c.id);
+    await idleChat(c.id);
     const ev = (await api(`/api/chats/${c.id}`)).events.findLast((e) => e.t === 'rehearsal');
     fs.appendFileSync(f, 'người dùng thêm\n');
     const ap = await api(`/api/chats/${c.id}/rehearsal`, { method: 'POST', body: JSON.stringify({ before: ev.before, after: ev.after, action: 'apply' }) });
@@ -1368,12 +1578,11 @@ try {
   });
 
   await step('Việc agent: hoàn tác từng đoạn, đoạn đã sửa sau thì từ chối', async () => {
-    const idle = async (id) => { for (let i = 0; i < 60; i++) { const x = await api(`/api/chats/${id}`); if (!x.running) return x; await new Promise((r) => setTimeout(r, 200)); } throw new Error('agent chạy mãi'); };
     const f = path.join(ROOT, 'notes/hai-cho.md');
     fs.writeFileSync(f, Array.from({ length: 30 }, (_, i) => `dòng ${i + 1}`).join('\n') + '\n');
     const c = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'claude', context: '' }) });
     await api(`/api/chats/${c.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'HAI_CHO sửa giúp' }) });
-    await idle(c.id);
+    await idleChat(c.id);
     const run = (await api(`/api/chats/${c.id}/changes`)).runs.at(-1);
     const q = new URLSearchParams({ before: run.before, after: run.after, path: 'notes/hai-cho.md' });
     const h = (await api(`/api/chats/${c.id}/hunks?${q}`)).hunks;
@@ -1410,7 +1619,7 @@ try {
     await page.goto(`${HUB}/#/`);
     await page.locator('#usage .urow[data-agent="claude"]', { hasText: 'Khung 5 giờ' }).waitFor();
     const out = execFileSync(process.execPath, [path.join(APP, 'bin/mynas.mjs'), 'usage'], { env: { ...env, HUB_ROOT: ROOT }, encoding: 'utf8' });
-    assert(/claude: khung 5 giờ 3K token/.test(out) && /tuần 3%/.test(out), `mynas usage sai: ${out}`);
+    assert(/claude: 5-hour window 3K token/.test(out) && /weekly 3%/.test(out), `mynas usage sai: ${out}`);
   });
 
   await step('Trang GPU: máy cục bộ + SSH, GPU rảnh, job, máy lỗi, bỏ qua tên host độc, CLI mynas gpu', async () => {
@@ -1448,10 +1657,10 @@ try {
 
     const cli = (extra = {}) => execFileSync(process.execPath, [path.join(APP, 'bin/mynas.mjs'), 'gpu'], { env: { ...env, HUB_ROOT: ROOT, ...extra }, encoding: 'utf8' });
     const out = cli();
-    assert(/GPU rảnh: 2\/3 · 1 job/.test(out) && /server-a .*1\/2 rảnh/.test(out) && /alice pid 4242/.test(out) && /dead .*Không kết nối được SSH/.test(out), `mynas gpu sai: ${out}`);
+    assert(/Idle GPUs: 2\/3 · 1 job/.test(out) && /server-a .*1\/2 idle/.test(out) && /alice pid 4242/.test(out) && /dead .*Could not connect over SSH/.test(out), `mynas gpu sai: ${out}`);
     // Chưa có file máy: chỉ máy cục bộ, có hướng dẫn.
     const lone = cli({ GPU_HOSTS: path.join(TMP, 'khong-co.json') });
-    assert(/GPU rảnh: 1\/1/.test(lone) && /Chưa khai báo máy SSH/.test(lone), `mynas gpu khi chưa có file sai: ${lone}`);
+    assert(/Idle GPUs: 1\/1/.test(lone) && /No SSH hosts configured/.test(lone), `mynas gpu khi chưa có file sai: ${lone}`);
   });
 
   await step('Plugin: agent đề xuất qua CLI, sandbox chặn private/, duyệt trên Hub, giao diện qua cầu nối, sửa sau duyệt thì tắt', async () => {
@@ -1459,22 +1668,39 @@ try {
     cli('plugin', 'new', 'demo', '--name', 'Thử plugin');
     const sm = path.join(ROOT, 'plugins/_proposed/demo/server.mjs');
     fs.writeFileSync(sm, fs.readFileSync(sm, 'utf8').replace("'GET /hello':", "'GET /steal': async (req, ctx) => ctx.read('private/bi-mat.md'),\n    'GET /hello':"));
-    assert(/ĐẠT/.test(cli('plugin', 'check', 'demo')), 'plugin check không đạt');
+    fs.writeFileSync(sm, fs.readFileSync(sm, 'utf8').replace('routes: {', "routes: { 'GET /label': () => 'A text route',"));
+    assert(/PASS/.test(cli('plugin', 'check', 'demo')), 'plugin check không đạt');
     await page.goto(`${HUB}/#/plugins`);
     await page.locator('.pcard[data-inst="radar"] .pill', { hasText: 'Đang bật' }).waitFor();
+    assert(!await page.locator('#pluginAuthor').evaluate(el => el.open), 'form tác giả phải thu gọn');
+    await page.locator('#pluginFilter').selectOption('prop');
+    assert(!await page.locator('[data-inst="radar"]').isVisible(), 'lọc đề xuất');
+    await page.locator('#pluginSearch').fill('demo');
+    assert(await page.locator('[data-approve="demo"]').isDisabled(), 'phải xem mã trước khi duyệt');
     await page.locator('[data-code="demo"]').click();
     await page.locator('.pcode [data-cf]', { hasText: 'server.mjs' }).click();
     await page.locator('.pcode .cfbody', { hasText: 'GET /steal' }).waitFor();
+    const reviewed = await page.locator('[data-prop="demo"] .plugin-digest code').textContent();
     await page.locator('[data-approve="demo"]').click();
     await page.locator('.pcard[data-inst="demo"] .pill', { hasText: 'Đang bật' }).waitFor();
+    assert((await api('/api/plugins')).installed.find(p => p.id === 'demo').sha === reviewed, 'mã băm đã duyệt khác bản đã xem');
     await page.locator('.top nav [data-plugin="demo"]').click();
     const fr = page.frameLocator('#pframe');
     await fr.locator('#b').click();
     await fr.locator('#o', { hasText: 'Xin chào từ demo' }).waitFor();
+    assert(await fr.locator('body').evaluate(() => mynas.api('/label')) === 'A text route', 'text/plain phải trả chuỗi');
+    assert(await fr.locator('body').evaluate(() => mynas.lang) === 'vi', 'ngôn ngữ plugin');
+    await fr.locator('body').evaluate(() => mynas.onTheme(theme => { document.body.dataset.dark = String(theme.dark); }));
+    // Emulate the system theme so this bridge check leaves the owner's preference intact.
+    const firstTheme = await fr.locator('body').getAttribute('data-dark') === 'true';
+    await page.emulateMedia({ colorScheme: firstTheme ? 'light' : 'dark' });
+    await fr.locator(`body[data-dark="${!firstTheme}"]`).waitFor();
+    await page.emulateMedia({ colorScheme: null });
     const steal = await fetch(`${HUB}/api/plugins/demo/x/steal`);
     assert(steal.status >= 400 && !(await steal.text()).includes('bí mật'), 'plugin đọc được private/');
     assert(/Xin chào/.test(cli('plugin', 'run', 'demo', 'hello')), 'agent không chạy được lệnh plugin');
     const ui = await fetch(`${HUB}/plugins/demo/ui/index.html`);
+    assert(/script-src 'self';/.test(ui.headers.get('content-security-policy')), 'CSP của scaffold');
     assert(/sandbox/.test(ui.headers.get('content-security-policy') || ''), 'giao diện plugin không bị sandbox');
     fs.appendFileSync(path.join(ROOT, 'plugins/demo/server.mjs'), '\n// agent sửa lén\n');
     assert((await fetch(`${HUB}/api/plugins/demo/x/hello`)).status === 403, 'plugin bị sửa sau duyệt vẫn chạy');
@@ -1488,11 +1714,12 @@ try {
     assert(m.plugins.length === 2 && m.plugins.every((p) => p.trust === 'untrusted'), `chợ trả sai: ${JSON.stringify(m.plugins.map((p) => p.id))}`);
     await page.goto(`${HUB}/#/plugins`);
     const card = page.locator('.mcard[data-mkt="hello-mkt"]');
-    await card.locator('.pill.bad', { hasText: 'Chưa kiểm duyệt' }).waitFor();
+    await card.locator('.pill.warn', { hasText: 'Chợ không thẩm định mã nguồn' }).waitFor();
+    assert(!(await page.locator('.mkt-warn').innerText()).includes('chưa được ai kiểm duyệt'), 'banner makes a claim about reviews outside the marketplace');
     await card.locator('a', { hasText: `dev/hello-mkt@${MKT_SHA.slice(0, 7)}` }).waitFor();
     await card.locator('[data-mktinstall="hello-mkt"]').click();
     const prop = page.locator('.pcard[data-prop="hello-mkt"]');
-    await prop.locator('.pill.bad', { hasText: 'Chưa kiểm duyệt' }).waitFor();
+    await prop.locator('.pill.warn', { hasText: 'Chợ không thẩm định mã nguồn' }).waitFor();
     assert(fs.existsSync(path.join(ROOT, 'plugins/_proposed/hello-mkt/ui/index.html')) && !fs.existsSync(path.join(ROOT, 'plugins/_proposed/hello-mkt/README.md')), 'không lấy đúng thư mục plugin');
     assert(!fs.existsSync(path.join(ROOT, 'plugins/hello-mkt')), 'chợ tự cài plugin');
     const bad = await fetch(`${HUB}/api/market/install`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ id: 'liar' }) });
@@ -1502,10 +1729,28 @@ try {
     const dlg = [], rec = (d) => dlg.push(d.message()); page.on('dialog', rec);
     await prop.locator('[data-approve="hello-mkt"]').click();
     const inst = page.locator('.pcard[data-inst="hello-mkt"]');
-    await inst.locator('.pill.bad', { hasText: 'Chưa kiểm duyệt' }).waitFor();
+    await inst.locator('.pill.warn', { hasText: 'Chợ không thẩm định mã nguồn' }).waitFor();
     page.off('dialog', rec);
-    assert(dlg.some((x) => /CHƯA ĐƯỢC KIỂM DUYỆT/.test(x)), 'không cảnh báo mạnh khi duyệt plugin từ chợ');
+    assert(dlg.length === 0, 'không hỏi xác nhận lần nữa sau khi chủ Hub đã xem mã và bấm duyệt');
     await shot('40-cho-plugin');
+    const index = JSON.parse(mktFiles['/plugins.json']);
+    const pin = 'c'.repeat(40);
+    Object.assign(index.plugins[0], { commit: pin, version: '0.2.0', permissions: ['read:papers'] });
+    const updated = { ...JSON.parse(mktPlugin['plugin.json']), version: '0.2.0', permissions: ['read:papers'], ui: 'ui/new.html' };
+    mktFiles['/plugins.json'] = JSON.stringify(index);
+    mktFiles[`/dev/hello-mkt/tar.gz/${pin}`] = tarGz({ 'tree/plug/plugin.json': JSON.stringify(updated), 'tree/plug/ui/new.html': '<p>Hello again</p>' });
+    await page.locator('#mktRefresh').click();
+    await inst.locator('[data-mktinstall]').click();
+    await prop.getByRole('button', { name: /ui\/index.html.*đã bỏ/ }).click();
+    await prop.locator('.cfbody', { hasText: 'hello' }).waitFor();
+    assert((await prop.innerText()).includes('Quyền đã bỏ'), 'thiếu so sánh quyền');
+    await prop.locator('[data-approve]').click();
+    await inst.locator('.mkt-src a', { hasText: pin.slice(0, 7) }).waitFor();
+    await inst.locator('[data-uninstall]').click();
+    await page.locator('[data-restore="hello-mkt"]').click();
+    await inst.locator('[data-toggle][data-on="1"]').click();
+    await inst.locator('[data-toggle][data-on=""]').waitFor();
+
   });
 
   await step('Tải nhẹ trên mạng di động: file tĩnh và từ điển nén gzip, có phiên bản thì cache dài hạn', async () => {
@@ -1538,6 +1783,7 @@ try {
     assert(['chuan', 'pdca-hop-dong', 'nhanh'].every((id) => l.skills.some((k) => k.id === id && k.builtin)), 'thiếu skill có sẵn');
     await page.goto(`${HUB}/#/plugins`);
     await page.locator('#pskill option[value="pdca-hop-dong"]').waitFor({ state: 'attached' });
+    await page.locator('#pluginAuthor summary').click();
     await page.selectOption('#pskill', 'pdca-hop-dong');
     await page.locator('#pskdesc', { hasText: 'Design by Contract' }).waitFor();
     await page.locator('#pskview').click();
@@ -1555,13 +1801,14 @@ try {
     await page.goto(`${HUB}/#/plugins`);
     await page.locator('#pskill option[value="pdca-hop-dong-cua-toi"]').waitFor({ state: 'attached' });
     assert(await page.locator('#pskill').inputValue() === 'pdca-hop-dong-cua-toi', 'không nhớ skill vừa tuỳ biến');
+    await page.locator('#pluginAuthor summary').click();
     await page.fill('#pwant', 'Trang đếm số paper theo tag');
     await page.locator('#pbuild').click();
     await page.waitForURL(/#\/chat\//);
     await page.locator('#chatBox .msg.me').first().waitFor();
     const cid = decodeURIComponent(page.url().split('#/chat/')[1]);
-    let chat = '';
-    for (let i = 0; i < 40 && !chat.includes('MARK-SKILL-42'); i++) { chat = JSON.stringify(await api(`/api/chats/${encodeURIComponent(cid)}`)); if (!chat.includes('MARK-SKILL-42')) await page.waitForTimeout(250); }
+    const chat = await until(async () => JSON.stringify(await api(`/api/chats/${encodeURIComponent(cid)}`)),
+      text => text.includes('MARK-SKILL-42'), 'saved plugin skill');
     assert(chat.includes('MARK-SKILL-42') && chat.includes('PLAN'), `lời giao việc không kèm skill đã chọn: ${chat.slice(0, 300)}`);
     const none = await (await fetch(`${HUB}/api/plugin-skills/khong-co`)).json();
     assert(/skill/i.test(none.error || ''), 'skill lạ không báo lỗi');
@@ -1573,7 +1820,22 @@ try {
     await page.keyboard.press('Control+k');
     await page.locator('#palq').fill('attention all');
     await page.locator('.palit', { hasText: 'Attention Is All You Need' }).first().waitFor();
-    await page.locator('#palq').fill('chu y');
+    const file = path.join(ROOT, 'notes/palette-fixture.md');
+    fs.writeFileSync(file, 'background '.repeat(80) + 'Chú ý đến chi tiết.');
+    const viewport = page.viewportSize();
+    try {
+      await page.locator('#palq').fill('chu y');
+      const mark = page.locator('.palit', { hasText: 'palette-fixture.md' }).locator('mark');
+      for (const size of [viewport, { width: 390, height: 844 }]) {
+        await page.setViewportSize(size);
+        await mark.waitFor();
+        assert(await mark.innerText() === 'Chú ý', 'accented match is missing');
+        assert(await mark.evaluate(el => {
+          const rect = el.getBoundingClientRect(), visible = el.parentElement.getBoundingClientRect();
+          return rect.left >= visible.left && rect.right <= visible.right && rect.right <= innerWidth;
+        }), 'highlight is clipped');
+      }
+    } finally { await page.setViewportSize(viewport); fs.rmSync(file, { force: true }); }
     await page.locator('#palq').fill('attention all');
     await page.locator('.palit', { hasText: 'Attention Is All You Need' }).first().click();
     await page.waitForURL(/#\/p\/2017-vaswani-attention|#\/files\/papers/);
@@ -1611,7 +1873,6 @@ try {
   });
 
   console.log('Kết nối và agent API');
-  const idleChat = async (id, n = 150) => { for (let i = 0; i < n; i++) { const x = await api(`/api/chats/${id}`); if (!x.running) return x; await new Promise((r) => setTimeout(r, 200)); } throw new Error('agent chạy mãi'); };
   const apiTexts = [];
   const keep = async (p, opts) => { const r = await fetch(HUB + p, { ...opts, headers: { 'x-hub': '1', 'content-type': 'application/json', ...(opts?.headers || {}) } }); const t = await r.text(); apiTexts.push(t); return { status: r.status, json: (() => { try { return JSON.parse(t); } catch { return null; } })() }; };
   await step('Kết nối: trạng thái CLI, tài khoản Claude phụ thêm/gỡ bằng token', async () => {
@@ -1775,7 +2036,7 @@ try {
     const ag = u.agents.find((a) => a.id === 'agy').usage;
     assert(ag.windows?.[0]?.label === 'Gemini 3 Pro' && ag.windows[0].usedPercent === 45 && ag.windows[1].usedPercent === 10, `agy usage sai: ${JSON.stringify(ag)}`);
     const att = (await keep('/api/attention')).json.items;
-    assert(att.some((x) => x.kind === 'quota' && /Claude Code: còn 17% quota tuần/.test(x.title)), `thiếu cảnh báo 83%: ${JSON.stringify(att.map((x) => x.title))}`);
+    assert(att.some((x) => x.kind === 'quota' && /Claude Code · tuần: còn 17%/.test(x.title)), `thiếu cảnh báo 83%: ${JSON.stringify(att.map((x) => x.title))}`);
     await page.goto(`${HUB}/#/`);
     await page.locator('#usage .urow[data-agent="claude"]', { hasText: 'còn 17%' }).waitFor();
     await page.locator('#usage .urow[data-agent="agy"]', { hasText: 'còn 55%' }).waitFor(); // used 45% → còn 55%; remaining_fraction 0.9 → còn 90%
@@ -1801,7 +2062,8 @@ try {
     fs.mkdirSync(pdir, { recursive: true });
     fs.writeFileSync(path.join(pdir, 'plugin.json'), JSON.stringify({ id: 'ai-pulse', name: 'ai-pulse giả', version: '0.0.1', permissions: [], server: 'server.mjs' }));
     fs.writeFileSync(path.join(pdir, 'server.mjs'), `export default { commands: { fetch: { description: 'fetch', run: async (args, ctx) => { await ctx.writeJson('@data/items.json', ${JSON.stringify(items)}); return 'ok'; } } } };\n`);
-    assert((await keep('/api/plugins/ai-pulse/approve', { method: 'POST', body: JSON.stringify({ proposed: true }) })).status === 200, 'duyệt ai-pulse giả lỗi');
+    const shaOf = async (id) => (await keep('/api/plugins')).json.proposed.find((p) => p.id === id).sha;
+    assert((await keep('/api/plugins/ai-pulse/approve', { method: 'POST', body: JSON.stringify({ proposed: true, sha: await shaOf('ai-pulse') }) })).status === 200, 'duyệt ai-pulse giả lỗi');
     // Tin đã đăng hôm trước: không được lặp lại.
     fs.mkdirSync(path.join(ROOT, 'news'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'news/2020-01-01.md'), '---\ntitle: cũ\ndate: 2020-01-01\n---\n\n[GitHub](https://github.com/x/da-dang)\n');
@@ -1880,7 +2142,12 @@ try {
     for (let i = 0; i < 60; i++) { r = (await keep('/api/routines')).json.routines[0]; if (r?.last?.state === 'ok') break; await new Promise((x) => setTimeout(x, 250)); }
     assert(r.last?.state === 'ok' && r.last.chat, `lịch không tự chạy: ${JSON.stringify(r.last)}`);
     assert((await api(`/api/chats/${r.last.chat}`)).title === 'Lịch thử', 'chat của lịch sai tên');
-    await new Promise((x) => setTimeout(x, 1500));
+    const fixture = path.join(TMP, 'routines.json');
+    const db = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+    db.routines.push({ ...db.routines[0], id: 'abc123def1', kind: 'plugin', plugin: 'missing', command: 'x', slot: null, history: [], last: null });
+    fs.writeFileSync(fixture + '.tmp', JSON.stringify(db));
+    fs.renameSync(fixture + '.tmp', fixture);
+    await until(() => api('/api/routines'), value => value.routines.find(r => r.id === 'abc123def1')?.last?.state === 'failed', 'next scheduler tick');
     r = (await keep('/api/routines')).json.routines[0];
     assert(r.history.length === 1, `chạy lặp: ${r.history.length} lần`);
     assert(new Date(r.next).getTime() > Date.now(), 'lần tới sai');
@@ -2036,7 +2303,9 @@ try {
     assert(lastLine('codex-env') === `HOME=${path.join(TMP, 'codex-accounts/codex-work')} KEY=`, `codex@ chạy sai CODEX_HOME: ${lastLine('codex-env')}`);
     assert(/-m gpt-5\.5-codex -c model_reasoning_effort=high -$/.test(lastLine('codex-args')), `cờ codex sai: ${lastLine('codex-args')}`);
     await keep(`/api/chats/${x.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'Tiếp tục' }) });
-    await idleChat(x.id);
+    done = await idleChat(x.id);
+    assert(done.events.filter(e => e.t === 'cli-notice').length === 1 && done.lastRun.outcome === 'success', 'Repeated CLI warnings should leave one notice and a successful run');
+    assert(!done.events.some(e => ['error', 'text'].includes(e.t) && e.text.includes('deprecated')), 'CLI warning leaked into the transcript');
     assert(/-m gpt-5\.5-codex -c model_reasoning_effort=high resume codex-thread-1 -$/.test(lastLine('codex-args')), `resume codex sai: ${lastLine('codex-args')}`);
     // Sổ quota đọc đúng CODEX_HOME của codex@codex-work.
     const d0 = new Date(); const sdir = path.join(TMP, 'codex-accounts/codex-work/sessions', String(d0.getFullYear()), String(d0.getMonth() + 1).padStart(2, '0'), String(d0.getDate()).padStart(2, '0'));
@@ -2088,6 +2357,7 @@ try {
     await page.selectOption('#libAgent', 'claude');
     await page.locator('#libModel option[value="claude-opus-5-5"]').waitFor({ state: 'attached' });
     await page.goto(`${HUB}/#/plugins`);
+    await page.locator('#pluginAuthor summary').click();
     await page.selectOption('#pagent', 'claude');
     await page.locator('#pmodel option[value="claude-opus-5-5"]').waitFor({ state: 'attached' });
 
@@ -2099,9 +2369,9 @@ try {
       <button id="m">models</button><button id="a">ask</button><pre id="out"></pre>
       <script>
         document.getElementById('m').onclick = async () => { const r = await mynas.models('claude'); document.getElementById('out').textContent = (r.models || []).map((x) => x.id).join(','); };
-        document.getElementById('a').onclick = async () => { try { const r = await mynas.ask({ title: 'Tóm tắt thử', text: 'Nội dung thử' }); document.getElementById('out').textContent = 'ok:' + r.agent + ':' + r.model; } catch (e) { document.getElementById('out').textContent = 'err:' + e.message; } };
+        document.getElementById('a').onclick = async () => { try { const r = await mynas.ask({ title: 'Tóm tắt thử', text: 'Nội dung thử', agent: 'claude', direct: true }); document.getElementById('out').textContent = 'ok:' + r.agent + ':' + r.model; } catch (e) { document.getElementById('out').textContent = 'err:' + e.message; } };
       </script>`);
-    assert((await keep('/api/plugins/ask-demo/approve', { method: 'POST', body: JSON.stringify({ proposed: true }) })).status === 200, 'duyệt ask-demo lỗi');
+    assert((await keep('/api/plugins/ask-demo/approve', { method: 'POST', body: JSON.stringify({ proposed: true, sha: (await keep('/api/plugins')).json.proposed.find((p) => p.id === 'ask-demo').sha }) })).status === 200, 'duyệt ask-demo lỗi');
     await page.goto(`${HUB}/#/plugins/ask-demo`);
     const fr = page.frameLocator('#pframe');
     await fr.locator('#m').click();
@@ -2137,9 +2407,11 @@ try {
     // Bật trong Cài đặt (có hộp xác nhận).
     await page.goto(`${HUB}/#/settings`);
     await page.locator('#modeSeg [data-mode="dev"]').click();
+    await page.locator('dialog[open] [value="accept"]').click();
     await page.locator('.brand .devbadge').waitFor();
     assert((await api('/api/mode')).value === 'dev', 'UI không bật được DEV');
     assert((fs.statSync(path.join(TMP, 'mode.json')).mode & 0o777) === 0o600, 'mode.json phải quyền 600');
+    await page.locator('#secChecks li', { hasText: 'Đang ở chế độ DEV' }).waitFor();
     await shot('37-che-do-dev');
     const d = await run('Chế độ dev');
     assert(/Bash\(node:\*\)/.test(d) && /Bash\(git -C apps diff:\*\)/.test(d) && !/--allowedTools [^ ]*git -C apps (commit|push|add)/.test(d), `tool DEV sai: ${d}`);
@@ -2217,11 +2489,11 @@ try {
   });
 
   await step('Chế độ mật khẩu: 401, mã thiết lập, chặn dò mật khẩu, cookie, phân quyền, đổi/đặt lại mật khẩu, đăng xuất', async () => {
-    const PW = 'http://127.0.0.1:8803';
+    const PW = `http://127.0.0.1:${PB + 3}`;
     const PROOT = path.join(TMP, 'pw-root');
     fs.mkdirSync(path.join(PROOT, 'notes'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'CLAUDE.md'), path.join(PROOT, 'CLAUDE.md'));
-    const penv = { ...env, HUB_AUTH: 'password', PORT: '8803', HUB_ROOT: PROOT, SHADOW_GIT: path.join(TMP, 'pw-shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'pw-plugins.json'), MEMORY_REGISTRY: path.join(TMP, 'pw-memory.json'), HUB_ROUTINES: path.join(TMP, 'pw-routines.json'),
+    const penv = { ...env, HUB_AUTH: 'password', PORT: String(PB + 3), HUB_ROOT: PROOT, SHADOW_GIT: path.join(TMP, 'pw-shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'pw-plugins.json'), MEMORY_REGISTRY: path.join(TMP, 'pw-memory.json'), HUB_ROUTINES: path.join(TMP, 'pw-routines.json'),
       HUB_USERS: path.join(TMP, 'pw/users.json'), HUB_SESSIONS: path.join(TMP, 'pw/sessions.json'), HUB_SECRETS: path.join(TMP, 'pw/secrets.json') };
     const proc = spawn(process.execPath, ['server.js'], { cwd: APP, env: penv, stdio: ['ignore', 'pipe', 'pipe'] });
     procs.push(proc);
@@ -2229,8 +2501,8 @@ try {
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => serverLog.push(String(d)));
     await waitUp(`${PW}/api/auth/me`);
-    for (let i = 0; i < 50 && !/Mã thiết lập/.test(out); i++) await new Promise((r) => setTimeout(r, 100));
-    const code = /Mã thiết lập \(dùng một lần\): ([A-Z2-7]{8})/.exec(out)?.[1];
+    for (let i = 0; i < 50 && !/One-time setup code/.test(out); i++) await new Promise((r) => setTimeout(r, 100));
+    const code = /One-time setup code: ([A-Z2-7]{8})/.exec(out)?.[1];
     assert(code, `không thấy mã thiết lập trong log: ${out.slice(0, 300)}`);
     const req = async (p, { method = 'GET', body, cookie, headers = {} } = {}) => {
       const r = await fetch(PW + p, { method, redirect: 'manual', headers: { ...(method !== 'GET' ? { 'x-hub': '1' } : {}), 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
@@ -2248,6 +2520,16 @@ try {
     assert((await req('/')).status === 200 && (await req('/app.js')).status === 200 && (await req('/style.css')).status === 200, 'trang đăng nhập phải tải được');
     const me0 = await req('/api/auth/me');
     assert(me0.json.mode === 'password' && me0.json.user === null && me0.json.setup === true, `auth/me sai: ${me0.text}`);
+    const setupPage = await browser.newPage({ locale: 'en' });
+    try {
+      await setupPage.goto(PW);
+      await setupPage.locator('#aGo').press('Enter');
+      await setupPage.waitForFunction(() => document.activeElement.id === 'aName');
+      const hint = setupPage.locator('#aPwRule');
+      await hint.waitFor();
+      assert((await hint.innerText()).includes('8–1024') && (await hint.innerText()).includes('1–4'), 'setup password rules missing');
+      assert(await setupPage.locator('#aPw').getAttribute('aria-describedby') === 'aPwRule', 'setup hint not associated');
+    } finally { await setupPage.close(); }
     // Thiết lập: thiếu x-hub, sai mã, đúng mã.
     assert((await fetch(PW + '/api/auth/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'chu', password: 'mat-khau-chu-1' }) })).status === 403, 'setup không cần x-hub');
     assert((await req('/api/auth/setup', { method: 'POST', body: { code: 'AAAAAAAA', name: 'chu', password: 'mat-khau-chu-1' } })).status === 403, 'setup sai mã vẫn được');
@@ -2273,15 +2555,58 @@ try {
     for (let i = 0; i < 5; i++) assert((await req('/api/auth/login', { method: 'POST', headers: ip, body: { name: 'bob', password: `sai-${i}-xxxx` } })).status === 401, 'sai mật khẩu phải 401');
     const locked = await req('/api/auth/login', { method: 'POST', headers: ip, body: { name: 'bob', password: 'bob-mat-khau-1' } });
     assert(locked.status === 429, `đủ 5 lần sai mà chưa khóa (${locked.status})`);
-    assert((await req('/api/auth/login', { method: 'POST', body: { name: 'bob', password: 'bob-mat-khau-1' } })).status === 429, 'khóa theo tên đăng nhập không có hiệu lực từ IP khác');
+    const from = (n) => ({ 'x-forwarded-for': `10.7.${n}.1` });
+    const okBob = await req('/api/auth/login', { method: 'POST', headers: from(0), body: { name: 'bob', password: 'bob-mat-khau-1' } });
+    assert(okBob.status === 200, 'kẻ dò mật khẩu ở một nơi khóa luôn chủ tài khoản ở nơi khác');
+    for (let i = 0; i < 20; i++) await req('/api/auth/login', { method: 'POST', headers: from(i + 1), body: { name: 'bob', password: `sai-${i}-xxxx` } });
+    assert((await req('/api/auth/login', { method: 'POST', headers: from(99), body: { name: 'bob', password: 'bob-mat-khau-1' } })).status === 429, 'dò mật khẩu từ nhiều địa chỉ không bị khóa theo tên');
+    assert((await req('/api/auth/login', { method: 'POST', headers: from(0), body: { name: 'bob', password: 'bob-mat-khau-1' } })).status === 200, 'máy đang có phiên sống bị khóa lây');
+    // Xác thực hai bước: bật, đăng nhập cần mã, mã không dùng lại được, mã dự phòng dùng một lần, tắt.
+    const { codeAt } = await import('../core/totp.mjs');
+    const bobC = cookieOf(okBob.setCookie), B = (p, body) => req(`/api/auth${p}`, { method: 'POST', cookie: bobC, headers: from(0), body });
+    assert((await B('/totp/start', { password: 'sai-mat-khau' })).status === 403, 'bật hai bước không cần mật khẩu');
+    const ts = (await B('/totp/start', { password: 'bob-mat-khau-1' })).json;
+    assert(/^otpauth:\/\/totp\/Wishbench:bob\?secret=[A-Z2-7]{32}&/.test(ts.uri), `otpauth sai: ${ts.uri}`);
+    assert((await B('/totp/enable', { code: '000000x' })).status === 400, 'bật hai bước bằng mã sai');
+    const step = () => Math.floor(Date.now() / 30000);
+    const used = codeAt(ts.secret, step()), en = await B('/totp/enable', { code: used });
+    assert(en.status === 200 && en.json.recovery.length === 8 && (await req('/api/auth/me', { cookie: bobC })).json.user.totp === true, `bật hai bước lỗi: ${en.text}`);
+    assert(!fs.readFileSync(penv.HUB_USERS, 'utf8').includes(en.json.recovery[0].replace('-', '')), 'users.json chứa mã dự phòng thô');
+    const li = (code) => req('/api/auth/login', { method: 'POST', headers: from(0), body: { name: 'bob', password: 'bob-mat-khau-1', code } });
+    const need = await li('');
+    assert(need.status === 401 && need.json.totp === true && !need.setCookie, 'đăng nhập không cần mã hai bước');
+    assert((await li(used)).status === 401, 'mã đã dùng vẫn đăng nhập được');
+    assert((await li(codeAt(ts.secret, step() + 1))).status === 200, 'mã đúng không đăng nhập được');
+    assert((await li(en.json.recovery[0])).status === 200 && (await li(en.json.recovery[0])).status === 401, 'mã dự phòng phải dùng được đúng một lần');
+    assert((await B('/totp/disable', { password: 'bob-mat-khau-1', code: en.json.recovery[1] })).status === 200 && (await li('')).status === 200, 'tắt hai bước lỗi');
+    // Phiên đăng nhập: xem và đăng xuất từng máy; không thấy được phiên của người khác.
+    const ses = async () => (await req('/api/auth/sessions', { cookie: bobC })).json.sessions;
+    const list = await ses();
+    assert(list.length === 2 && list.filter((s) => s.current).length === 1 && list.every((s) => /^[0-9a-f]{16}$/.test(s.id)), `danh sách phiên sai: ${JSON.stringify(list)}`);
+    assert((await req('/api/auth/sessions/revoke', { method: 'POST', cookie: owner, body: { id: list[0].id } })).status === 404, 'đăng xuất được phiên của người khác');
+    assert((await B('/sessions/revoke', { others: true })).status === 200 && (await ses()).length === 1, 'đăng xuất mọi máy khác lỗi');
+    // Nhật ký và kiểm tra bảo mật: chỉ chủ, không chứa mật khẩu hay mã.
+    assert((await req('/api/security', { cookie: bobC })).status === 403, 'thành viên xem được nhật ký bảo mật');
+    const sec = await req('/api/security', { cookie: owner });
+    assert(['login', 'login-failed', 'login-locked', 'login-recovery', 'totp-on', 'totp-off', 'user-add', 'session-revoke'].every((x) => sec.json.log.some((l) => l.event === x)), `nhật ký thiếu: ${[...new Set(sec.json.log.map((l) => l.event))]}`);
+    assert(sec.json.checks.some((c) => c.id === 'totp-off' && c.level === 'warn') && !/bob-mat-khau|sai-\d-xxxx/.test(sec.text), 'kiểm tra bảo mật sai');
     assert((await req('/api/auth/login', { method: 'POST', headers: { 'x-forwarded-for': '10.9.9.9' }, body: { name: 'carol', password: 'carol-mat-khau-1' } })).status === 429, 'khóa theo IP không có hiệu lực');
     // Thành viên: đăng nhập được, bị chặn ở route của chủ.
     const cl = await req('/api/auth/login', { method: 'POST', headers: { 'x-forwarded-proto': 'https' }, body: { name: 'Carol', password: 'carol-mat-khau-1' } });
     assert(cl.status === 200 && /;\s*Secure/i.test(cl.setCookie), `đăng nhập carol lỗi hoặc thiếu Secure sau https: ${cl.status} ${cl.setCookie}`);
     const carol = cookieOf(cl.setCookie);
     assert((await req('/api/auth/me', { cookie: carol })).json.user.role === 'member', 'carol phải là thành viên');
+    const memberContext = await browser.newContext();
+    try {
+      await memberContext.addCookies([{ name: 'hub_s', value: carol.slice('hub_s='.length), url: PW }]);
+      const memberPage = await memberContext.newPage();
+      await memberPage.goto(PW + '/#/plugins');
+      await memberPage.locator('[data-inst="radar"]').waitFor();
+      assert(await memberPage.locator('[data-approve],[data-reapprove],[data-reject],[data-toggle],[data-uninstall],[data-restore],[data-mktinstall]').count() === 0, 'hiện nút quản trị cho thành viên');
+      await memberSharing(memberPage, PW);
+    } finally { await memberContext.close(); }
     assert((await req('/api/papers', { cookie: carol })).status === 200, 'thành viên không xem được thư viện');
-    for (const [p, body] of [['/api/providers', { kind: 'anthropic', id: 'x', key: 'k' }], ['/api/users', { name: 'eve', password: 'eve-mat-khau-1' }], ['/api/publish/apply', {}], ['/api/connections/claude-accounts', { name: 'acc9', token: `sk-ant-${'a'.repeat(30)}` }], ['/api/plugins/radar/enable', { on: false }], ['/api/memory/proposed/x/approve', {}], ['/api/shares/links', { artifact: 'a.md' }]]) {
+    for (const [p, body] of [['/api/providers', { kind: 'anthropic', id: 'x', key: 'k' }], ['/api/users', { name: 'eve', password: 'eve-mat-khau-1' }], ['/api/publish/apply', {}], ['/api/connections/claude-accounts', { name: 'acc9', token: `sk-ant-${'a'.repeat(30)}` }], ['/api/market/install', { id: 'hello-mkt' }], ['/api/plugins/radar/uninstall', {}], ['/api/plugins/radar/restore', {}], ['/api/plugins/radar/enable', { on: false }], ['/api/memory/proposed/x/approve', {}], ['/api/shares/links', { artifact: 'a.md' }]]) {
       const r = await req(p, { method: 'POST', cookie: carol, body });
       assert(r.status === 403, `thành viên gọi được ${p} (${r.status})`);
     }
@@ -2309,8 +2634,53 @@ try {
     assert((await req('/api/status', { cookie: owner })).status === 401, 'đăng xuất mà phiên vẫn sống');
   });
 
+  await step('Two-step settings, recovery sign-in and device list on mobile', async () => {
+    const pwHub = `http://127.0.0.1:${PB + 3}`;
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en' });
+    try {
+      await context.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+      const device = await context.newPage();
+      const signIn = async p => {
+        await p.goto(pwHub + '/#/settings');
+        await p.locator('#aName').fill('dave');
+        await p.locator('#aPw').fill('dave-mat-khau-1');
+        await p.locator('#aGo').click();
+      };
+      await signIn(device);
+      await device.locator('[data-totp="on"]').click();
+      await device.locator('#dlg-pw').fill('dave-mat-khau-1');
+      await device.locator('#dlgOk').click();
+      const secret = (await device.locator('.totpkey').textContent()).replace(/\s/g, '');
+      const { codeAt } = await import('../core/totp.mjs');
+      await device.locator('#totpCode').fill(codeAt(secret, Math.floor(Date.now() / 30000)));
+      await device.locator('#totpSetup form button').click();
+      await device.waitForFunction(() => document.activeElement.id === 'recoveryHeading');
+      const codes = (await device.locator('.totpcodes').textContent()).split('\n');
+      assert(codes.length === 8 && await device.locator('#totpCopy').isHidden() && await device.locator('#totpSave').isVisible(), 'recovery codes and download on HTTP');
+      const other = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en' });
+      try {
+        const p = await other.newPage();
+        await signIn(p);
+        const input = p.locator('#aTotp');
+        await input.waitFor();
+        assert(await input.getAttribute('inputmode') !== 'numeric', 'recovery code needs letters on mobile');
+        await input.fill(codes[0]);
+        await p.locator('#aGo').click();
+        await p.locator('[data-totp="off"]').waitFor();
+        await device.reload();
+        await device.locator('[data-sess="others"]').waitFor();
+        await device.locator('[data-totp="off"]').click();
+        await device.locator('#dlg-pw').fill('dave-mat-khau-1');
+        await device.locator('#dlg-code').fill(codes[1]);
+        await device.locator('#dlgOk').click();
+        await device.locator('[data-totp="on"]').waitFor();
+        await device.locator('[data-sess="others"]').waitFor({ state: 'hidden' });
+      } finally { await other.close(); }
+    } finally { await context.close(); }
+  });
+
   await step('Chế độ mật khẩu: giao diện riêng từng người, ảnh nền cần đăng nhập, thành viên không nhập được tài khoản agent', async () => {
-    const PW = 'http://127.0.0.1:8803';
+    const PW = `http://127.0.0.1:${PB + 3}`;
     const login = async (name, password) => /hub_s=[^;]*/.exec((await fetch(`${PW}/api/auth/login`, { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ name, password }) })).headers.get('set-cookie') || '')?.[0];
     const dave = await login('dave', 'dave-mat-khau-1');
     assert(dave, 'dave không đăng nhập được');
@@ -2335,7 +2705,7 @@ try {
   });
 
   await step('Màn hình đăng nhập (sáng, tối, điện thoại), menu người dùng, trang Cài đặt có Người dùng', async () => {
-    const PW = 'http://127.0.0.1:8803';
+    const PW = `http://127.0.0.1:${PB + 3}`;
     for (const [scheme, vp, name] of [['light', { width: 1280, height: 860 }, '28-dang-nhap'], ['dark', { width: 390, height: 844 }, '29-dt-dang-nhap-toi']]) {
       const ctx = await browser.newContext({ viewport: vp, locale: 'vi-VN', colorScheme: scheme });
       const p = await ctx.newPage();
@@ -2359,13 +2729,17 @@ try {
         await p.locator('#userMenu .urole', { hasText: 'Chủ' }).waitFor();
         await p.locator('.urow2[data-user="carol"]').waitFor();
         await p.locator('.urow2[data-user="dave"]').waitFor();
+        await p.click('#sPw');
+        const hint = p.locator('#dlg-pw-hint');
+        assert(await hint.isVisible() && (await hint.innerText()).includes('1–4'), 'change-password rules missing');
+        await p.click('#dlgNo');
         await p.screenshot({ path: path.join(OUT, '30-cai-dat-nguoi-dung.png'), fullPage: true });
         await p.click('#uBtn');
         await p.locator('#uPop [data-u="logout"]').click();
         await p.locator('.authcard').waitFor();
       } else {
-        const navH = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.top nav a')].map((a) => a.getBoundingClientRect().height)));
-        assert(navH < 40, `menu điện thoại bị gãy dòng (${navH}px)`);
+        const menu = await p.locator('#navToggle').boundingBox();
+        assert(menu && menu.height >= 44, 'nút chuyển trang phải bấm được trên điện thoại');
         await p.goto(PW + '/#/settings');
         await p.locator('.urow2[data-user="carol"]').waitFor();
         const o2 = await p.evaluate(() => Math.max(document.documentElement.scrollWidth - 390, ...[...document.querySelectorAll('main *')].map((el) => el.getBoundingClientRect().right - 390)));
@@ -2377,7 +2751,7 @@ try {
     }
   });
 
-  await step('Đa ngôn ngữ: từ điển đủ key, giao diện tiếng Anh, lỗi server được dịch, đổi ngôn ngữ ở màn hình đăng nhập, không tràn ở es/ja', async () => {
+  await step('Đa ngôn ngữ: từ điển đủ key, giao diện tiếng Anh, lỗi server được dịch, đổi ngôn ngữ ở màn hình đăng nhập, không tràn ở năm ngôn ngữ', async () => {
     const dir = path.join(APP, 'public/i18n');
     const dicts = Object.fromEntries(fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => [f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))]));
     for (const l of ['en', 'zh-CN', 'ja', 'ko', 'es']) assert(dicts[l], `thiếu từ điển ${l}`);
@@ -2396,7 +2770,7 @@ try {
     await p.goto(HUB + '/#/tasks');
     await p.locator('main', { hasText: 'Agent tasks' }).waitFor();
     // Màn hình đăng nhập (Hub mật khẩu): lỗi từ server hiện bằng tiếng Anh, đổi sang tiếng Nhật thì tải lại bằng tiếng Nhật.
-    const PW = 'http://127.0.0.1:8803';
+    const PW = `http://127.0.0.1:${PB + 3}`;
     await p.goto(PW + '/');
     await p.locator('.authcard').waitFor();
     await p.fill('#aName', 'chu');
@@ -2408,20 +2782,28 @@ try {
     assert(await p.evaluate(() => localStorage.getItem('hub.lang')) === 'ja', 'không lưu lựa chọn ngôn ngữ');
     await p.screenshot({ path: path.join(OUT, '38-dang-nhap-ja.png') });
     await ctx.close();
-    // Tiếng Tây Ban Nha và tiếng Nhật trên điện thoại: menu không gãy dòng, trang không tràn ngang.
-    for (const lang of ['es', 'ja']) {
+    // Verify the rendered labels and the phone layout in every translated locale.
+    for (const [lang, quota, memory] of [
+      ['es', 'Cuota de agentes', 'Memoria'], ['ja', 'エージェントの利用枠', 'メモリ'],
+      ['en', 'Agent quota', 'Memory'], ['ko', '에이전트 할당량', '메모리'], ['zh-CN', '智能体配额', '记忆'],
+    ]) {
       const c2 = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: lang });
       const q = await c2.newPage();
       q.on('pageerror', (e) => errs.push(`${lang}: ${e.message}`));
-      for (const hash of ['#/', '#/library', '#/tasks', '#/settings', '#/connections']) {
+      for (const hash of ['#/', '#/library', '#/tasks', '#/memory', '#/settings', '#/connections']) {
         await q.goto(HUB + '/' + hash);
-        await q.locator('main > *').first().waitFor();
-        await q.waitForTimeout(300);
+        await rendered(q, hash);
+        if (hash === '#/') {
+          await q.locator('#usage h3', { hasText: quota }).waitFor();
+        }
+        if (hash === '#/memory') {
+          assert(await q.locator('main h1').innerText() === memory, 'localized memory heading');
+        }
         const over = await q.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         assert(over <= 1, `${lang} ${hash}: tràn ngang ${over}px`);
       }
-      const navH = await q.evaluate(() => Math.max(...[...document.querySelectorAll('.top nav a')].map((a) => a.getBoundingClientRect().height)));
-      assert(navH < 40, `${lang}: menu điện thoại gãy dòng (${navH}px)`);
+      const menu = await q.locator('#navToggle').boundingBox();
+      assert(menu && menu.height >= 44, 'nút chuyển trang phải bấm được trên điện thoại');
       await q.screenshot({ path: path.join(OUT, `39-dt-cai-dat-${lang}.png`), fullPage: true });
       await c2.close();
     }
@@ -2474,8 +2856,7 @@ try {
     await page.locator('.qmsg .qtext', { hasText: 'Tin sau khi dừng' }).waitFor();
     await page.click('#stop');
     await page.locator('.qpause', { hasText: 'Hàng đợi tạm dừng' }).waitFor();
-    await page.waitForTimeout(600);
-    let x = await api(`/api/chats/${qChat.id}`);
+    let x = await idleChat(qChat.id);
     assert(!x.running && x.queue.length === 1 && x.queuePaused === 'stopped', `dừng mà hàng đợi không tạm dừng: ${JSON.stringify({ r: x.running, q: x.queue.length, p: x.queuePaused })}`);
     assert(!userTexts(x).includes('Tin sau khi dừng'), 'tin trong hàng đợi vẫn bị gửi sau khi Dừng');
     await page.reload();
@@ -2542,8 +2923,24 @@ try {
       evs.push({ t: 'user', text: `Câu hỏi số ${i} về chunked scan` }, { t: 'tool', name: 'Read', detail: `notes/f${i}.md` }, { t: 'text', text: `Trả lời **số ${i}**: selective Δ.\n\n| a | b |\n|---|---|\n| ${i} | x |` }, { t: 'state', state: 'idle' });
     }
     fs.writeFileSync(path.join(ROOT, 'chats', `${long.id}.jsonl`), evs.map((e, n) => JSON.stringify({ ...e, n, ts: new Date(Date.UTC(2026, 11, 9, 0, n)).toISOString() })).join('\n') + '\n');
-    await page.goto(`${HUB}/#/chat/${long.id}`);
+    await page.evaluate(id => {
+      const getHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight').get;
+      window.replayReads = 0;
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get() {
+        if (this.id === 'msgs') window.replayReads++;
+        return getHeight.call(this);
+      } });
+      location.hash = '#/chat/' + id;
+    }, long.id);
     await page.locator('#msgs .msg.me', { hasText: 'Câu hỏi số 124' }).waitFor();
+    const replay = await page.evaluate(() => {
+      delete HTMLElement.prototype.scrollHeight;
+      const pane = document.querySelector('#msgs');
+      const reply = pane.querySelector('.msg.ai:last-child .mbody').getBoundingClientRect();
+      const bounds = pane.getBoundingClientRect();
+      return { reads: window.replayReads, visible: reply.top >= bounds.top && reply.bottom <= bounds.bottom };
+    });
+    assert(replay.reads > 0 && replay.reads < 20 && replay.visible, `history replay: ${JSON.stringify(replay)}`);
     const t0 = Date.now();
     await page.locator('#fullConv').click();
     await page.locator('.cvwin .cturn').first().waitFor();
@@ -2559,6 +2956,9 @@ try {
     const mp = await m.newPage();
     mp.on('pageerror', (e) => consoleErrors.push(`cv mobile: ${e.message}`));
     await mp.goto(`${HUB}/#/chat/${qChat.id}`);
+    await mp.locator('.msg.me').first().waitFor();
+    const composer = await mp.locator('#composer').boundingBox();
+    assert(composer && composer.y >= 0 && composer.y + composer.height <= 844 && await mp.evaluate(() => scrollY === 0), 'composer outside initial phone viewport');
     await mp.locator('#fullConv').click();
     await mp.locator('.cvwin .cturn').first().waitFor();
     await mp.fill('#cvQ', 'xếp hàng');
@@ -2588,12 +2988,12 @@ try {
     mp.on('pageerror', (e) => consoleErrors.push(`mobile pageerror: ${e.message}`));
     for (const [hash, name] of [['#/', '08-dt-tong-quan'], ['#/library', '09-dt-thu-vien'], ['#/p/2024-lovelace-test-paper-playwright', '10-dt-trang-paper'], ['#/chat', '11-dt-chat'], ['#/research/lab', '13-dt-nghien-cuu'], ['#/files/notes%2Fy-tuong.md', '17-dt-sua-file'], ['#/memory', '19-dt-memory'], ['#/gpu', '21-dt-gpu'], ['#/connections', '22-dt-ket-noi'], ['#/settings', '23-dt-cai-dat']]) {
       await mp.goto(HUB + '/' + hash);
-      await mp.waitForTimeout(700);
+      await rendered(mp, hash);
       // Đo theo phần tử: không phần tử nào được vượt mép phải màn hình 390px (bỏ qua thanh menu cuộn ngang).
       const over = await mp.evaluate(() => Math.max(document.documentElement.scrollWidth - 390,
         ...[...document.querySelectorAll('main *')].map((el) => el.getBoundingClientRect().right - 390)));
-      const navH = await mp.evaluate(() => Math.max(...[...document.querySelectorAll('.top nav a')].map((a) => a.getBoundingClientRect().height)));
-      assert(navH < 40, `menu bị gãy dòng (cao ${navH}px)`);
+      const menu = await mp.locator('#navToggle').boundingBox();
+      assert(menu && menu.height >= 44, 'nút chuyển trang phải bấm được trên điện thoại');
       const culprits = over > 1 ? await mp.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > 391).slice(-4).map((e) => `${e.tagName}.${e.className}#${e.id}`).join(', ')) : '';
       assert(over <= 1, `${hash} tràn ngang ${over}px: ${culprits}`);
       await mp.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
@@ -2637,7 +3037,7 @@ try {
       p.on('pageerror', (e) => consoleErrors.push(`overflow ${w}: ${e.message}`));
       for (const hash of pages) {
         await p.goto(`${HUB}/${hash}`);
-        await p.waitForTimeout(800);
+        await rendered(p, hash);
         const bad = await p.evaluate(check, w);
         if (bad.length) problems.push(`${w}px ${hash}: ${bad.join('; ')}`);
       }
@@ -2647,6 +3047,60 @@ try {
       await ctx.close();
     }
     assert(!problems.length, problems.join(' || '));
+  });
+
+  const post = (url, body = {}) => keep(url, { method: 'POST', body: JSON.stringify(body) });
+  await step('Concurrent sends reserve one chat and start one agent', async () => {
+    const { id } = (await post('/api/chats', { agent: 'claude' })).json;
+    const send = () => post(`/api/chats/${id}/messages`, { text: 'CONCURRENT_FIXTURE' });
+    const replies = await Promise.all([send(), send()]);
+    assert(replies.map(r => r.status).sort().join() === '202,409', 'expected one accepted send');
+    const { events } = await idleChat(id);
+    assert(events.filter(e => e.t === 'user').length === 1 && events.filter(e => e.state === 'running').length === 1, 'duplicate turn');
+    assert(fs.readFileSync(path.join(FAKE, 'stdin-log'), 'utf8').split('CONCURRENT_FIXTURE').length === 2, 'spawn count');
+  });
+
+  await step('Stop while the before-snapshot is pending prevents spawn', async () => {
+    const { id } = (await post('/api/chats', { agent: 'claude' })).json;
+    const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    const gate = path.join(TMP, 'hold-snapshot');
+    const shim = path.join(FAKE, 'git');
+    fs.writeFileSync(gate, '');
+    fs.writeFileSync(shim, `#!/bin/sh
+if [ -f "${gate}" ]; then
+  touch "${gate}.ready"
+  while [ -f "${gate}" ]; do sleep 0.05; done
+fi
+exec "${git}" "$@"
+`, { mode: 0o755 });
+    const sent = post(`/api/chats/${id}/messages`, { text: 'STOP_BEFORE_SPAWN_FIXTURE' });
+    try {
+      for (let i = 0; i < 200 && !fs.existsSync(gate + '.ready'); i++) await new Promise(resolve => setTimeout(resolve, 25));
+      assert(fs.existsSync(gate + '.ready'), 'snapshot never reached gate');
+      await post(`/api/chats/${id}/stop`);
+    } finally { fs.rmSync(gate); fs.rmSync(shim); }
+    await sent;
+    assert((await idleChat(id)).lastRun?.outcome === 'stopped', 'stop lost during preparation');
+    assert(!fs.readFileSync(path.join(FAKE, 'stdin-log'), 'utf8').includes('STOP_BEFORE_SPAWN_FIXTURE'), 'agent launched after stop');
+  });
+
+  await step('Restart reconciles an interrupted run and preserves its diff', async () => {
+    const { id } = (await post('/api/chats', { agent: 'claude' })).json;
+    await post(`/api/chats/${id}/messages`, { text: 'RESTART_FIXTURE' });
+    const marker = path.join(ROOT, 'notes/restart-fixture.md');
+    for (let i = 0; i < 200 && !fs.existsSync(marker); i++) await new Promise(resolve => setTimeout(resolve, 25));
+    assert(fs.existsSync(marker), 'agent did not start');
+    await post(`/api/chats/${id}/queue`, { text: 'hold on restart' });
+    const exited = new Promise(resolve => procs[0].once('exit', resolve));
+    procs[0].kill('SIGKILL');
+    await exited;
+    procs[0] = startHub();
+    procs[0].stdout.on('data', d => serverLog.push(String(d)));
+    procs[0].stderr.on('data', d => serverLog.push(String(d)));
+    await waitUp(HUB + '/api/status');
+    const c = await api(`/api/chats/${id}`);
+    assert(!c.running && c.queuePaused === 'restart' && c.events.filter(e => e.outcome === 'interrupted').length === 1, 'missing terminal restart record');
+    assert(c.events.some(e => e.t === 'changes' && e.files.some(f => f.path === 'notes/restart-fixture.md')), 'missing reviewable change');
   });
 
   await step('Không có lỗi JavaScript trên trang', async () => {

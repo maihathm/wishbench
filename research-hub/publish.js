@@ -5,6 +5,7 @@
 //   cv/cv.yml, cv/cv.pdf (CV vốn công khai)                               -> site/_data/cv.yml, site/assets/pdf/cv.pdf
 //   news/<ngày>.md       `public: true` (Hub đặt sau khi kiểm tra) và qua checkNews -> site/_news/ + trang /news/
 // Ghi chú, ảnh vở, PDF paper, nháp và mọi thứ khác KHÔNG bao giờ được chép.
+import { slugify } from './public/text.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -18,11 +19,6 @@ const MANIFEST = '.publish-manifest.json';
 // để không lộ tên máy hay email riêng.
 const SITE_AUTHOR = { name: process.env.SITE_AUTHOR_NAME || 'Wishbench', email: process.env.SITE_AUTHOR_EMAIL || 'mynas@localhost' };
 const FM = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
-
-function slugify(s) {
-  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-}
 
 async function readIf(p) {
   try { return await fsp.readFile(p); } catch { return null; }
@@ -48,7 +44,7 @@ async function desiredFiles(root) {
     const day = date.toISOString().slice(0, 10);
     const { public: _p, ...rest } = fm;
     const out = `---\n${YAML.stringify({ layout: 'post', ...rest, date: fm.date instanceof Date ? day : String(fm.date) }).trim()}\n---\n${src.slice(m[0].length)}`;
-    files.set(`_posts/${day}-${slugify(name.replace(/\.md$/, '')) || 'post'}.md`, Buffer.from(out));
+    files.set(`_posts/${day}-${slugify(name.replace(/\.md$/, ''), 60) || 'post'}.md`, Buffer.from(out));
   }
 
   const reading = [];

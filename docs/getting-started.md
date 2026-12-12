@@ -24,6 +24,9 @@ cp -r /tmp/wishbench/examples/workspace ~/wishbench
 mv /tmp/wishbench ~/wishbench/apps
 cd ~/wishbench && ln -sf CLAUDE.md AGENTS.md     # Codex and Antigravity read AGENTS.md
 cd ~/wishbench/apps/research-hub && npm ci --omit=dev
+mkdir -p ~/.local/bin
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench
+export PATH="$HOME/.local/bin:$PATH" HUB_ROOT=~/wishbench
 ```
 
 Open `~/wishbench/CLAUDE.md` and adapt the rules (folder layout, paper format, what agents may do). Every agent reads it.
@@ -35,6 +38,19 @@ HUB_ROOT=~/wishbench HUB_OWNER_NAME="Alex" node ~/wishbench/apps/research-hub/se
 ```
 
 The Hub listens on `http://127.0.0.1:8787`. For a permanent setup use the systemd unit in the [README](../README.md#quick-start) or [Docker](../docker/README.md) (the Docker image installs the Claude Code and Codex CLIs by default; build with `--build-arg INSTALL_AGENTS=0` to leave them out, and sign in after the container starts. Antigravity is not included).
+
+The native installer links `wishbench` in `~/.local/bin`. With that directory on your `PATH` and `HUB_ROOT` set to your workspace, use `wishbench doctor` before first sign-in, `wishbench demo` for a disposable local tour, and `wishbench backup workspace.tar.gz` to archive the workspace. Add `--with-config` only when the archive must include login sessions and keys. Restore into a new empty folder with `wishbench restore workspace.tar.gz ~/wishbench-restored`.
+
+`wishbench doctor` checks Node.js, the workspace folders, write access, Git, the Hub port, agent CLIs, free disk space and the permissions on `~/.config/mynas-hub`. Missing optional CLIs are reported as `!!`; the command still shows the suggested install command. `wishbench demo` creates temporary demo data and runs a local Hub with login disabled. Stop it with Ctrl-C. The demo directory is removed when it stops.
+
+Back up the workspace from the directory that contains it:
+
+```bash
+wishbench backup workspace.tar.gz
+wishbench restore workspace.tar.gz ~/wishbench-restored
+```
+
+The restore destination must be empty. The restore command rejects absolute paths, `..` path components, symlinks and special files in the archive. Add `--with-config` to the backup only when you also need `~/.config/mynas-hub`; that archive contains sessions, API keys and agent credentials and must be handled as a secret.
 
 ## 4. First sign-in
 
@@ -50,7 +66,21 @@ Other modes:
 - `HUB_AUTH=tailscale` (the default when `HUB_OWNER` is set): put the Hub behind `tailscale serve --bg 8787` and set `HUB_OWNER=<your Tailscale login>`. The Hub uses the identity header added by Tailscale Serve and rejects proxied requests without one.
 - `HUB_AUTH=none`: no login. Only for development on a machine nobody else can reach.
 
-## 5. Connect agents
+## 5. Turn on two-step sign-in
+
+After the first sign-in, open **Settings → Security**. Choose **Turn on two-step sign-in**, enter the current password, then scan the QR code with an authenticator app or enter the displayed key. Enter the current six-digit code to confirm. Wishbench uses a 30-second TOTP window and accepts the adjacent time step to allow for a small clock difference.
+
+Wishbench then shows eight recovery codes. Save them immediately. Each code works once in place of the six-digit code. The codes are shown only during setup. Enabling two-step sign-in signs out the account's other devices. The next sign-in asks for the password and a TOTP or recovery code.
+
+If the phone and recovery codes are lost, run this on the Hub machine:
+
+```bash
+node apps/tools/hub-user.mjs 2fa-off <name>
+```
+
+This disables two-step sign-in and signs out every session for that account. Sign in with the password and enroll a new authenticator. The command is for a local administrator and does not print any secret.
+
+## 6. Connect agents
 
 Open **Kết nối** (Connections). It shows each agent CLI: installed or not, version, signed in or not.
 
@@ -101,20 +131,22 @@ On the Connections page, add a provider:
 
 Only owners can add providers. Keys are stored in `~/.config/mynas-hub/secrets.json` with mode 600 and are never sent to the browser (the UI shows a short hint of the key). Each provider then appears in the agent picker. API models run through the Hub's built-in agent, which has five tools (`list_dir`, `read_file`, `search`, `write_file`, `append_log`), writes only to `notes/`, `blog/`, `cv/`, `inbox/`, `shares/`, `views/` and `papers/<slug>/`, and has no shell and no network.
 
-## 6. Try it
+## 7. Try it
 
 1. **Library** (Thư viện) → **+** → paste an arXiv link. An agent creates `papers/<slug>/` and downloads the PDF.
-2. Open the paper, write a note for a page, then ask the agent in the side chat to summarize it.
-3. Ask an agent to change a file, e.g. "add a related-work note comparing these two papers". Then open **Việc agent** (Tasks): you see the diff and can undo per file.
-4. Press **Ctrl+K** to search everything.
-5. **Cài đặt** (Settings) → **Giao diện** (Appearance): theme, accent colour, density and a background (preset gradient or your own image). Each user has their own settings.
+2. To import citations, open the add form in **Library**, paste a BibTeX entry, an arXiv identifier or URL, or a DOI, then choose **Preview**. Uncheck duplicates or entries you do not want and choose **Create paper**. ArXiv and DOI lookups use the public metadata services when the Hub has network access. BibTeX works offline. The import creates `meta.yaml`, an empty `notes.md` and a `photos/` folder. Use **Export .bib** to export the visible papers.
+3. Open the paper, write a note for a page, then ask the agent in the side chat to summarize it.
+4. Ask an agent to change a file, e.g. "add a related-work note comparing these two papers". Then open **Việc agent** (Tasks): you see the diff and can undo per file.
+5. Press **Ctrl+K** to search everything, including chats and file contents.
+6. **Cài đặt** (Settings) → **Giao diện** (Appearance): theme, accent colour, density and a background (preset gradient or your own image). Each user has their own settings.
 
-## 7. Optional pieces
+## 8. Optional pieces
 
 - **Share service** (`share-service/server.js`, port 8788): public token links. Expose it with `tailscale funnel --bg --https=10000 http://127.0.0.1:8788` and set `SHARE_BASE_URL` on the Hub.
 - **Research pipeline**: see [`research-hub/RESEARCH-SYNC.md`](../research-hub/RESEARCH-SYNC.md) (rsync with a restricted SSH key, or HTTPS through `ingest/`).
 - **GPU page**: list SSH hosts in `~/.config/mynas-hub/gpu-hosts.json`, e.g. `[{"name":"gpu-box","ssh":"me@gpu-box","port":22}]`. Key-based SSH only.
 - **`mynas` CLI**: `ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas`, then `mynas help`.
+- Run `wishbench doctor` to check your setup or `wishbench demo` to try a sample Hub.
 - **MCP** (for agents without a shell): register `node ~/wishbench/apps/research-hub/bin/mynas-mcp.mjs` as a stdio MCP server. It exposes one tool that calls the CLI.
 - **Plugins**: [`PLUGINS.md`](PLUGINS.md).
 

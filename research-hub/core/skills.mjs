@@ -11,6 +11,7 @@ const MAX = 20000;
 const err = (status, message) => Object.assign(new Error(message), { status });
 
 export function parseSkill(text) {
+  text = text.replace(/\r\n/g, '\n');
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
   const meta = {};
   if (m) for (const line of m[1].split('\n')) {
@@ -20,7 +21,7 @@ export function parseSkill(text) {
   return { name: meta.name || '', description: meta.description || '', body: (m ? text.slice(m[0].length) : text).trim() };
 }
 
-export function skillManager({ root }) {
+export function skillManager({ root, io = fsp }) {
   const USER = path.join(root, 'skills', 'plugin');
   const rel = (id) => `skills/plugin/${id}.md`;
 
@@ -65,7 +66,7 @@ export function skillManager({ root }) {
     for (let i = 2; fs.existsSync(path.join(USER, `${nid}.md`)); i++) nid = `${base}-${i}`;
     const name = s.builtin ? `${s.name} (của tôi)` : `${s.name} (${nid.split('-').pop()})`;
     const text = `---\nname: ${name}\ndescription: ${s.description}\n---\n\n${s.body}\n`;
-    await fsp.writeFile(path.join(USER, `${nid}.md`), text, { flag: 'wx' });
+    await io.writeFile(path.join(USER, `${nid}.md`), text, { flag: 'wx' });
     return { id: nid, path: rel(nid) };
   }
   // Đoạn chèn vào lời giao việc cho agent.

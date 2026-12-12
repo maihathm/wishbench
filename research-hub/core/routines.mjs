@@ -102,7 +102,7 @@ export function routineStore(file = routinesFile()) {
         // Bản tin: ngày, khóa ứng viên, số mục cần có, agent dự phòng (để kiểm tra khi agent chạy xong).
         if (res.news && typeof res.news === 'object') e.news = res.news;
         if (res.replace && r.last?.at === e.at) r.history = r.history.filter((h) => h.at !== e.at);
-        r.last = e;
+        if (e.state !== 'skipped' || r.last?.state !== 'running') r.last = e;
         const { news: _n, ...h0 } = e; // danh sách ứng viên chỉ cần ở lần gần nhất
         r.history = [h0, ...(r.history || []).filter((h) => h.at !== e.at)].slice(0, 20);
         return r;

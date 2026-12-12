@@ -20,7 +20,9 @@
       root.style.setProperty('--accent-custom', a);
       // Chữ trên nền màu nhấn: đen hoặc trắng, chọn bên có tương phản cao hơn.
       var L = lum(a);
-      root.style.setProperty('--on-accent-custom', (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.05) ? '#ffffff' : '#111111');
+      root.style.setProperty('--ink-light', L <= 0.145 ? a : '#375787');
+      root.style.setProperty('--ink-dark', L >= 0.30 ? a : '#b2caff');
+      root.style.setProperty('--on-accent-custom', (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.05) ? '#ffffff' : '#000000');
     } else {
       set('data-accent', a === 'blue' ? null : a);
       root.style.removeProperty('--accent-custom');

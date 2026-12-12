@@ -1,66 +1,41 @@
 // Tìm kiếm toàn văn trong Wishbench, dùng chung cho CLI (mynas search), Hub (bảng lệnh Ctrl+K) và MCP.
 // Không dấu, không phân biệt hoa thường: "dau" khớp "đấu". Nhiều từ = phải có đủ các từ (AND).
-// Không bao giờ đọc private/, .share/, chats/, apps/, file ẩn, symlink.
-import fsp from 'node:fs/promises';
-import path from 'node:path';
+// Không bao giờ đọc private/, .share/, apps/, file ẩn, symlink.
+import { Worker } from 'node:worker_threads';
+export { fold } from '../public/text.js';
 
-export const SEARCH_ROOTS = ['notes', 'papers', 'research', 'inbox', 'blog', 'cv', 'views', 'shares', 'memory', 'plugins'];
-const TEXT_EXT = new Set(['.md', '.markdown', '.txt', '.yaml', '.yml', '.json', '.bib', '.csv', '.tex', '.html', '.htm']);
-const SKIP_DIRS = new Set(['_site', 'node_modules', 'pdf', 'photos', 'data', '_data']);
-const MAX_FILE = 1024 * 1024;
+let worker;
+let sequence = 0;
+const pending = new Map();
 
-export const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-
-async function* walk(root, rel, depth = 0) {
-  if (depth > 8) return;
-  let ents = [];
-  try { ents = await fsp.readdir(path.join(root, rel), { withFileTypes: true }); } catch { return; }
-  for (const e of ents) {
-    if (e.name.startsWith('.') || e.isSymbolicLink()) continue;
-    const r = `${rel}/${e.name}`;
-    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) yield* walk(root, r, depth + 1); }
-    else if (e.isFile()) yield r;
+// Blocking filesystem calls stay off the Hub event loop. Reuse the index between
+// requests, but allow one-shot CLI clients to exit once their results arrive.
+export function search(root, query, options) {
+  if (!worker) {
+    const current = new Worker(new URL('./search-worker.mjs', import.meta.url), { execArgv: [] });
+    worker = current;
+    worker.on('message', ({ id, result, error }) => {
+      const request = pending.get(id);
+      pending.delete(id);
+      if (!pending.size) worker.unref();
+      if (error) request.reject(error);
+      else request.resolve(result);
+    });
+    const stopped = error => {
+      if (worker !== current) return;
+      for (const request of pending.values()) request.reject(error);
+      pending.clear();
+      worker = undefined;
+    };
+    worker.on('error', stopped);
+    worker.on('exit', code => stopped(new Error(`Search worker exited (${code})`)));
+    worker.unref();
   }
-}
-
-/**
- * @returns {Promise<{hits: {path, line, text, score, kind}[], scanned: number, truncated: boolean}>}
- * kind: 'name' (khớp tên file/đường dẫn) hoặc 'text' (khớp nội dung).
- */
-export async function search(root, query, { roots = SEARCH_ROOTS, limit = 30, budgetMs = 2500, names = true, content = true } = {}) {
-  const terms = fold(query).split(/\s+/).filter(Boolean);
-  if (!terms.length) return { hits: [], scanned: 0, truncated: false };
-  const t0 = Date.now();
-  const hits = [];
-  let scanned = 0, truncated = false;
-  for (const top of roots) {
-    if (!SEARCH_ROOTS.includes(top)) continue;
-    for await (const rel of walk(root, top)) {
-      if (Date.now() - t0 > budgetMs || hits.length >= limit * 4) { truncated = true; break; }
-      const fp = fold(rel);
-      if (names && terms.every((t) => fp.includes(t))) hits.push({ path: rel, line: 0, text: '', score: 50 + (terms.some((t) => fold(path.basename(rel)).includes(t)) ? 20 : 0), kind: 'name' });
-      if (!content || !TEXT_EXT.has(path.extname(rel).toLowerCase())) continue;
-      let st;
-      try { st = await fsp.stat(path.join(root, rel)); } catch { continue; }
-      if (st.size > MAX_FILE) continue;
-      const text = await fsp.readFile(path.join(root, rel), 'utf8').catch(() => '');
-      scanned++;
-      const ft = fold(text);
-      if (!terms.every((t) => ft.includes(t))) continue;
-      // Dòng tốt nhất: chứa nhiều từ nhất.
-      const lines = text.split('\n'), flines = ft.split('\n');
-      let best = -1, bestN = 0;
-      for (let i = 0; i < flines.length; i++) {
-        const n = terms.filter((t) => flines[i].includes(t)).length;
-        if (n > bestN) { best = i; bestN = n; if (n === terms.length) break; }
-      }
-      const title = /^title:\s*(.+)$/m.exec(text)?.[1] || /^#\s+(.+)$/m.exec(text)?.[1] || '';
-      hits.push({ path: rel, line: best + 1, text: (lines[best] || '').trim().slice(0, 200), title: title.replace(/^["']|["']$/g, '').slice(0, 160), score: bestN * 10 + (terms.some((t) => fold(title).includes(t)) ? 15 : 0) + (top === 'notes' || top === 'papers' ? 3 : 0), kind: 'text' });
-    }
-    if (truncated) break;
-  }
-  // Một file chỉ giữ kết quả điểm cao nhất.
-  const byPath = new Map();
-  for (const h of hits) if (!byPath.has(h.path) || byPath.get(h.path).score < h.score) byPath.set(h.path, h);
-  return { hits: [...byPath.values()].sort((a, b) => b.score - a.score).slice(0, limit), scanned, truncated };
+  return new Promise((resolve, reject) => {
+    const id = ++sequence;
+    const deadline = Date.now() + (options?.budgetMs ?? 2500);
+    worker.postMessage({ id, root, query, deadline, options });
+    worker.ref();
+    pending.set(id, { resolve, reject });
+  });
 }

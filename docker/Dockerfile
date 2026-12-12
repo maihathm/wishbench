@@ -21,7 +21,7 @@ RUN cd research-hub && npm ci --omit=dev && npm cache clean --force
 
 COPY . .
 RUN ln -s /opt/mynas/apps/research-hub/bin/mynas.mjs /usr/local/bin/mynas \
- && ln -s /opt/mynas/apps/research-hub/bin/mynas.mjs /usr/local/bin/wishbench
+ && ln -s /opt/mynas/apps/research-hub/bin/wishbench.mjs /usr/local/bin/wishbench
 
 ENV NODE_ENV=production \
     HUB_ROOT=/workspace \

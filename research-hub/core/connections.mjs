@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { spawnable } from './platform.mjs';
+import { spawnable, which } from './platform.mjs';
 
 export const CLIS = [
   {
@@ -27,15 +27,6 @@ export const CLIS = [
     loginHint: 'Tải Antigravity ở antigravity.google, rồi chạy agy trong phiên desktop để đăng nhập (lưu trong keyring).',
   },
 ];
-
-export function which(cmd, envPath = process.env.PATH || '') {
-  for (const dir of envPath.split(path.delimiter)) {
-    if (!dir) continue;
-    const p = path.join(dir, cmd);
-    try { fs.accessSync(p, fs.constants.X_OK); if (fs.statSync(p).isFile()) return p; } catch {}
-  }
-  return null;
-}
 
 const exists = (p) => { try { fs.accessSync(p); return true; } catch { return false; } };
 function signedIn(id, env = process.env) {
