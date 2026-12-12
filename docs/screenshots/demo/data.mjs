@@ -2,7 +2,7 @@
 // Papers are well-known public ML/CS papers (bibliographic data only); every note, chat,
 // pipeline result and log line below is made up. Nothing here comes from a real workspace.
 
-export const OWNER = 'Alex';
+export const OWNER = 'Northstar';
 
 // ---------- papers ----------
 // [slug, title, authors, year, venue, arxiv, tags, status, star, page, total, added, last_read, summary, notes[]]
@@ -125,177 +125,118 @@ export function metaYaml(p) {
   ].join('\n');
 }
 
-export function notesMd(p) {
-  return p.notes.map(([d, pg, t]) => `## ${d} · ${pg}\n${t}\n`).join('\n');
-}
-
-// ---------- free-form files ----------
-export const FILES = {
-  'notes/reading-plan.md': `# Reading plan, December
-
-Goal: understand why selective SSMs work before the reading group on the 18th.
-
-| Week | Paper | Why |
-|---|---|---|
-| 49 | S4 → Mamba | lineage of the selection mechanism |
-| 50 | FlashAttention, RWKV | IO-aware kernels; another linear-time RNN |
-| 51 | ReAct, RAG | for the agent side project |
-
-- [x] S4 appendix B
-- [x] Mamba §3.3 (selective scan)
-- [ ] FlashAttention §3.1
-- [ ] Write the comparison table
-`,
-  'notes/ssm-ideas.md': `# SSM ideas
-
-Loose ideas, sorted by how cheap they are to test.
-
-1. **Selective Δ only.** Keep B and C fixed, make only Δ input-dependent. The Mamba ablation suggests most of the gain is there.
-2. **Chunked scan on consumer GPUs.** Does the hardware-aware scan still win at 16 GB VRAM?
-3. **Hybrid layer ratio.** One attention layer every k SSM layers; sweep k.
-`,
-  'notes/weekly/2026-w49.md': `# Week 49
-
-- Finished S4, halfway through Mamba.
-- Pipeline: I7 positive (selective Δ only), I9 killed (no gain over baseline).
-- Next: hybrid ratio sweep on the shared GPU box.
-`,
-  'blog/_drafts/why-plain-files.md': `---
-title: "Why I keep my research notes as plain files"
-date: 2026-12-09
-tags: [workflow, tools]
----
-
-Every tool I have used for notes eventually wanted to own my data. This year I moved everything to Markdown and YAML in one folder, and let AI agents work on the same files I do.
-
-Three things changed:
-
-1. **Agents stopped being a silo.** Claude Code, Codex and a local model all read the same \`papers/\` and \`notes/\`.
-2. **Undo is real.** Every agent run is snapshotted, so I review a diff instead of trusting a summary.
-3. **Nothing to migrate.** It is a folder. \`git\`, \`rsync\` and \`grep\` still work.
-`,
-  'shares/reading-group-ssm.html': `<!doctype html><meta charset="utf-8"><title>Reading group: SSMs</title>
-<style>body{font:16px system-ui;max-width:720px;margin:40px auto;padding:0 16px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}</style>
-<h1>Reading group: from S4 to Mamba</h1>
-<table><tr><th></th><th>S4</th><th>Mamba</th></tr><tr><td>Parameters</td><td>time-invariant</td><td>input-dependent</td></tr><tr><td>Training</td><td>convolution</td><td>parallel scan</td></tr></table>
-`,
-  'memory/_proposed/prefers-tables.md': `---
-name: Prefers comparison tables
-description: Alex wants paper comparisons as a short table first, prose after.
-type: feedback
-source: chat "Compare Mamba and S4"
----
-
-When comparing papers, start with a 3–6 row table, then at most one paragraph.
-
-**Why:** Alex reads on a phone between experiments and skims tables faster.
-
-**How to apply:** any "compare X and Y" request.
-`,
+// Fictional Northstar reading group. Keep public paper titles in their published language.
+const copy = {
+  en: {
+    ask: 'Compare S4 and Mamba for our reading group.',
+    question: 'How does Mamba decide what to keep?',
+    answer: 'S4 uses a fixed transition. Mamba adjusts the step size for each token, so the same layer can retain one observation and forget the next.',
+    next: 'Repeat the comparison at 4K tokens.',
+    plan: 'Reading plan', review: 'Review the scan benchmark', group: 'Reading group',
+    prompt: 'Add the 4K comparison to notes/ssm-ideas.md.', added: 'Added a 4K comparison to the reading plan.',
+    choice: 'Which sequence lengths should we compare?', budget: 'Reserve two GPUs for the next comparison',
+    plugin: 'Reading queue', description: 'List the tagged papers for the next reading group.',
+    memory: 'Record sequence length', rule: 'Include the sequence length beside each latency measurement.',
+    cite: 'Latency notes from the Northstar reading group', page: 'p.',
+    model: 'Model', length: 'Tokens', latency: 'Median latency', note: 'At 2K tokens the selective scan took 18 ms on the demo GPU.',
+  },
+  es: {
+    ask: 'Compara S4 y Mamba para el grupo de lectura.',
+    question: '¿Cómo decide Mamba qué conservar?',
+    answer: 'S4 usa una transición fija. Mamba ajusta el paso en cada token. Así, una misma capa puede conservar una observación y olvidar la siguiente.',
+    next: 'Repetir la comparación con 4K tokens.',
+    plan: 'Plan de lectura', review: 'Revisar la prueba de latencia', group: 'Grupo de lectura',
+    prompt: 'Añade la comparación de 4K a notes/ssm-ideas.md.', added: 'Añadí la comparación de 4K al plan de lectura.',
+    choice: '¿Qué longitudes de secuencia comparamos?', budget: 'Reservar dos GPU para la próxima prueba',
+    plugin: 'Cola de lectura', description: 'Lista los artículos etiquetados para la próxima sesión.',
+    memory: 'Anotar la longitud', rule: 'Anota la longitud de la secuencia junto a cada medida de latencia.',
+    cite: 'Notas de latencia del grupo de lectura Northstar', page: 'pág.',
+    model: 'Modelo', length: 'Tokens', latency: 'Latencia mediana', note: 'Con 2K tokens, el escaneo selectivo tardó 18 ms en la GPU de prueba.',
+  },
+  vi: {
+    ask: 'So sánh S4 và Mamba cho buổi đọc chung.',
+    question: 'Mamba chọn giữ lại thông tin như thế nào?',
+    answer: 'S4 dùng phép chuyển trạng thái cố định. Mamba điều chỉnh bước thời gian cho từng token, nhờ đó cùng một lớp có thể giữ lại quan sát này và quên quan sát kế tiếp.',
+    next: 'Lặp lại phép so sánh với 4K token.',
+    plan: 'Kế hoạch đọc', review: 'Xem lại phép đo độ trễ', group: 'Nhóm đọc',
+    prompt: 'Thêm phép so sánh ở 4K vào notes/ssm-ideas.md.', added: 'Đã thêm phép so sánh ở 4K vào kế hoạch đọc.',
+    choice: 'Nên so sánh những độ dài chuỗi nào?', budget: 'Dành hai GPU cho lần so sánh tới',
+    plugin: 'Danh sách đọc', description: 'Liệt kê các bài có gắn thẻ cho buổi đọc chung sắp tới.',
+    memory: 'Ghi độ dài chuỗi', rule: 'Ghi độ dài chuỗi bên cạnh mỗi số đo độ trễ.',
+    cite: 'Ghi chép về độ trễ của nhóm đọc Northstar', page: 'tr.',
+    model: 'Mô hình', length: 'Token', latency: 'Độ trễ trung vị', note: 'Ở độ dài 2K token, phép quét chọn lọc mất 18 ms trên GPU thử nghiệm.',
+  },
+  'zh-CN': {
+    ask: '为读书会比较 S4 和 Mamba。',
+    question: 'Mamba 如何决定保留哪些信息？',
+    answer: 'S4 使用固定的状态转移。Mamba 会为每个词元调整步长，因此同一层可以保留当前的观测，再忘掉下一条。',
+    next: '将序列长度增加到 4K，再做一次比较。',
+    plan: '阅读计划', review: '复核扫描延迟测试', group: '读书会',
+    prompt: '在 notes/ssm-ideas.md 中加入 4K 对照实验。', added: '已将 4K 对照实验加入阅读计划。',
+    choice: '应该比较哪些序列长度？', budget: '为下一轮比较预留两块 GPU',
+    plugin: '待读论文', description: '列出为下次读书会加了标签的论文。',
+    memory: '记录序列长度', rule: '每次记录延迟时，同时注明序列长度。',
+    cite: '北辰读书会的延迟实验笔记', page: '页',
+    model: '模型', length: '词元数', latency: '延迟中位数', note: '在演示用 GPU 上，选择性扫描处理 2K 个词元需要 18 毫秒。',
+  },
+  ja: {
+    ask: '輪読会に向けて S4 と Mamba を比較して。',
+    question: 'Mamba はどの情報を残すのか？',
+    answer: 'S4 の状態遷移は固定です。Mamba はトークンごとにステップ幅を調整するため、同じ層でも、ある観測を保持し、次の観測を忘れることができます。',
+    next: '系列長を 4K にして再度比較する。',
+    plan: '輪読計画', review: 'スキャンの遅延測定を確認', group: '輪読会',
+    prompt: 'notes/ssm-ideas.md に系列長 4K の比較を追加して。', added: '輪読計画に系列長 4K の比較を追加しました。',
+    choice: 'どの系列長で比較する？', budget: '次の比較用に GPU を 2 台確保する',
+    plugin: '輪読リスト', description: '次回の輪読会用にタグを付けた論文を一覧表示します。',
+    memory: '系列長を記録', rule: '遅延を測定したら、系列長も併記する。',
+    cite: '北極星輪読会の遅延測定ノート', page: 'p.',
+    model: 'モデル', length: 'トークン数', latency: '遅延の中央値', note: 'デモ用 GPU では、2K トークンの選択的スキャンに 18 ms かかった。',
+  },
+  ko: {
+    ask: '독서 모임을 위해 S4와 Mamba를 비교해 줘.',
+    question: 'Mamba는 어떤 정보를 남길지 어떻게 결정할까?',
+    answer: 'S4는 고정된 상태 전이를 사용합니다. Mamba는 토큰마다 시간 간격을 조절하므로 같은 층에서도 한 관측값을 기억하고 다음 관측값은 잊을 수 있습니다.',
+    next: '시퀀스 길이 4K에서 다시 비교하기.',
+    plan: '읽기 계획', review: '스캔 지연 시간 검토', group: '독서 모임',
+    prompt: 'notes/ssm-ideas.md에 길이 4K 비교 실험을 추가해 줘.', added: '읽기 계획에 길이 4K 비교 실험을 추가했습니다.',
+    choice: '어떤 시퀀스 길이를 비교할까요?', budget: '다음 실험에 사용할 GPU 두 대 예약',
+    plugin: '읽을 논문', description: '다음 독서 모임을 위해 태그를 붙인 논문을 모아 봅니다.',
+    memory: '시퀀스 길이 기록', rule: '지연 시간을 측정할 때마다 시퀀스 길이를 함께 기록합니다.',
+    cite: '북극성 독서 모임의 지연 시간 실험 노트', page: 'p.',
+    model: '모델', length: '토큰 수', latency: '지연 시간 중앙값', note: '데모 GPU에서 토큰 2K개의 선택적 스캔에 18 ms가 걸렸다.',
+  },
 };
 
-export const MEMORIES = [
-  { name: 'Reading group cadence', description: 'Reading group meets every other Thursday; slides go in shares/.', type: 'project', body: 'Slides are HTML artifacts in `shares/`, one per session.\n\n**Why:** shared with people outside the lab via share links.\n\n**How to apply:** when asked to prepare a session, write `shares/reading-group-<topic>.html`.' },
-  { name: 'Cite arXiv ids', description: 'Always include the arXiv id when mentioning a paper.', type: 'feedback', body: 'Write papers as `Title (arXiv:XXXX.XXXXX)`.\n\n**Why:** makes `mynas paper add` a copy-paste away.\n\n**How to apply:** every answer that names a paper.' },
-  { name: 'GPU budget', description: 'Shared GPU box: max 2 GPUs for side experiments.', type: 'project', body: 'Do not queue more than 2 GPUs of side experiments on the shared box.\n\n**Why:** the box is shared with other people.\n\n**How to apply:** pipeline lanes and sweeps.' },
-];
-
-export const ACTIVITY = [
-  ['2026-12-08T08:12:00Z', 'claude', 'Added paper 2023-peng-rwkv from arXiv 2305.13048 (PDF downloaded)'],
-  ['2026-12-08T08:40:00Z', 'codex', 'Appended agent note to papers/2021-gu-s4/notes.md'],
-  ['2026-12-08T13:05:00Z', 'hub', 'Pipeline ssm-sweep: I7 positive, I9 killed'],
-  ['2026-12-09T01:20:00Z', 'claude', 'Proposed memory: prefers-tables'],
-  ['2026-12-09T01:31:00Z', 'mcp', 'Searched "selective scan" (6 hits)'],
-];
-
-// ---------- research pipeline (as if pushed from a GPU server) ----------
-const iso = (d, h) => `2026-12-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00Z`;
-export function pipelineStatus(now) {
+export function workspace(lang) {
+  const t = copy[lang];
+  const table = `| ${t.model} | ${t.length} | ${t.latency} |
+|---|---:|---:|
+| S4 | 2048 | 24 ms |
+| Mamba | 2048 | 18 ms |`;
+  const plan = `# ${t.plan} · Northstar\n\n[[2023-gu-mamba]] · [[2021-gu-s4]]\n\n${table}\n\n- [x] 2K · S4 / Mamba\n`;
+  const citation = `@techreport{northstar2026,
+  title = {${t.cite}},
+  author = {{Northstar Lab}}, year = {2026},
+  institution = {Northstar Lab}
+}`;
   return {
-    schema: 1,
-    name: 'Selective SSM sweep',
-    updated: now,
-    state: { level: 'ok', text: '2 lanes running on the shared GPU box, 1 waiting for a decision' },
-    summary: 'Testing which parts of **selection** matter at small scale. Selective Δ alone recovers most of the gain (I7).',
-    blockers: [
-      { who: 'me', title: 'Approve the hybrid-ratio sweep (I11)', detail: 'Needs 2 GPUs for ~6 h.', id: 'b-1' },
-    ],
-    questions: [
-      { id: 'q-i11-ratio', title: 'Which hybrid ratios should I11 sweep?', detail: 'One attention layer every k SSM layers.', options: ['k ∈ {2, 4, 8}', 'k ∈ {4, 8, 16}'], default: 'k ∈ {2, 4, 8}' },
-    ],
-    milestones: [{ what: 'Reading group', at: iso(18, 9), note: 'present I7' }],
-    stats: [{ label: 'ideas opened', value: '12' }, { label: 'GPU hours', value: '41' }, { label: 'review rounds', value: '27' }],
-    lanes: [
-      { lane: 'A', account: 'Claude Code', idea: 'I10', title: 'Chunked scan at 16 GB VRAM', stage: 2, now: 'Profiling chunk sizes 64–512.', next: 'Compare against reference kernel' },
-      { lane: 'B', account: 'Codex', idea: 'I12', title: 'Δ initialization from HiPPO', stage: 1, now: 'Baseline runs queued.', next: 'Wait for GPU' },
-    ],
-    ideas: [
-      { id: 'I12', at: iso(8, 16), status: 'run', title: 'Δ initialization from HiPPO', idea: 'Initialize Δ so the SSM starts as HiPPO-LegS.', result: '' },
-      { id: 'I11', at: iso(8, 9), status: 'hold', title: 'Hybrid layer ratio', idea: 'One attention layer every k SSM layers.', result: 'Waiting for approval (b-1).' },
-      { id: 'I10', at: iso(7, 14), status: 'run', title: 'Chunked scan at 16 GB VRAM', idea: 'Does the hardware-aware scan still win on consumer GPUs?', result: '' },
-      { id: 'I9', at: iso(6, 11), status: 'kill', title: 'Selective B/C only', idea: 'Fix Δ, make B and C input-dependent.', result: 'No gain over S4D baseline (−0.1 ppl).', cost: { gpu_h: 6, claude: 4 } },
-      { id: 'I8', at: iso(5, 10), status: 'stop', title: 'Gated convolution baseline', idea: 'H3-style gating as a cheap control.', result: 'Stopped: duplicate of an existing result.' },
-      { id: 'I7', at: iso(4, 8), status: 'pos', title: 'Selective Δ only', idea: 'Only Δ depends on the input.', result: 'Recovers 82% of full-Mamba gain at 130M params.', cost: { gpu_h: 9, claude: 6, codex: 3 } },
-      { id: 'I6', at: iso(2, 15), status: 'pos', title: 'Real vs complex diagonal A', idea: 'S4D-Real vs S4D-Lin on language data.', result: 'Real is as good on text, 1.4× faster.', cost: { gpu_h: 5 } },
-    ],
-    timeline: [
-      { at: iso(8, 16), kind: 'res', title: 'I12 started', text: 'Lane B.' },
-      { at: iso(8, 9), kind: 'user', title: 'I11 needs approval', text: 'Added question q-i11-ratio.' },
-      { at: iso(6, 12), kind: 'res', title: 'I9 killed', text: 'No gain over baseline.' },
-      { at: iso(4, 20), kind: 'res', title: 'I7 positive', text: 'Selective Δ recovers most of the gain.' },
-    ],
-    charts: [
-      {
-        title: 'Validation perplexity at 130M params', unit: 'ppl', lower_better: true,
-        labels: ['1B tok', '2B tok', '4B tok', '8B tok'],
-        series: [
-          { name: 'S4D baseline', values: [24.1, 21.3, 19.6, 18.4] },
-          { name: 'Selective Δ only (I7)', values: [22.7, 19.9, 18.1, 16.9] },
-          { name: 'Full selection', values: [22.4, 19.5, 17.7, 16.5] },
-        ],
-        note: 'Pile subset, 3 seeds, mean shown.',
-      },
-    ],
-    sections: [{ title: 'What we learned so far', markdown: '1. **Δ carries the selection.** B/C selectivity adds little at this scale.\n2. **Real diagonal A is enough for text.**' }],
-    replies: [],
+    t, citation, answer: `${t.answer}\n\n${table}\n\n${t.next}`,
+    files: {
+      'notes/reading-plan.md': plan, 'notes/ssm-ideas.md': plan,
+      'shares/reading-group-ssm.md': `# Northstar · ${t.group}\n\n${table}\n`,
+      'inbox/northstar-2026.bib': citation,
+      'memory/_proposed/sequence-length.md': `---\nname: ${t.memory}\ndescription: ${t.rule}\ntype: feedback\nsource: Northstar\n---\n\n${t.rule}\n`,
+    },
+    memory: { name: t.group, type: 'project', description: t.plan, body: `${t.ask}\n\n${table}` },
+    pipeline: {
+      schema: 1, name: 'Northstar · SSM', updated: new Date().toISOString(),
+      state: { level: 'ok', text: t.note }, summary: t.next,
+      questions: [{ id: 'length', title: t.choice, options: ['2K / 4K', '4K / 8K'], default: '2K / 4K' }],
+      blockers: [{ id: 'gpus', who: 'me', title: t.budget, detail: '2 × A100 · 90 min' }],
+      stats: [{ label: 'GPU·h', value: '12' }, { label: t.length, value: '2048' }],
+      lanes: [{lane: 'A', account: 'Claude Code', idea: 'I2', title: 'Mamba · 4K', stage: 2, now: t.next}],
+      ideas: [{ id: 'I2', title: 'Mamba · 4K', status: 'run', idea: t.next }, { id: 'I1', title: 'Mamba · 2K', status: 'pos', result: t.note }],
+      charts: [{ title: t.latency, unit: 'ms', lower_better: true, labels: ['512', '1024', '2048'], series: [{name:'S4',values:[8,14,24]}, {name:'Mamba',values:[6,10,18]}] }],
+    },
   };
 }
-
-export const PIPELINE_PAPERS = [
-  { id: '2312.00752', title: 'Mamba: Linear-Time Sequence Modeling with Selective State Spaces', authors: 'Gu, Dao', year: 2023, area: 'ssm', summary: 'Input-dependent SSM parameters with a hardware-aware scan.', ideas: ['I7', 'I9', 'I10'], verified: true, url: 'https://arxiv.org/abs/2312.00752' },
-  { id: '2111.00396', title: 'Efficiently Modeling Long Sequences with Structured State Spaces', authors: 'Gu, Goel, Ré', year: 2021, area: 'ssm', summary: 'S4: NPLR state matrix, HiPPO init.', ideas: ['I6', 'I12'], verified: true, url: 'https://arxiv.org/abs/2111.00396' },
-  { id: '2206.11893', title: 'On the Parameterization and Initialization of Diagonal State Space Models', authors: 'Gu, Gupta, Goel, Ré', year: 2022, area: 'ssm', summary: 'S4D: diagonal state matrices work as well as DPLR.', ideas: ['I6'], verified: true, url: 'https://arxiv.org/abs/2206.11893' },
-  { id: '2212.14052', title: 'Hungry Hungry Hippos: Towards Language Modeling with State Space Models', authors: 'Fu, Dao, Saab, Thomas, Rudra, Ré', year: 2022, area: 'ssm', summary: 'H3 layer; gating plus shift and diagonal SSMs.', ideas: ['I8', 'I11'], verified: true, url: 'https://arxiv.org/abs/2212.14052' },
-  { id: '2205.14135', title: 'FlashAttention', authors: 'Dao, Fu, Ermon, Rudra, Ré', year: 2022, area: 'systems', summary: 'IO-aware exact attention.', ideas: ['I10'], verified: true, url: 'https://arxiv.org/abs/2205.14135' },
-  { id: '2305.13048', title: 'RWKV: Reinventing RNNs for the Transformer Era', authors: 'Peng et al.', year: 2023, area: 'rnn', summary: 'Linear attention RNN with learned decay.', ideas: [], url: 'https://arxiv.org/abs/2305.13048' },
-];
-
-export const PIPELINE_DOCS = {
-  'FINDINGS.md': `# Findings
-
-| Idea | Verdict | Note |
-|---|---|---|
-| I6 | positive | real diagonal A is enough on text |
-| I7 | positive | selective Δ recovers 82% of the gain |
-| I9 | killed | selective B/C alone does nothing |
-
-Next: hybrid ratio (I11) once approved.
-`,
-  'IDEAS.md': `# Ideas backlog
-
-- I13: selective Δ + RWKV-style token shift
-- I14: does selection help on byte-level data?
-`,
-};
-
-// ---------- chats driven through the fake agent ----------
-export const CHAT_ANSWER = `Here is the short version (arXiv:2111.00396 vs arXiv:2312.00752):
-
-- **Parameters:** S4 is time-invariant (A, B, C, Δ fixed); Mamba makes B, C, Δ **input-dependent**.
-- **Training:** S4 uses a long convolution (FFT); Mamba a hardware-aware parallel scan.
-- **Inference:** both are recurrent, O(1) state per token.
-- **Weak spot:** S4 fails content-based tasks (selective copying); Mamba needs its custom kernel to be fast.
-
-Your note on p. 14 matches the paper's ablation: most of the gain comes from a selective **Δ**. The pipeline's I7 result says the same at 130M params.`;
-
-export const TASK_PROMPT = 'Write a related-work note comparing Mamba and RWKV, and add a short agent entry to the Mamba paper notes.';
