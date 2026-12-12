@@ -26,6 +26,21 @@ test('BibTeX writer creates stable unique keys', () => {
   assert.match(out, /@article{doe20242,/);
 });
 
+test('large BibTeX exports allocate repeated author/year keys in linear work', (t) => {
+  const entries = Array.from({ length: 2000 }, (_, i) => ({ title: 'Study ' + i, authors: ['Ada Example'], year: 2025 }));
+  const has = Set.prototype.has;
+  let probes = 0;
+  const spy = t.mock.method(Set.prototype, 'has', function (key) {
+    if (++probes > entries.length * 3) throw new Error('Rescanned previously allocated citation keys');
+    return has.call(this, key);
+  });
+  let out;
+  try { out = writeBibtex(entries); } finally { spy.mock.restore(); }
+  const keys = [...out.matchAll(/^@article\{([^,]+)/gm)].map(m => m[1]);
+  assert.equal(new Set(keys).size, entries.length);
+  assert.equal(keys.at(-1), 'example20252000');
+});
+
 test('citation requests stay on the two approved HTTPS origins and refuse redirects', async () => {
   const { fetchCitation } = await import('../core/citations.mjs');
   let calls = 0;

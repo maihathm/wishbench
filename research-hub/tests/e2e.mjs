@@ -4,6 +4,7 @@
 import { chromium } from 'playwright';
 import { exportLargeLibrary, leavePaper, memberSharing } from './qa-library-ui.mjs';
 import { libraryEditorChecks } from './library-editor-ui.mjs';
+import { checkChatLayout } from './chat-layout-ui.mjs';
 import { checkShell } from './shell-ui.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -350,6 +351,11 @@ try {
   });
 
   await step('Shell: bàn phím, điện thoại, trạng thái lỗi và phản hồi đến muộn', () => checkShell(browser, HUB));
+
+  await step('Chat actions, messages and running composer fit narrow columns', async () => {
+    const p = await browser.newPage({ locale: 'en' });
+    try { await checkChatLayout(p, HUB); } finally { await p.close(); }
+  });
 
   await step('Thư viện hiện paper mẫu', async () => {
     await page.goto(HUB + '/#/library');
