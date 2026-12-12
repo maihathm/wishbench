@@ -2,6 +2,7 @@
 // Dữ liệu là file thường trong HUB_ROOT (mặc định: thư mục Wishbench), web chỉ đọc/ghi các file đó.
 import express from 'express';
 import multer from 'multer';
+import { displayPath, displayFileLinks } from './core/agent-paths.mjs';
 import { agyGuardOk } from './core/agent-guard.mjs';
 import { chatFileReader } from './core/chat-cache.mjs';
 import { createNamedFile, prepareUploadDir, storeUpload, withStagedFiles } from './core/uploads.mjs';
@@ -29,7 +30,7 @@ import { skillManager } from './core/skills.mjs';
 import { search as searchFiles } from './core/search.mjs';
 import { normalizeEntries, extractArxivId, extractDoi, findDuplicate, writeBibtex, fetchCitation, abstractText } from './core/citations.mjs';
 import { validWikiTarget } from './public/wiki.js';
-import { canWrite } from './core/workspace-paths.mjs';
+import { canWrite, caseOnlyRename } from './core/workspace-paths.mjs';
 import { trashStore } from './core/trash.mjs';
 import { snapshots, TRACKED } from './core/snapshots.mjs';
 import { claudeUsage, codexUsage, agyUsage } from './core/usage.mjs';
@@ -145,7 +146,7 @@ function paperDir(slug) {
 function parseNotes(md) {
   const entries = [];
   let cur = null;
-  for (const line of md.split('\n')) {
+  for (const line of md.split(/\r?\n/)) {
     const h = line.match(/^##\s+(.+)$/);
     if (h) {
       const [date, ...rest] = h[1].split('·').map((s) => s.trim());
@@ -377,7 +378,7 @@ function short(v, n = 140) {
 }
 
 function rel(p) {
-  return typeof p === 'string' ? p.replace(ROOT + path.sep, '') : p;
+  return displayPath(ROOT, p);
 }
 
 function toolDetail(name, input = {}) {
@@ -467,7 +468,7 @@ function parseAgentLine(agent, obj, job) {
         if (u.state !== 'ACTIVE' && st.text.trim() && !st.shown) {
           st.shown = true;
           // agy chèn link file:///đường/dẫn/tuyệt/đối, không mở được trên web: đổi thành `đường/dẫn/tương/đối`.
-          const text = st.text.trim().replace(/\[([^\]]*)\]\(file:\/\/([^)\s]+)\)/g, (_, label, p) => '`' + rel(decodeURI(p)) + '`');
+          const text = displayFileLinks(ROOT, st.text.trim());
           job.lastText = text;
           out.push({ t: 'text', text });
         }
@@ -1410,7 +1411,7 @@ app.get('/api/overview', wrap(async (req, res) => {
   chats.sort((a, b) => b.updated.localeCompare(a.updated));
 
   let activity = [];
-  try { activity = (await fsp.readFile(LOG, 'utf8')).trim().split('\n').slice(-6).reverse().map((l) => { const [ts, who, ...m] = l.split(' | '); return { ts, who, msg: m.join(' | ') }; }); } catch {}
+  try { activity = (await fsp.readFile(LOG, 'utf8')).trim().split(/\r?\n/).slice(-6).reverse().map((l) => { const [ts, who, ...m] = l.split(' | '); return { ts, who, msg: m.join(' | ') }; }); } catch {}
 
   const [share, nextcloud] = await Promise.all([probe(`${(process.env.SHARE_INTERNAL_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '')}/robots.txt`), probe('http://127.0.0.1:8080/status.php')]);
   res.json({
@@ -1978,7 +1979,7 @@ app.get('/api/file/history/content', wrap(async (req, res) => {
 const NAME_RE = /^[^/\\\0<>:"|?*]{1,120}$/;
 const checkName = (n) => {
   n = String(n || '').trim();
-  if (!NAME_RE.test(n) || n.startsWith('.') || n === '..' || /\.tmp$/i.test(n)) throw httpError(400, 'Tên không hợp lệ (không bắt đầu bằng dấu chấm, không có / \\ : * ? " < > |)');
+  if (!NAME_RE.test(n) || badSegment(n) || n.startsWith('.') || n === '..' || /\.tmp$/i.test(n)) throw httpError(400, 'Tên không hợp lệ (không bắt đầu bằng dấu chấm, không có / \\ : * ? " < > |)');
   return n;
 };
 app.post('/api/fs/mkdir', wrap(async (req, res) => {
@@ -2014,7 +2015,9 @@ app.post('/api/fs/rename', wrap(async (req, res) => {
   const from = await writableRel(p);
   const to = await writableRel(`${path.posix.dirname(from.rel)}/${checkName(name).normalize('NFC')}`, false);
   if (from.rel === to.rel) return res.json({ path: to.rel });
-  if (await exists(to.abs)) throw httpError(409, 'Đã có mục cùng tên');
+  if (await exists(to.abs) && !caseOnlyRename(path.basename(from.abs), path.basename(to.abs), await fsp.readdir(path.dirname(to.abs)))) {
+    throw httpError(409, 'Đã có mục cùng tên');
+  }
   await fsp.rename(from.abs, to.abs);
   await appendLog('hub', `Đổi tên ${from.rel} → ${to.rel}`);
   res.json({ path: to.rel });
@@ -2866,7 +2869,7 @@ app.get('/preview/shares/*rest', wrap(async (req, res) => {
 // tz = getTimezoneOffset() của trình duyệt (phút), để chia ngày theo giờ của người xem.
 app.get('/api/activity', wrap(async (req, res) => {
   let lines = [];
-  try { lines = (await fsp.readFile(LOG, 'utf8')).split('\n').filter((l) => l.trim()); } catch {}
+  try { lines = (await fsp.readFile(LOG, 'utf8')).split(/\r?\n/).filter((l) => l.trim()); } catch {}
   const parse = (l) => { const [ts, who, ...msg] = l.split(' | '); return { ts, who, msg: msg.join(' | ') }; };
   const tz = Math.max(-840, Math.min(840, Number(req.query.tz) || 0));
   const dayOf = (ts) => { const t = Date.parse(ts); return Number.isFinite(t) ? new Date(t - tz * 60000).toISOString().slice(0, 10) : String(ts || '').slice(0, 10); };

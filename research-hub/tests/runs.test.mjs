@@ -36,7 +36,7 @@ test('rehearsal needs an empty workspace and excludes every new run', () => {
 });
 
 test('a torn final record preserves legacy events and the next contiguous cursor', () => {
-  const raw = '{"t":"user"}\n{"t":"text","n":1}\n{"t":';
+  const raw = '{"t":"user"}\r\n{"t":"text","n":1}\r\n{"t":';
   assert.deepEqual(parseEvents(raw), [{ t: 'user', n: 0 }, { t: 'text', n: 1 }]);
   assert.equal(parseEvents(raw + '\n{"t":"state"}\n').at(-1).n, 2);
 });
@@ -124,7 +124,7 @@ test('stash moves only covered agent files, preserving Hub saves, uploads and ov
   await assert.rejects(fs.stat(note('agent.md')), { code: 'ENOENT' });
 });
 
-test('normal agent exit leaves its requested background work alive', { skip: process.platform === 'win32' }, async t => {
+test('normal agent exit leaves its requested background work alive', async t => {
   const cwd = await workspace(t);
   const worker = "setTimeout(() => require('node:fs').writeFileSync('finished', 'yes'), 500)";
   const main = "require('node:child_process').spawn(process.execPath, ['-e', " + JSON.stringify(worker) + "], {stdio: 'ignore'}).unref()";
@@ -136,4 +136,18 @@ test('normal agent exit leaves its requested background work alive', { skip: pro
     await new Promise(resolve => setTimeout(resolve, 25));
   }
   assert.fail('background child terminated after normal exit');
+});
+
+test('stopping a run closes the agent and its descendant', { timeout: 15000 }, async t => {
+  const cwd = await workspace(t);
+  // An inherited pipe closes only after both processes have exited.
+  const worker = "console.log('ready'); setTimeout(() => {}, 30000)";
+  const main = "require('node:child_process').spawn(process.execPath, ['-e', " + JSON.stringify(worker) + "], {stdio:'inherit'})";
+  const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../core/run-child.mjs'), process.execPath, '-e', main],
+    { cwd, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  const stopped = Promise.all([once(child, 'exit'), once(child.stdout, 'end')]);
+  t.after(() => { if (child.connected) child.disconnect(); });
+  assert.match(String((await once(child.stdout, 'data'))[0]), /ready/);
+  child.send('stop');
+  await stopped;
 });

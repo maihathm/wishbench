@@ -176,7 +176,7 @@ fs.mkdirSync(REMOTE);
 const rg = [gpuRow(0, 'NVIDIA A100-SXM4-80GB', 97, 61000, 81920, 71), gpuRow(1, 'NVIDIA A100-SXM4-80GB', 0, 4, 81920, 30)];
 fs.writeFileSync(path.join(REMOTE, 'nvidia-smi'), fakeSmi(rg, [{ gpu_uuid: rg[0].uuid, pid: 4242, process_name: '/usr/bin/python3', used_memory: 60500 }]), { mode: 0o755 });
 fs.writeFileSync(path.join(REMOTE, 'ps'), `#!/usr/bin/env bash
-grep -q -- "4242" <<< "$*" && echo "   4242 alice       3725 python train.py --lr 3e-4 --epochs 100"
+[[ "$*" == *etime=* && "$*" == *4242* ]] && echo "   4242 alice   01:02:05 python train.py --lr 3e-4 --epochs 100"
 exit 0
 `, { mode: 0o755 });
 fs.writeFileSync(path.join(FAKE, 'ssh'), `#!/usr/bin/env bash
@@ -213,7 +213,7 @@ fs.mkdirSync(cdir, { recursive: true });
 fs.writeFileSync(path.join(cdir, 'rollout-x.jsonl'), JSON.stringify({ timestamp: nowIso, type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 5000, cached_input_tokens: 4000, output_tokens: 200 } }, rate_limits: { primary: { used_percent: 12, window_minutes: 300, resets_at: Math.floor(Date.now() / 1000) + 3600 }, secondary: { used_percent: 97, window_minutes: 10080, resets_at: Math.floor(Date.now() / 1000) + 86400 }, plan_type: 'team' } } }) + '\n');
 const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'claude-home'), CODEX_HOME: path.join(TMP, 'codex-home'), SHADOW_GIT: path.join(TMP, 'shadow.git'), PLUGIN_REGISTRY: path.join(TMP, 'plugins-approved.json'), PLUGIN_SOURCES: path.join(TMP, 'plugin-sources.json'), HUB_PLUGIN_MARKETS: `${MARKET}/plugins.json`, HUB_MARKET_TARBALL_BASE: MARKET, CLAUDE_ACCOUNTS_DIR: path.join(TMP, 'claude-accounts'), CODEX_ACCOUNTS_DIR: path.join(TMP, 'codex-accounts'), HUB_PREFS_DIR: path.join(TMP, 'prefs'), HUB_MODE_FILE: path.join(TMP, 'mode.json'), HUB_MODE: '', MEMORY_REGISTRY: path.join(TMP, 'memory-approved.json'), HUB_ROUTINES: path.join(TMP, 'routines.json'), HUB_ROUTINE_TICK_MS: '400', HUB_ROOT: ROOT, HOST: '127.0.0.1', PATH: `${FAKE}:${process.env.PATH}`, SHARE_BASE_URL: SHARE, GPU_HOSTS: path.join(TMP, 'gpu-hosts.json'), HUB_OWNER_NAME: 'Alex',
   // Các bước cũ chạy không đăng nhập; file bí mật luôn ở thư mục tạm, không bao giờ đụng ~/.config/mynas-hub thật.
-  HUB_AUTH: 'none', HUB_USERS: path.join(TMP, 'hub-users.json'), HUB_SESSIONS: path.join(TMP, 'hub-sessions.json'), HUB_SECRETS: path.join(TMP, 'hub-secrets.json') };
+  SHARE_INTERNAL_URL: SHARE, HUB_AUTH: 'none', HUB_USERS: path.join(TMP, 'hub-users.json'), HUB_SESSIONS: path.join(TMP, 'hub-sessions.json'), HUB_SECRETS: path.join(TMP, 'hub-secrets.json') };
 delete env.HUB_OWNER;
 delete env.ANTHROPIC_API_KEY;
 const startHub = () => spawn(process.execPath, ['server.js'], { cwd: APP, env: { ...env, PORT: String(PB + 1), RESEARCH_WATCH_MS: '1500' }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -1210,8 +1210,14 @@ try {
     await page.locator('.fitem[data-path="notes"]').dblclick();
     await page.locator('.crumbs', { hasText: 'Ghi chú' }).waitFor();
     await page.locator('#vlist').click();
+    const note = path.join(ROOT, 'notes/bao-cao-tuan.md');
+    fs.writeFileSync(note, '---\r\nsource: reader-fixture\r\n---\r\n' + fs.readFileSync(note, 'utf8').replace(/\r?\n/g, '\r\n'));
     await page.locator('tr.fitem[data-path="notes/bao-cao-tuan.md"]').click();
     await page.locator('#wpane .doc td', { hasText: 'Đọc Mamba' }).waitFor();
+    await page.click('#preader');
+    await page.locator('#mdReader td', { hasText: 'Đọc Mamba' }).waitFor();
+    assert(!(await page.locator('#mdReader').innerText()).includes('reader-fixture'), 'CRLF frontmatter visible');
+    await page.keyboard.press('Escape');
     await page.locator('#vgrid').click();
     await page.locator('#fup').click();
     await page.locator('.fitem[data-path="papers"]').waitFor();

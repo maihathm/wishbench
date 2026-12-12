@@ -62,6 +62,17 @@ test('security and account settings', async t => {
   const current = await login();
   const checks = async () => (await (await request('security', current)).json()).checks;
 
+  await t.test('paper notes and the activity feed accept CRLF workspace files', async () => {
+    const paper = path.join(root, 'papers', 'reading');
+    await fs.mkdir(paper, { recursive: true });
+    await fs.writeFile(path.join(paper, 'meta.yaml'), 'title: Reading\r\n');
+    await fs.writeFile(path.join(paper, 'notes.md'), '## 2026-12-09 · p1\r\nFirst\r\n## 2026-12-10 · p2\r\nNext\r\n');
+    const { notes } = await (await request('papers/reading', current)).json();
+    assert.deepEqual(notes.map(n => [n.page, n.text]), [['p1', 'First'], ['p2', 'Next']]);
+    await fs.appendFile(path.join(root, 'activity.log'), '2026-12-09T08:00:00Z | unit | CRLF fixture\r\n');
+    const rows = await (await request('activity?q=CRLF', current)).json();
+    assert.equal(rows[0].msg, 'CRLF fixture');
+  });
   await t.test('search, backlinks and chat discovery use the signed-in account', async () => {
     const target = 'paired-note';
     const members = [];

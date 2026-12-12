@@ -1,4 +1,4 @@
-// Kiểm tra nhanh trên Linux, macOS và Windows (CI chạy trên ubuntu-latest và windows-latest), không cần trình duyệt.
+// Kiểm tra nhanh trên Linux, macOS và Windows, không cần trình duyệt.
 // Chạy Hub + dịch vụ chia sẻ trên bản sao examples/workspace trong thư mục tạm, với agent "claude" giả:
 // trên Windows là shim claude.cmd kiểu npm (kiểm tra đường chạy shim không qua shell).
 //   node tests/smoke.mjs
@@ -6,13 +6,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HUB_DIR = path.resolve(HERE, '..');
 const APPS = path.resolve(HUB_DIR, '..');
 const win = process.platform === 'win32';
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-smoke-'));
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-smoke-#'));
 const ROOT = path.join(TMP, 'workspace');
 const HOME = path.join(TMP, 'home');
 const BIN = path.join(TMP, 'bin');
@@ -44,9 +44,8 @@ if (win) {
     'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ') ELSE (', '  SET "_prog=node"', '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')',
     'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\fake-claude\\cli.mjs" %*', ''].join('\r\n'));
 } else {
-  fs.writeFileSync(path.join(BIN, 'claude'), `#!/usr/bin/env node\nimport('${pathToUrl(path.join(BIN, 'node_modules', 'fake-claude', 'cli.mjs'))}');\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(BIN, 'claude'), `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.join(BIN, 'node_modules', 'fake-claude', 'cli.mjs')).href)});\n`, { mode: 0o755 });
 }
-function pathToUrl(p) { return new URL(`file://${p}`).href; }
 
 const env = {
   ...process.env, HOME, USERPROFILE: HOME, HUB_ROOT: ROOT, HUB_AUTH: 'none', HOST: '127.0.0.1', HUB_MODE: '',
@@ -104,6 +103,14 @@ try {
     await api('/api/file', { method: 'PUT', json: { path: 'notes/ghi-chú thử.md', text: '# Xin chào\n\nTiếng Việt có dấu.\n', create: true } });
     const r = await api(`/api/file?path=${encodeURIComponent('notes/ghi-chú thử.md')}`);
     assert(String(r.text).includes('Tiếng Việt có dấu.'), 'text not saved');
+  });
+  await step('A case-only rename preserves the note and updates its directory entry', async () => {
+    const from = 'ghi-chú thử.md', to = 'Ghi-chú thử.md';
+    const result = await api('/api/fs/rename', { method: 'POST', json: { path: 'notes/' + from, name: to } });
+    assert(result.path === 'notes/' + to, 'unexpected rename result');
+    const names = fs.readdirSync(path.join(ROOT, 'notes')).map(n => n.normalize('NFC'));
+    assert(names.includes(to) && !names.includes(from), 'directory entry kept the old spelling');
+    assert(fs.readFileSync(path.join(ROOT, 'notes', to), 'utf8').includes('Tiếng Việt có dấu.'), 'note content changed');
   });
   await step('private/ and path tricks are refused', async () => {
     for (const p of ['private/secret.txt', 'papers/x\\..\\..\\private\\secret.txt', 'notes/..\\private\\secret.txt', 'notes/a:b.md', '../private/secret.txt']) {

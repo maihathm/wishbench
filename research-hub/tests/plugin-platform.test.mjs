@@ -39,7 +39,11 @@ test('malformed permissions and missing entry files stay visible and cannot be a
   await assert.rejects(pm.approve('fixture', {sha: await hashDir(dir)}), {status:400});
 });
 test('checker reads example notes and writes only to its disposable workspace', async t => {
-  const {dir, root, pm} = await setup(t);
+  const {dir, root, temp, pm} = await setup(t);
+  const target = path.join(temp, 'test-tmp'), alias = path.join(temp, 'temp-alias');
+  await fs.mkdir(target);
+  await fs.symlink(target, alias, 'junction');
+  t.mock.method(os, 'tmpdir', () => alias);
   await fs.mkdir(path.join(root, 'notes'));
   await fs.writeFile(path.join(root, 'notes', 'owner.md'), 'original');
   await write(dir, {...manifest, server:'server.mjs', permissions:['write:notes']}, `export default {async test(ctx) {

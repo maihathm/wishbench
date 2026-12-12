@@ -6,7 +6,7 @@ test('BibTeX parser handles nested braces, macros and multiple entries', () => {
   const rows = normalizeEntries(String.raw`@string{jmlr = {Journal of ML Research}}
 @article{one, title = {A {Nested} Title}, author = {Garc\'ia, Ana and Doe, Bob}, year = 2024, journal = jmlr, doi = {10.1000/xyz}}
 % comment
-@inproceedings{two, title = "Unicode café", author = {Lee, Kim}, year = {2023}}`);
+@inproceedings{two, title = "Unicode café", author = {Lee, Kim}, year = {2023}}`.replaceAll('\n', '\r\n'));
   assert.equal(rows.length, 2);
   assert.equal(rows[0].title, 'A Nested Title');
   assert.equal(rows[0].venue, 'Journal of ML Research');

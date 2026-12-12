@@ -40,3 +40,64 @@ test('wishbench restore refuses a non-empty destination', async () => {
   await assert.rejects(run(process.execPath, [CLI, 'restore', archive, dest], { env: process.env }));
   await fs.rm(tmp, { recursive: true, force: true });
 });
+
+test('backup with config restores the user profile from a separate directory', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-backup-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const profile = path.join(dir, 'profile'), ws = path.join(dir, 'projects', 'workspace');
+  await fs.mkdir(ws, { recursive: true });
+  await fs.mkdir(path.join(profile, '.config/mynas-hub'), { recursive: true });
+  await fs.writeFile(path.join(profile, '.config/mynas-hub/prefs.json'), '{}');
+  const env = { ...process.env, HUB_ROOT: ws };
+  delete env.HOME;
+  delete env.USERPROFILE;
+  env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] = profile;
+  const archive = path.join(dir, 'backup.tar.gz'), dest = path.join(dir, 'restored');
+  await run(process.execPath, [CLI, 'backup', archive, '--with-config'], { env });
+  await run(process.execPath, [CLI, 'restore', archive, dest], { env });
+  assert.equal(await fs.readFile(path.join(dest, '.config/mynas-hub/prefs.json'), 'utf8'), '{}');
+});
+
+test('demo loads its data from a checkout with URL characters and follows the Hub exit', async t => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-#demo-'));
+  t.after(() => fs.rm(repo, { recursive: true, force: true }));
+  const cli = path.join(repo, 'research-hub/bin/wishbench.mjs');
+  for (const dir of [path.dirname(cli), path.join(repo, 'examples/workspace'), path.join(repo, 'docs/screenshots/demo')]) {
+    await fs.mkdir(dir, { recursive: true });
+  }
+  await fs.copyFile(CLI, cli);
+  await fs.writeFile(path.join(repo, 'docs/screenshots/demo/data.mjs'), "export const PAPERS = [], FILES = {'example.txt':'sample'}, ACTIVITY = [];");
+  await fs.writeFile(path.join(repo, 'research-hub/server.js'), "console.log(require('node:fs').readFileSync(require('node:path').join(process.env.HUB_ROOT, 'example.txt'), 'utf8'));");
+  const { stdout } = await run(process.execPath, [cli, 'demo'], { env: { ...process.env, TMPDIR: repo, TEMP: repo, TMP: repo } });
+  assert.match(stdout, /sample/);
+  assert.ok(!(await fs.readdir(repo)).some(name => name.startsWith('wishbench-demo-')));
+});
+
+test('mynas paper returns headings and multiline notes from CRLF Markdown', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-paper-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const paper = path.join(dir, 'papers/reading');
+  await fs.mkdir(paper, { recursive: true });
+  await fs.writeFile(path.join(paper, 'meta.yaml'), 'title: Reading\r\n');
+  await fs.writeFile(path.join(paper, 'notes.md'), '## Chapter 1\r\nOne\r\nTwo\r\n');
+  const { stdout } = await run(process.execPath, [path.join(path.dirname(CLI), 'mynas.mjs'), 'paper', 'reading', '--json'],
+    { env: { ...process.env, HUB_ROOT: dir } });
+  assert.deepEqual(JSON.parse(stdout).notes, [{ head: 'Chapter 1', text: 'One\nTwo' }]);
+});
+
+test('doctor checks config permissions only where POSIX modes describe them', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-doctor-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const config = path.join(dir, '.config/mynas-hub');
+  await fs.mkdir(config, { recursive: true });
+  const env = { ...process.env, HOME: dir, USERPROFILE: dir, HUB_ROOT: dir, PORT: '0' };
+  const diagnose = async () => (await run(process.execPath, [CLI, 'doctor'], { env })).stdout;
+  if (process.platform === 'win32') {
+    assert.doesNotMatch(await diagnose(), /config folder is private/);
+  } else {
+    await fs.chmod(config, 0o755);
+    assert.match(await diagnose(), /!! config folder is private/);
+    await fs.chmod(config, 0o700);
+    assert.match(await diagnose(), /OK config folder is private/);
+  }
+});
