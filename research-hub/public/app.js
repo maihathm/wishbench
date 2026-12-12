@@ -1,6 +1,8 @@
 import { localizePlugin, pluginReviewUI, pluginApiPath } from './plugin-review.js';
 import { renderFirstRun, renderChangelog } from './firstrun.js';
 import { mountCosts } from './run-costs.js';
+import { renderBackground } from './background.js';
+import { showCliNotice } from './chat-notices.js';
 import { mountTemplates, runNotifications } from './run-workflows.js';
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
 import { paperUrl } from './paper-url.js';
@@ -518,7 +520,7 @@ function convTurns(events) {
       last.list.push({ name: String(ev.name || '').replace(/\s*✕\s*$/, ''), detail: String(ev.detail || ''), bad: /✕|bị chặn|denied|blocked/i.test(`${ev.name} ${ev.detail}`) });
     } else if (ev.t === 'changes') ensure().items.push({ k: 'changes', files: (ev.files || []).map((f) => f.path), more: ev.more || 0, ts: ev.ts });
     else if (ev.t === 'reverted') ensure().items.push({ k: 'reverted', files: ev.paths || [], more: 0, ts: ev.ts });
-    else if (ev.t === 'error') {
+    else if (ev.t === 'error' || ev.t === 'cli-error') {
       const items = ensure().items;
       const last = items.at(-1);
       if (last?.k === 'text' && last.text === ev.text) items.pop();
@@ -966,6 +968,7 @@ async function renderOverview() {
         <a class="tile kpi" href="#/chat"><div class="kh">${icon('bot')}Agent</div><b>${agentsOn.length} / ${o.agents.length}</b>${bar(pct(agentsOn.length, o.agents.length || 1), 101)}<small>${runningJobs ? `${runningJobs} ${__("việc đang chạy")}` : __("Đang rảnh")}</small></a>
       </section>
 
+      <p class="small"><a href="#/background">${__("Hoạt động nền")} →</a></p>
       <section class="bento">
         <div class="span2 stack">
         ${researchTile(o.research)}
@@ -2106,6 +2109,8 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
 const CHAT_EMPTY = `<div class="chatempty" id="cempty"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg><b>${__("Hỏi agent ở PC lab")}</b><span class="small muted">${__("Tóm tắt paper, thêm paper từ link, đọc ảnh chụp bảng/hình, viết nháp blog… Dán ảnh bằng Ctrl+V, hoặc kéo thả ảnh và file (PDF, CSV…) vào đây.")}</span></div>`;
 function mountChat(el, { chatId = null, context = '', contextLabel = '', title = '', onCreate, onEvent, onNew, preload = null } = {}) {
   const agents = Object.entries(status.agents || {});
+  const rehearsalHelp = __("Khi lượt chạy kết thúc, Hub cất thay đổi của các file được theo dõi. Xem từng thay đổi trong chat rồi chọn Áp dụng hoặc Bỏ.");
+  let rehearsalRun = false;
   el.classList.add('chat');
   el.dataset.drop = __("Thả ảnh hoặc file vào đây");
   el.innerHTML = `
@@ -2121,10 +2126,11 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       <button class="ghost small" id="sumChat" title="${esc(__("Agent tóm tắt cuộc chat, lưu vào ghi chú và đề xuất ghi nhớ"))}" hidden>${__("📝 Tóm tắt & lưu")}</button>
       <button class="ghost small" id="newChat" title="${esc(__("Bắt đầu cuộc trò chuyện mới"))}">${icon('plus')} ${__("Mới")}</button></div>
     </div>
+    <div class="small sumbar" id="rehearsalRun" hidden><b>${__("Diễn tập")}</b> · ${esc(rehearsalHelp)}</div>
     <div class="small sumbar" id="sumInfo" hidden></div>
     <div class="msgwrap"><div class="msgs" id="msgs">${CHAT_EMPTY}</div><button type="button" class="tobottom" id="tobottom" hidden aria-label="${esc(__("Xuống cuối"))}">↓</button></div>
     <div class="qwrap" id="qwrap" hidden></div>
-    <p class="small muted" id="rehearsalWarning" hidden>${__("Thay đổi từ bên ngoài Wishbench trong lúc diễn tập có thể bị cất cùng thay đổi của agent.")}</p>
+    <p class="small muted" id="rehearsalWarning" hidden>${esc(rehearsalHelp)} ${__("Thay đổi từ bên ngoài Wishbench trong lúc diễn tập có thể bị cất cùng thay đổi của agent.")}</p>
     <div class="composer" id="composer">
       <div class="promptmenu" id="promptmenu" hidden></div>
       <div class="atts" id="atts" hidden></div>
@@ -2132,7 +2138,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       <div class="crow">
         <label class="iconbtn" title="${esc(__("Đính kèm ảnh"))}" aria-label="${esc(__("Đính kèm ảnh"))}">${icon('image')}<input type="file" id="imgIn" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label>
         <label class="iconbtn" title="${esc(__("Đính kèm file (PDF, CSV, mã, văn bản…; tối đa 4 file, 25 MB mỗi file)"))}" aria-label="${esc(__("Đính kèm file"))}">${icon('clip')}<input type="file" id="fileIn" multiple hidden></label>
-        <button type="button" class="small ghost rehbtn" id="rehearse" aria-pressed="false" title="${esc(__("Diễn tập: agent làm như thật, xong Hub cất các thay đổi file lại để bạn xem rồi chọn Áp dụng hoặc Bỏ"))}">${__("Diễn tập")}</button>
+        <button type="button" class="small ghost rehbtn" id="rehearse" aria-pressed="false" aria-describedby="rehearsalWarning" title="${esc(rehearsalHelp)}">${__("Diễn tập")}</button>
         <span class="grow faint small">${__("Rớt mạng thì agent vẫn chạy tiếp ở PC lab.")}</span>
         <button id="stop" class="small" hidden>${__("Dừng")}</button>
         <button class="primary sendbtn" id="send" aria-label="${esc(__("Gửi"))}">${icon('send')}</button>
@@ -2225,6 +2231,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
 
   const setRunning = (r) => {
     isRunning = r;
+    $('#rehearsalRun', el).hidden = !(r && rehearsalRun);
     $('#dot', el).className = `dot ${r ? 'run' : ''}`;
     $('#state', el).textContent = r ? __("Agent đang làm việc…") : __("Sẵn sàng");
     $('#stop', el).hidden = !r;
@@ -2293,7 +2300,8 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
   function add(ev, replay = false) {
     const stick = !replay && atBottom();
     $('#cempty', el)?.remove();
-    if (ev.t === 'user') { $('#agentSel', el).disabled = true; msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${(ev.images || []).length ? `<div class="mimgs">${ev.images.map((n) => `<a href="/api/chats/${chatId}/images/${n}" target="_blank" rel="noopener"><img src="/api/chats/${chatId}/images/${n}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy"></a>`).join('')}</div>` : ''}${fileChips(chatId, ev.files)}${esc(ev.text)}${chatId && ev.n != null ? `<div class="mact"><button type="button" class="ghost small" data-branch="${ev.n}" title="${esc(__("Mở cuộc chat mới từ trước tin nhắn này, điền sẵn tin để sửa; cuộc cũ giữ nguyên"))}">${__("Sửa và thử lại")}</button><button type="button" class="ghost small" data-rewind="${ev.n}" title="${esc(__("Như rẽ nhánh, và hoàn tác các file agent đã đổi từ lượt này trở đi"))}">↶ ${__("Tua lại")}</button></div>` : ''}</div>`); }
+    if (ev.t === 'user') { rehearsalRun = !!ev.rehearse; $('#agentSel', el).disabled = true; msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${(ev.images || []).length ? `<div class="mimgs">${ev.images.map((n) => `<a href="/api/chats/${chatId}/images/${n}" target="_blank" rel="noopener"><img src="/api/chats/${chatId}/images/${n}" alt="${esc(__("Ảnh đính kèm"))}" loading="lazy"></a>`).join('')}</div>` : ''}${fileChips(chatId, ev.files)}${esc(ev.text)}${chatId && ev.n != null ? `<div class="mact"><button type="button" class="ghost small" data-branch="${ev.n}" title="${esc(__("Mở cuộc chat mới từ trước tin nhắn này, điền sẵn tin để sửa; cuộc cũ giữ nguyên"))}">${__("Sửa và thử lại")}</button><button type="button" class="ghost small" data-rewind="${ev.n}" title="${esc(__("Như rẽ nhánh, và hoàn tác các file agent đã đổi từ lượt này trở đi"))}">↶ ${__("Tua lại")}</button></div>` : ''}</div>`); }
+    else if (ev.t === 'cli-notice') showCliNotice(msgs, ev.text, __);
     else if (ev.t === 'text') {
       hasAnswer = true;
       const last = msgs.lastElementChild;
@@ -2313,7 +2321,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       $('.tlist', box).insertAdjacentHTML('beforeend', `<div class="tool ${bad ? 'bad' : ''}"><span class="tname">${esc(nm)}</span><span class="ellipsis">${esc(ev.detail)}</span></div>`);
       $('summary', box).innerHTML = `<span class="tico">⚙</span><b>${box.dataset.n} ${__("bước")}</b>${+box.dataset.bad ? ` <span class="errtext">${__("· {0} bị chặn", [box.dataset.bad])}</span>` : ''}<span class="ellipsis muted">· ${esc(nm)} ${esc(ev.detail)}</span>`;
     }
-    else if (ev.t === 'error') {
+    else if (ev.t === 'error' || ev.t === 'cli-error') {
       const last = msgs.lastElementChild;
       if (last?.classList.contains('ai') && last.dataset.raw === ev.text) last.remove();
       const lim = /usage limit|rate.?limit|hit your limit|limit reached|quota|too many requests|\b429\b|overloaded/i.test(ev.text || '');
@@ -2328,6 +2336,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       const ST = { A: __("mới"), M: __("sửa"), D: __("xóa") };
       msgs.insertAdjacentHTML('beforeend', `<div class="chg reh" data-b="${esc(ev.before)}" data-a="${esc(ev.after)}"><div class="row" style="width:100%"><span class="pill warn">${__("Diễn tập")}</span><span class="grow">${__("Đã cất thay đổi của {0} file", [(ev.stashed || ev.files).length])}</span>
         <span class="rehact"><button type="button" class="small primary" data-reh="apply">${__("Áp dụng")}</button><button type="button" class="small ghost" data-reh="discard">${__("Bỏ")}</button></span></div>
+        <div class="small muted">${esc(rehearsalHelp)}</div>
         <div class="rfiles">${ev.files.map((f) => `<div class="rfile"><div class="row"><span class="pill">${ST[f.status] || esc(f.status)}</span><code class="grow ellipsis">${esc(f.path)}</code><button type="button" class="small ghost" data-rshow="${esc(f.path)}">${__("Xem")}</button></div><div class="tdiff" hidden></div></div>`).join('')}</div>
         ${ev.uncovered?.length ? `<p class="small">${__("Không được cất, vẫn còn trên đĩa:")} ${ev.uncovered.map(esc).join(', ')}</p>` : ''}
         ${ev.removed?.length ? `<p class="small">${__("Không được cất, đã bị xóa:")} ${ev.removed.map(esc).join(', ')}</p>` : ''}
@@ -2425,7 +2434,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
   }
 
   async function open(id) {
-    chatId = id; count = 0; msgs.innerHTML = id ? '' : CHAT_EMPTY;
+    rehearsalRun = false; chatId = id; count = 0; msgs.innerHTML = id ? '' : CHAT_EMPTY;
     tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, usd: 0, est: false, turns: 0 }; drawTot();
     hasAnswer = false; showSummary(null); runModel = null; runEffort = null; qEdit = null; setQueue({ queue: [] });
     if (!id) { $('#agentSel', el).disabled = false; curAgent = $('#agentSel', el).value; setRunning(false); picker.load(curAgent, preferredModelFor(curAgent)); return; }
@@ -2848,6 +2857,7 @@ function diffHtml(a, b) {
 }
 const outTabs = (on) => `<div class="tabs" style="margin-top:0">${[['shares', __("Link chia sẻ artifact")], ...(status.publish ? [['publish', __("Xuất bản web")]] : []), ['activity', __("Nhật ký")]].map(([k, t]) => `<a class="tab" href="#/${k}" aria-selected="${k === on}">${t}</a>`).join('')}</div>`;
 async function renderShares() {
+  const current = alive();
   view.innerHTML = outTabs('shares') + `
     <div class="card" style="margin-bottom:12px">
       <div class="row" style="margin-bottom:6px"><b class="grow">${__("Tạo link chia sẻ")}</b>
@@ -2868,9 +2878,10 @@ async function renderShares() {
         <input id="maxv" placeholder="${esc(__("Giới hạn lượt xem"))}" inputmode="numeric" style="width:150px">
         <label class="small row" title="${esc(__("Người có link và mật khẩu sửa được file .md/.html; mỗi lần lưu thành một phiên bản"))}"><input type="checkbox" id="ledit"> ${__("Cho người xem sửa")}</label>
         <label class="small row" title="${esc(__("Người có link và mật khẩu góp ý cạnh từng đoạn của file .md (vd. thầy nhận xét bản nháp)"))}"><input type="checkbox" id="lcomm"> ${__("Cho góp ý")}</label>
-        <button class="primary" id="mk">${__("Tạo link")}</button>
+        <button class="primary" id="mk" disabled>${__("Tạo link")}</button>
         <a id="pv" target="_blank" rel="noopener"><button type="button">${__("Xem trước")}</button></a>
       </div>
+      <p class="small errtext" id="shareOffline" role="status" hidden>${__("Hub không kết nối được dịch vụ chia sẻ. Khởi động dịch vụ rồi thử lại.")} <button type="button" class="small ghost" id="shareRetry">${__("Thử lại")}</button></p>
       <div class="err" id="serr"></div>
       <div id="newLink"></div>
     </div>
@@ -2909,6 +2920,10 @@ async function renderShares() {
   async function load() {
     try {
       [data, accData] = await Promise.all([api('/api/shares'), api('/api/shares/access').catch(() => [])]);
+      if (!current()) return;
+      $('#shareOffline').hidden = data.reachable;
+      $('#mk').disabled = !data.reachable;
+      if (!data.reachable) $('#newLink').replaceChildren();
       const cur = $('#art').value;
       $('#art').innerHTML = data.artifacts.length
         ? data.artifacts.map((a) => `<option value="${esc(a.path)}">${esc(a.path)} · ${a.kind === 'folder' ? __("thư mục") : a.kind.toUpperCase()}${a.kind === 'folder' ? '' : ` · ${fsize(a.size)}`}</option>`).join('')
@@ -2928,7 +2943,7 @@ async function renderShares() {
             ${accOf(l).length ? `<button type="button" class="small ghost laccbtn" data-lacct="${esc(l.token.slice(0, 6))}" aria-expanded="${openAcc.has(l.token.slice(0, 6))}"><span class="lchev">${openAcc.has(l.token.slice(0, 6)) ? '▾' : '▸'}</span> ${__("Lượt truy cập gần đây")} (${accOf(l).length}${accOf(l).length > 10 ? __(", hiện 10") : ''})</button>
               <div class="list lacc" data-lacc="${esc(l.token.slice(0, 6))}" ${openAcc.has(l.token.slice(0, 6)) ? '' : 'hidden'}>${laccRows(l)}</div>` : ''}
           </div>
-          ${l.state === 'active' ? `<button class="small" data-copy="${esc(l.url)}">${__("Chép link")}</button><button class="small" data-revoke="${esc(l.token)}">${__("Thu hồi")}</button>` : ''}
+          ${l.state === 'active' ? `<button class="small" data-copy="${esc(l.url)}" ${data.reachable ? '' : 'disabled'}>${__("Chép link")}</button><button class="small" data-revoke="${esc(l.token)}">${__("Thu hồi")}</button>` : ''}
         </div>`;
       const live = data.links.filter((l) => l.state === 'active'), gone = data.links.filter((l) => l.state !== 'active');
       $('#links').innerHTML = data.links.length
@@ -2945,8 +2960,9 @@ async function renderShares() {
         : __("<option value=\"\">Chưa có file .md/.html</option>");
       if (vcur && eds.some((a) => a.path === vcur)) vsel.value = vcur;
       paintAcc();
-    } catch (e) { serr(e.message); }
+    } catch (e) { if (current()) serr(e.message); }
   }
+  $('#shareRetry').onclick = load;
   $('#art').onchange = updPreview;
   // Lượt truy cập: thu gọn mặc định, mở ra thì hiện 10 dòng mới nhất, bấm thêm để xem tiếp.
   let accData = [], accShown = 10;
@@ -3035,9 +3051,9 @@ async function renderShares() {
     if (comments && !/\.md$/i.test(artifact)) return serr(__("Chỉ nhận góp ý trên file .md"));
     try {
       const l = await api('/api/shares/links', { method: 'POST', json: { artifact, title: $('#ltitle').value.trim(), expiresDays: $('#days').value, password: pw, maxViews: mv, editable, comments } });
-      $('#newLink').innerHTML = `<div class="agentline" style="margin:10px 0 0">${__("Link mới: <code style=\"overflow-wrap:anywhere\">{0}</code>", [esc(l.url)])} <button class="small" data-copy="${esc(l.url)}">${__("Chép")}</button></div>`;
+      $('#newLink').innerHTML = `<div class="agentline" style="margin:10px 0 0">${__("Link mới: <code style=\"overflow-wrap:anywhere\">{0}</code>", [esc(l.url)])} <button class="small" data-copy="${esc(l.url)}" ${data.reachable ? '' : 'disabled'}>${__("Chép")}</button></div>`;
       $('#pw').value = ''; $('#maxv').value = ''; serr(''); load();
-    } catch (e) { serr(e.message); }
+    } catch (e) { if (current()) { serr(e.message); if (e.status === 503) await load(); } }
   };
   view.onclick = async (e) => {
     const lt = e.target.closest('[data-lacct]');
@@ -3669,16 +3685,27 @@ async function renderFiles(rel) {
   let ui = { view: 'grid', q: '' };
   try { ui = { ...ui, ...JSON.parse(localStorage.getItem('fx') || '{}') }; } catch {}
   const saveUi = () => { try { localStorage.setItem('fx', JSON.stringify({ view: ui.view })); } catch {} };
+  const breadcrumb = (dir, roots = []) => {
+    const crumbs = ['', ...(dir ? dir.split('/') : [])];
+    return `<nav class="crumbs" aria-label="${esc(__("Đường dẫn"))}">${crumbs.map((c, i) => {
+      const label = i === 1 ? roots.find(([k]) => k === c)?.[1] || c : c;
+      return `<a href="${fileHash(crumbs.slice(1, i + 1).join('/'))}">${i ? esc(label) : 'Wishbench'}</a>`;
+    }).join('<span>›</span>')}</nav>`;
+  };
   let d;
-  try { d = await api(`/api/fs?path=${encodeURIComponent(rel || '')}`); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  try { d = await api(`/api/fs?path=${encodeURIComponent(rel || '')}`); }
+  catch (e) {
+    if (!live()) return;
+    const parent = (rel || '').split('/').slice(0, -1).join('/');
+    view.innerHTML = `<section class="card"><div class="wtool">${breadcrumb(rel)}</div><div class="empty">${esc(e.message)}<p><a href="${fileHash(parent)}">${__("Lên thư mục cha")}</a></p></div></section>`;
+    return;
+  }
   if (!live()) return;
   for (const e of d.entries || []) if (e.label) e.label = trServer(e.label);
   if (d.roots) d.roots = d.roots.map(([k, l]) => [k, trServer(l)]);
   const dir = d.type === 'dir' ? d.path : d.dir;
   const selected = d.type === 'file' ? d.path : null;
   const join = (n) => (dir ? `${dir}/${n}` : n);
-  const crumbs = ['', ...(dir ? dir.split('/') : [])];
-  const labelOf = (n) => d.roots.find(([k]) => k === n)?.[1];
   const canCreate = !!d.writable;
   const reload = (p = dir) => { const h = fileHash(p); if (location.hash === h) route(); else location.hash = h; };
   view.innerHTML = `<div class="win" id="win">
@@ -3686,7 +3713,7 @@ async function renderFiles(rel) {
     <div class="wtool">
       <button class="iconbtn" id="fback" title="${esc(__("Lùi"))}" aria-label="${esc(__("Lùi"))}">‹</button><button class="iconbtn" id="ffwd" title="${esc(__("Tới"))}" aria-label="${esc(__("Tới"))}">›</button>
       <button class="iconbtn" id="fup" title="${esc(__("Lên thư mục cha"))}" aria-label="${esc(__("Lên"))}" ${dir ? '' : 'disabled'}>↑</button>
-      <nav class="crumbs" aria-label="${esc(__("Đường dẫn"))}">${crumbs.map((c, i) => { const p = crumbs.slice(1, i + 1).join('/'); return `<a href="${fileHash(p)}">${i === 0 ? 'Wishbench' : esc(i === 1 ? labelOf(c) || c : c)}</a>`; }).join('<span>›</span>')}</nav>
+      ${breadcrumb(dir, d.roots)}
       <input id="fq" type="search" placeholder="${esc(__("Tìm trong thư mục"))}" value="">
       <div class="seg"><button id="vgrid" aria-pressed="${ui.view === 'grid'}" title="${esc(__("Lưới"))}">▦</button><button id="vlist" aria-pressed="${ui.view === 'list'}" title="${esc(__("Danh sách"))}">☰</button></div>
       ${canCreate ? `<button id="fnew" class="small">${icon('plus')} ${__("Tạo file")}</button><button id="fmkdir" class="small">${icon('folder')} ${__("Thư mục mới")}</button><button id="fup2" class="small">${__("Tải lên")}</button><input type="file" id="fupin" multiple hidden>` : dir ? __("<span class=\"small muted\" title=\"research/ do server khác đẩy sang; memory/ duyệt ở trang Memory\">Chỉ đọc</span>") : ''}
@@ -4567,6 +4594,7 @@ async function route() {
   window.scrollTo(0, 0);
   if (parts[0] === 'p' && parts[1]) return renderPaper(decodeURIComponent(parts[1]));
   if (parts[0] === 'chat') return renderChat(parts[1] || null);
+  if (parts[0] === 'background') return renderBackground({ view, api, __, esc, fmtTime, trServer, live: alive(), every, cleanup, openPalette, status: () => status });
   if (parts[0] === 'changelog') return renderChangelog({ view, live: alive(), api, md, ui, __, prefs: appearance.value(), save: saveAppearance });
   if (parts[0] === 'activity') return renderActivity();
   if (parts[0] === 'tasks') return parts[1] === 'routines' ? renderRoutines() : parts[1] ? renderTaskDetail(parts[1]) : renderTasks();

@@ -77,14 +77,22 @@ async function demo() {
   await fsp.writeFile(path.join(ws, 'activity.log'), demo.ACTIVITY.map((x) => x.join(' | ')).join('\n') + '\n');
   const home = path.join(tmp, 'home'); await fsp.mkdir(path.join(home, '.config'), { recursive: true });
   const port = Number(value('port') || process.env.PORT || 8787); const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), HUB_ROOT: ws, HUB_AUTH: 'none', HOST: '127.0.0.1', PORT: String(port), SHADOW_GIT: path.join(home, '.config', 'mynas-hub', 'shadow.git') };
-  const child = spawn(process.execPath, ['server.js'], { cwd: APP, env, stdio: 'inherit' });
-  const stop = () => child.kill();
+  const sharePort = port + 1;
+  const shareUrl = `http://127.0.0.1:${sharePort}`;
+  const children = [
+    spawn(process.execPath, ['server.js'], { cwd: path.join(REPO, 'share-service'), env: { ...env, PORT: String(sharePort) }, stdio: 'inherit' }),
+    spawn(process.execPath, ['server.js'], { cwd: APP, env: { ...env, SHARE_BASE_URL: shareUrl, SHARE_INTERNAL_URL: shareUrl }, stdio: 'inherit' }),
+  ];
+  const closed = children.map(child => once(child, 'close'));
+  const stop = () => children.forEach(child => child.kill());
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
   try {
     say(`Demo running at http://127.0.0.1:${port}`);
-    const [code] = await once(child, 'close');
+    const [code] = await Promise.race(closed);
     process.exitCode = code ?? 0;
   } finally {
+    stop();
+    await Promise.allSettled(closed);
     process.off('SIGINT', stop); process.off('SIGTERM', stop);
     await fsp.rm(tmp, { recursive: true, force: true, maxRetries: 3 });
   }

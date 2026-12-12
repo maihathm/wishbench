@@ -3,6 +3,7 @@
 // trên Windows là shim claude.cmd kiểu npm (kiểm tra đường chạy shim không qua shell).
 //   node tests/smoke.mjs
 import fs from 'node:fs';
+import { once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
@@ -27,6 +28,7 @@ fs.mkdirSync(HOME, { recursive: true });
 
 // Agent giả: in luồng stream-json như Claude Code và sửa một file để kiểm tra snapshot.
 const fake = `import fs from 'node:fs';
+import { once } from 'node:events';
 if (process.argv.includes('--version')) { console.log('9.9.9 (Claude Code)'); process.exit(0); }
 let input = ''; try { input = fs.readFileSync(0, 'utf8'); } catch {}
 fs.appendFileSync('notes/smoke-agent.md', 'agent was here\\n');
@@ -144,6 +146,18 @@ try {
   await step('Share service serves robots.txt', async () => {
     const r = await fetch(`http://127.0.0.1:${SPORT}/robots.txt`);
     assert(r.ok, `status ${r.status}`);
+  });
+  await step('An offline share service cannot issue a dead link', async () => {
+    const before = await api('/api/shares');
+    assert(before.reachable, 'share service should be online');
+    const closed = once(share, 'close');
+    share.kill();
+    await closed;
+    const offline = await api('/api/shares');
+    assert(offline.reachable === false, 'missing offline status');
+    const r = await fetch(HUB + '/api/shares/links', { method: 'POST', headers: { 'x-hub': '1', 'content-type': 'application/json' }, body: JSON.stringify({ artifact: 'sample.md' }) });
+    assert(r.status === 503, 'link creation should report an unavailable service');
+    assert((await api('/api/shares')).links.length === before.links.length, 'a dead link was persisted');
   });
   await step('mynas CLI lists papers', async () => {
     const out = execFileSync(process.execPath, [path.join(HUB_DIR, 'bin', 'mynas.mjs'), 'papers'], { env, encoding: 'utf8', timeout: 20000 });
