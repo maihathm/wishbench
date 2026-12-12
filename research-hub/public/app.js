@@ -1,3 +1,4 @@
+import { serverTranslator } from './server-text.js';
 import { localizePlugin, pluginReviewUI, pluginApiPath } from './plugin-review.js';
 import { renderFirstRun, renderChangelog } from './firstrun.js';
 import { writeBibtex } from './bibtex.js';
@@ -39,29 +40,12 @@ if (LANG !== 'vi') [DICT_EN, DICT] = await Promise.all([loadDict('en'), LANG ===
 document.documentElement.lang = LANG;
 const PLURAL = new Intl.PluralRules(LOCALE);
 function __(key, vars) {
-  let s = DICT[key] ?? DICT_EN[key] ?? key;
+  let s = Object.hasOwn(DICT, key) ? DICT[key] : Object.hasOwn(DICT_EN, key) ? DICT_EN[key] : key;
   if (s && typeof s === 'object') s = s[PLURAL.select(Number(vars?.[0]) || 0)] ?? s.other;
   return vars ? String(s).replace(/\{(\d+)\}/g, (m, i) => vars[i] ?? '') : s;
 }
 // Lỗi từ server (tiếng Việt) -> ngôn ngữ đang dùng; khớp cả mẫu có {0}.
-let ERR_PATTERNS = null;
-function trServer(msg) {
-  if (LANG === 'vi' || !msg) return msg;
-  const direct = DICT[msg] ?? DICT_EN[msg];
-  if (typeof direct === 'string') return direct;
-  if (!ERR_PATTERNS) {
-    ERR_PATTERNS = Object.keys({ ...DICT_EN, ...DICT }).filter((k) => /\{\d+\}/.test(k)).map((k) => {
-      const order = [];
-      const re = new RegExp('^' + k.split(/(\{\d+\})/).map((part) => { const m = /^\{(\d+)\}$/.exec(part); if (m) { order.push(+m[1]); return '([\\s\\S]+?)'; } return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('') + '$');
-      return { k, re, order };
-    });
-  }
-  for (const p of ERR_PATTERNS) {
-    const m = p.re.exec(msg);
-    if (m) { const vars = []; p.order.forEach((idx, j) => { vars[idx] = trServer(m[j + 1]); }); return __(p.k, vars); }
-  }
-  return msg;
-}
+const trServer = serverTranslator(LANG === 'vi' ? null : { ...DICT_EN, ...DICT }, __);
 async function setLang(l) {
   if (!LANGS[l] || l === LANG) return;
   try { localStorage.setItem('hub.lang', l); } catch {}
@@ -1019,7 +1003,7 @@ async function renderOverview() {
 
         <div class="tile span4">
           <h3>${icon('pulse')} ${__("Hoạt động")}</h3>
-          ${o.activity.map((a) => `<div class="actline"><span class="small muted">${ago(a.ts)}</span><span class="who">${esc(a.who)}</span><span class="grow ellipsis" title="${esc(a.msg)}">${esc(a.msg)}</span></div>`).join('') || __("<p class=\"muted small\">Chưa có.</p>")}
+          ${o.activity.map((a) => `<div class="actline"><span class="small muted">${ago(a.ts)}</span><span class="who">${esc(a.who === 'Bạn' ? __(a.who) : a.who)}</span><span class="grow ellipsis" title="${esc(trServer(a.msg))}">${esc(trServer(a.msg))}</span></div>`).join('') || __("<p class=\"muted small\">Chưa có.</p>")}
           <a class="small more" href="#/activity">${__("Xem tất cả")}</a>
         </div>
 
@@ -1104,7 +1088,7 @@ function attentionTile(items) {
   if (!items?.length) return `<div class="tile span4 attn calm" id="attn">${icon('check')}<span class="grow"><b>${__("Không có gì chờ bạn.")}</b> <span class="small muted">${__("Câu hỏi của researcher, việc agent cần xem, đề xuất chờ duyệt sẽ hiện ở đây.")}</span></span></div>`;
   const act = items.filter((i) => i.level === 'act').length;
   return `<div class="tile span4 attn" id="attn">
-    <h3>${icon('alert')} ${__("Đang chờ bạn")} <span class="small muted">${act ? `${act} ${__("việc cần bạn")}` : ''}</span></h3>
+    <h3>${icon('alert')} ${__("Đang chờ bạn")} <span class="small muted">${act ? __("{0} việc cần bạn", [act]) : ''}</span></h3>
     <div class="attlist">${items.slice(0, 12).map((i) => `<div class="attit lv-${i.level}">
       <span class="attic">${icon(ATT_ICON[i.kind] || 'alert')}</span>
       <a class="grow" href="${esc(i.href)}"><b class="clamp2" title="${esc(i.title)}">${esc(i.title)}</b>${i.sub ? `<span class="small muted clamp2">${esc(i.sub)}</span>` : ''}</a>
@@ -2755,7 +2739,7 @@ async function renderActivity() {
   const today = dstr(Date.now()), yday = dstr(Date.now() - 86400000);
   const hm = (ts) => { const d = new Date(ts); return Number.isNaN(+d) ? String(ts) : d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }); };
   const dayLabel = (d) => d === today ? __("Hôm nay") : d === yday ? __("Hôm qua") : new Date(`${d}T12:00`).toLocaleDateString(LOCALE, { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
-  const row = (x, full) => `<div class="act"><span class="muted">${esc(full ? fmtTime(x.ts) : hm(x.ts))}</span><span>${esc(x.who)}</span><span>${esc(x.msg)}</span></div>`;
+  const row = (x, full) => `<div class="act"><span class="muted">${esc(full ? fmtTime(x.ts) : hm(x.ts))}</span><span>${esc(x.who === 'Bạn' ? __(x.who) : x.who)}</span><span>${esc(trServer(x.msg))}</span></div>`;
   const PAGE = 100, DAYS_MAX = 14;
   let days = [], sig = '', open = null, allDays = false;
   const cache = new Map(), shown = new Map();
@@ -4053,7 +4037,7 @@ async function renderMemory() {
   let m;
   try { m = await api('/api/memory'); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (!live()) return;
-  const T = m.types;
+  const T = Object.fromEntries(Object.entries(m.types).map(([key, label]) => [key, __(label)]));
   const form = (x = {}, id = 'mf') => `<form class="card mform" id="${id}">
       <div class="row"><input name="name" class="grow" placeholder="${esc(__("Tên ngắn, ví dụ: Hướng nghiên cứu chính"))}" value="${esc(x.name || '')}" required>
         <select name="type">${Object.entries(T).map(([k, t]) => `<option value="${k}" ${x.type === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -4103,7 +4087,7 @@ async function renderMemory() {
     $('#mhfname').textContent = hSlug ? __("Chỉ “{0}”", [nameOf(hSlug)]) : '';
     $('#mhlist').innerHTML = L.length ? `<div class="list">${L.slice(0, hShown).map((e) => `<div class="mhrow" data-hid="${esc(e.id)}">
         <div class="row"><span class="small muted">${esc(fmtTime(e.ts))}</span><span class="pill ${e.action === 'remove' ? 'bad' : e.action === 'undo' ? 'warn' : ''}">${MH_ACT[e.action] || esc(e.action)}</span>
-          <b class="grow ellipsis">${esc(nameOf(e.slug))}</b><span class="small muted">${esc(e.by || '')}</span>
+          <b class="grow ellipsis">${esc(nameOf(e.slug))}</b><span class="small muted">${esc(e.by === 'Bạn' ? __(e.by) : e.by || '')}</span>
           <button type="button" class="ghost small" data-mhdiff>${__("Thay đổi")}</button>
           ${e.undone ? `<span class="small muted">${__("đã hoàn tác")}</span>` : e.action !== 'undo' ? `<button type="button" class="small" data-mhundo>${icon('undo')} ${__("Hoàn tác")}</button>` : ''}</div>
         ${e.source ? `<div class="small faint">${__("Nguồn:")} ${srcLink(e.source)}</div>` : ''}
@@ -4185,7 +4169,7 @@ const PSTATUS = { ok: [__("Đang bật"), 'ok'], disabled: [__("Đã tắt"), ''
 let pluginCache = null;
 async function loadPluginNav() {
   try { pluginCache = await api('/api/plugins'); } catch { return; }
-  pluginCache.installed = pluginCache.installed.map(p => localizePlugin(p, LANG));
+  pluginCache.installed = pluginCache.installed.map(p => localizePlugin(p, LANG, __));
   const nav = document.querySelector('.top nav');
   nav.querySelectorAll('[data-plugin]').forEach((a) => a.remove());
   const anchor = nav.querySelector('[data-nav="plugins"]');
@@ -4223,8 +4207,8 @@ async function renderPlugins() {
     const label = key.startsWith('write:') ? __("Đọc và ghi {0}", [(areas[key.slice(6)] || key.slice(6)) + '/']) : trServer(d.perms[key]) || key;
     return `<span class="pill ${key === 'net' || key.startsWith('write:') ? 'warn' : ''}" title="${esc(key)}">${esc(label)}</span>`;
   };
-  d.installed = d.installed.map(p => localizePlugin(p, LANG));
-  d.proposed = d.proposed.map(p => localizePlugin(p, LANG));
+  d.installed = d.installed.map(p => localizePlugin(p, LANG, __));
+  d.proposed = d.proposed.map(p => localizePlugin(p, LANG, __));
   view.innerHTML = `
     <div class="plugin-filters"><input type="search" id="pluginSearch" aria-label="${__("Tìm tiện ích")}" placeholder="${__("Tìm tiện ích")}"><select id="pluginFilter" aria-label="${__("Lọc tiện ích")}"><option value="">${__("Tất cả")}</option><option value="prop">${__("Đang chờ duyệt")}</option><option value="inst">${__("Đã cài")}</option><option value="mkt">${__("Chợ plugin")}</option></select></div>
     <p id="pluginEmpty" class="muted small" hidden>${__("Không có tiện ích phù hợp")}</p>
@@ -4299,8 +4283,8 @@ async function renderPlugins() {
     let m;
     try { m = await api(`/api/market${fresh ? '?fresh=1' : ''}`); } catch (e) { box.innerHTML = `<div class="empty small">${esc(e.message)}</div>`; return; }
     if (!box.isConnected) return;
-    m.plugins = m.plugins.map(p => localizePlugin(p, LANG));
-    const errs = m.errors.map((x) => `<p class="small errtext">${__("Không tải được chợ {0}: {1}", [esc(x.market), esc(x.error)])}</p>`).join('');
+    m.plugins = m.plugins.map(p => localizePlugin(p, LANG, __));
+    const errs = m.errors.map((x) => `<p class="small errtext">${__("Không tải được chợ {0}: {1}", [esc(x.market), esc(trServer(x.error))])}</p>`).join('');
     if (!m.markets.length) { box.innerHTML = `<div class="empty small">${__("Chợ đang tắt (HUB_PLUGIN_MARKETS=off).")}</div>`; return; }
     box.innerHTML = errs + (m.plugins.length ? m.plugins.map((p) => `
       <div class="card pcard mcard" data-mkt="${esc(p.id)}">

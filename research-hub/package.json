@@ -23,6 +23,7 @@
     "yaml": "^2.8.0"
   },
   "devDependencies": {
+    "acorn": "^8.19.2",
     "playwright": "^1.65.2"
   }
 }

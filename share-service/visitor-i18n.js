@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 
 const languages = ['en', 'vi', 'zh-CN', 'ja', 'ko', 'es'];
-const dictionaries = new Map();
+const locales = new Map();
 
 export function visitorI18n(header = '') {
   const ranges = new Map();
@@ -18,10 +18,16 @@ export function visitorI18n(header = '') {
     return { lang, ...range };
   }).filter(r => r.weight > 0).sort((a, b) => b.weight - a.weight || a.order - b.order);
   const lang = ranked[0]?.lang ?? 'en';
-  if (lang !== 'vi' && !dictionaries.has(lang)) {
-    const file = new URL(`../research-hub/public/i18n/${lang}.json`, import.meta.url);
-    dictionaries.set(lang, JSON.parse(readFileSync(file, 'utf8')));
+  if (locales.has(lang)) return locales.get(lang);
+  const file = new URL(`../research-hub/public/i18n/${lang}.json`, import.meta.url);
+  const dict = lang === 'vi' ? null : JSON.parse(readFileSync(file, 'utf8'));
+  const plural = new Intl.PluralRules(lang);
+  function __(key, vars) {
+    let text = dict && Object.hasOwn(dict, key) ? dict[key] : key;
+    if (typeof text === 'object') text = text[plural.select(Number(vars?.[0]))] ?? text.other;
+    return vars ? text.replace(/\{(\d+)\}/g, (match, i) => vars[i] ?? match) : text;
   }
-  const dict = dictionaries.get(lang);
-  return { lang, __: (key, vars) => (dict?.[key] ?? key).replace(/\{(\d+)\}/g, (match, i) => vars?.[i] ?? match) };
+  const locale = { lang, dictionary: dict, __ };
+  locales.set(lang, locale);
+  return locale;
 }

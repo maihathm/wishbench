@@ -1,5 +1,6 @@
 // Wishbench: thư viện paper + chat với agent local.
 // Dữ liệu là file thường trong HUB_ROOT (mặc định: thư mục Wishbench), web chỉ đọc/ghi các file đó.
+import { serverTranslator } from './public/server-text.js';
 import { fileVersion } from './core/file-version.mjs';
 import { slugify } from './public/text.js';
 import express from 'express';
@@ -91,7 +92,7 @@ const JOB_TIMEOUT_MS = 30 * 60 * 1000;
 const AUTH_MODE = (() => {
   const m = String(process.env.HUB_AUTH || '').trim().toLowerCase();
   if (!m) return OWNER ? 'tailscale' : 'password';
-  if (!['tailscale', 'password', 'none'].includes(m)) { console.error(`HUB_AUTH="${m}" không hợp lệ (tailscale | password | none)`); process.exit(1); }
+  if (!['tailscale', 'password', 'none'].includes(m)) { console.error(`HUB_AUTH="${m}" is invalid (expected tailscale | password | none)`); process.exit(1); }
   return m;
 })();
 const LOOPBACK_HOST = /^(127\.\d+\.\d+\.\d+|localhost|::1|\[::1\])$/;
@@ -1017,7 +1018,7 @@ async function ensureSetupCode() {
   if (await users.hasOwner()) return;
   setupCode = newSetupCode();
   // In một lần ra log của máy chủ: ai đọc được log (chủ máy) mới tạo được tài khoản chủ.
-  console.log(`\n[Wishbench] No owner yet. One-time setup code / Mã thiết lập (dùng một lần): ${setupCode}\n  Open the Hub in a browser and enter it, or: node apps/tools/hub-user.mjs add <name> --owner\n`);
+  console.log(`\n[Wishbench] No owner yet. One-time setup code: ${setupCode}\n  Open the Hub in a browser and enter it, or: node apps/tools/hub-user.mjs add <name> --owner\n`);
 }
 // Sau proxy trên chính máy này (Tailscale Serve, Caddy…) thì lấy địa chỉ do proxy gần nhất thêm vào X-Forwarded-For.
 function clientIp(req) {
@@ -1084,7 +1085,7 @@ app.post('/api/auth/login', wrap(async (req, res) => {
   const password = String(req.body?.password ?? '').slice(0, 1024);
   const ip = clientIp(req), ipKey = `ip:${ip}`;
   const logFailure = async event => audit.add(event, { who: (await users.get(name))?.name, ip });
-  const bad = (event) => { loginFails.fail(ipKey); nameFails.fail(name); return logFailure(event); };
+  const failedLogin = (event) => { loginFails.fail(ipKey); nameFails.fail(name); return logFailure(event); };
   const locked = async () => { await logFailure('login-locked'); throw httpError(429, 'Sai quá nhiều lần. Thử lại sau 15 phút.'); };
   const releaseIp = loginFails.reserve(ipKey);
   if (!releaseIp) return locked();
@@ -1092,14 +1093,14 @@ app.post('/api/auth/login', wrap(async (req, res) => {
   try {
     if (!releaseName && !(await sessions.knows(name, ip))) return await locked();
     const credential = await users.verifyCredential(name, password);
-    if (!credential) { await bad('login-failed'); throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu'); }
+    if (!credential) { await failedLogin('login-failed'); throw httpError(401, 'Sai tên đăng nhập hoặc mật khẩu'); }
     const { user: u, version } = credential;
     let how = '';
     if (u.totp) {
       const code = String(req.body?.code || '').slice(0, 40);
       if (!code) return res.status(401).json({ error: 'Nhập mã xác thực hai bước', totp: true });
       how = await users.checkTotp(u.name, code);
-      if (!how) { await bad('login-code-failed'); return res.status(401).json({ error: 'Mã xác thực không đúng hoặc đã dùng', totp: true }); }
+      if (!how) { await failedLogin('login-code-failed'); return res.status(401).json({ error: 'Mã xác thực không đúng hoặc đã dùng', totp: true }); }
     }
     await newSession(req, res, u.name, version);
     nameFails.reset(name);
@@ -1763,7 +1764,9 @@ app.post('/api/chats/:id/branch', wrap(async (req, res) => {
   }
   for (const e of copy) await pushEvent(next.id, e);
   await pushEvent(next.id, { t: 'branch', from: chat.id, title: parentTitle, rewind, reverted: reverted.done.length, conflicts: reverted.conflicts.length });
-  await appendLog('hub', `${rewind ? 'Tua lại' : 'Rẽ nhánh'} chat ${chat.id} → ${next.id}${rewind ? ` (hoàn tác ${reverted.done.length} file${reverted.conflicts.length ? `, ${reverted.conflicts.length} xung đột` : ''})` : ''}`);
+  await appendLog('hub', rewind
+    ? `Tua lại chat ${chat.id} → ${next.id} (hoàn tác ${reverted.done.length} file${reverted.conflicts.length ? `, ${reverted.conflicts.length} xung đột` : ''})`
+    : `Rẽ nhánh chat ${chat.id} → ${next.id}`);
   res.status(201).json({ id: next.id, draft: pick.text, images: pick.images || [], files: pick.files || [], reverted });
 }));
 
@@ -2283,12 +2286,12 @@ async function quotaAlerts() {
     if (!a.installed) continue;
     for (const w of a.usage?.windows || []) {
       if (w.stale || !(w.usedPercent >= 80)) continue;
-      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}% quota ${w.label}`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
+      out.push({ kind: 'quota', level: 'warn', title: `${a.label} · ${w.label}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}%`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
     }
     const L = a.usage?.limits;
     for (const w of [L?.primary, L?.secondary]) {
       if (!w || w.stale || !(w.usedPercent >= 80)) continue;
-      out.push({ kind: 'quota', level: 'warn', title: `${a.label}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}% quota ${WIN(w.windowMinutes || 0)}`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
+      out.push({ kind: 'quota', level: 'warn', title: `${a.label} · ${WIN(w.windowMinutes || 0)}: còn ${Math.max(0, 100 - Math.round(w.usedPercent))}%`, sub: w.resetsAt ? `Làm mới lúc ${hhmm(w.resetsAt)}` : 'Cân nhắc chuyển việc sang tài khoản khác', href: '#/connections' });
     }
     const q = a.hub?.quota;
     if (q && (!q.resetsAt || Date.parse(q.resetsAt) > now) && now - Date.parse(q.at) < 7 * 86400e3) {
@@ -2782,7 +2785,7 @@ app.post('/api/publish/apply', ownerOnly, wrap(async (req, res) => {
   publishing = true;
   try {
     const r = await applyPublish(ROOT);
-    await appendLog('Bạn', `Cập nhật site: +${r.add.length} ~${r.update.length} -${r.remove.length}${r.commit ? ' (commit ' + r.commit + ')' : ''}`);
+    await appendLog('Bạn', `Cập nhật site: +${r.add.length} ~${r.update.length} -${r.remove.length}${r.commit ? ` (commit ${r.commit})` : ''}`);
     res.json(r);
   } finally { publishing = false; }
 }));
@@ -2957,7 +2960,10 @@ app.get('/api/activity', wrap(async (req, res) => {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : '';
   const q = fold(String(req.query.q || '').trim().slice(0, 200));
   if (day || q) {
-    const out = lines.map(parse).filter((e) => (!day || dayOf(e.ts) === day) && (!q || fold(`${e.who} ${e.msg}`).includes(q)));
+    const locale = q && visitorI18n(req.get('x-hub-lang') || 'vi');
+    const tr = locale && serverTranslator(locale.dictionary, locale.__);
+    const matches = e => fold(`${e.who} ${e.msg}`).includes(q) || fold(`${e.who === 'Bạn' ? tr(e.who) : e.who} ${tr(e.msg)}`).includes(q);
+    const out = lines.map(parse).filter((e) => (!day || dayOf(e.ts) === day) && (!q || matches(e)));
     return res.json(out.reverse().slice(0, day ? 5000 : 300));
   }
   res.json(lines.slice(-60).reverse().map(parse));
@@ -3258,14 +3264,14 @@ for (const [id, job] of Object.entries((await activeRuns.read()).runs)) {
 
 const httpServer = app.listen(PORT, HOST, async error => {
   if (error) throw error;
-  console.log(`Wishbench: http://${HOST}:${httpServer.address().port}  (dữ liệu: ${ROOT}, đăng nhập: ${AUTH_MODE})`);
+  console.log(`Wishbench: http://${HOST}:${httpServer.address().port}  (data: ${ROOT}, auth: ${AUTH_MODE})`);
   // Lịch tự động: kiểm tra mỗi 30 giây (test đặt nhanh hơn bằng HUB_ROUTINE_TICK_MS).
   setInterval(routineTick, Math.max(200, Number(process.env.HUB_ROUTINE_TICK_MS) || 30000)).unref();
   // Tính sẵn quota lúc khởi động để lần mở Tổng quan đầu tiên không phải chờ đọc log.
   setTimeout(() => usageData().catch((e) => console.error('usage:', e.message)), 1500).unref();
   if (AUTH_MODE === 'none' && !LOOPBACK_HOST.test(HOST)) {
-    console.warn(`\n!!! CẢNH BÁO: HUB_AUTH=none mà đang lắng nghe trên ${HOST} (không phải localhost).\n!!! Ai vào được địa chỉ này đều dùng được Hub và agent với toàn quyền. Chỉ dùng khi phát triển.\n`);
+    console.warn(`\n!!! WARNING: HUB_AUTH=none is listening on a non-localhost address (${HOST}).\n!!! Anyone who can reach this address has full access to the Hub and its agents. Use only for development.\n`);
   }
-  if (AUTH_MODE === 'tailscale' && !OWNER) console.warn('Cảnh báo: HUB_AUTH=tailscale nhưng chưa đặt HUB_OWNER, mọi người trong tailnet đều vào được.');
+  if (AUTH_MODE === 'tailscale' && !OWNER) console.warn('Warning: HUB_AUTH=tailscale is enabled without HUB_OWNER. Everyone in the tailnet has access.');
   if (AUTH_MODE === 'password') await ensureSetupCode().catch((e) => console.error('users:', e.message));
 });

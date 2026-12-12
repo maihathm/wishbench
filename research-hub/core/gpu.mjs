@@ -154,8 +154,8 @@ export async function gpuStatus({ fresh = false } = {}) {
 }
 
 // "2 giờ 5 phút" từ số giây.
-export function duration(s) {
+export function duration(s, __ = (key, vars) => key.replace('{0}', vars?.[0])) {
   if (s == null) return '?';
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  return d ? `${d} ngày ${h} giờ` : h ? `${h} giờ ${m} phút` : m ? `${m} phút` : `${s} giây`;
+  return d ? `${d} ${__("ngày {0} giờ", [h])}` : h ? `${h} ${__("giờ {0} phút", [m])}` : m ? `${m} ${__("phút")}` : `${s} ${__("giây")}`;
 }

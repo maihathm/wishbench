@@ -1614,7 +1614,7 @@ try {
     await page.goto(`${HUB}/#/`);
     await page.locator('#usage .urow[data-agent="claude"]', { hasText: 'Khung 5 giờ' }).waitFor();
     const out = execFileSync(process.execPath, [path.join(APP, 'bin/mynas.mjs'), 'usage'], { env: { ...env, HUB_ROOT: ROOT }, encoding: 'utf8' });
-    assert(/claude: khung 5 giờ 3K token/.test(out) && /tuần 3%/.test(out), `mynas usage sai: ${out}`);
+    assert(/claude: 5-hour window 3K token/.test(out) && /weekly 3%/.test(out), `mynas usage sai: ${out}`);
   });
 
   await step('Trang GPU: máy cục bộ + SSH, GPU rảnh, job, máy lỗi, bỏ qua tên host độc, CLI mynas gpu', async () => {
@@ -1652,10 +1652,10 @@ try {
 
     const cli = (extra = {}) => execFileSync(process.execPath, [path.join(APP, 'bin/mynas.mjs'), 'gpu'], { env: { ...env, HUB_ROOT: ROOT, ...extra }, encoding: 'utf8' });
     const out = cli();
-    assert(/GPU rảnh: 2\/3 · 1 job/.test(out) && /server-a .*1\/2 rảnh/.test(out) && /alice pid 4242/.test(out) && /dead .*Không kết nối được SSH/.test(out), `mynas gpu sai: ${out}`);
+    assert(/Idle GPUs: 2\/3 · 1 job/.test(out) && /server-a .*1\/2 idle/.test(out) && /alice pid 4242/.test(out) && /dead .*Could not connect over SSH/.test(out), `mynas gpu sai: ${out}`);
     // Chưa có file máy: chỉ máy cục bộ, có hướng dẫn.
     const lone = cli({ GPU_HOSTS: path.join(TMP, 'khong-co.json') });
-    assert(/GPU rảnh: 1\/1/.test(lone) && /Chưa khai báo máy SSH/.test(lone), `mynas gpu khi chưa có file sai: ${lone}`);
+    assert(/Idle GPUs: 1\/1/.test(lone) && /No SSH hosts configured/.test(lone), `mynas gpu khi chưa có file sai: ${lone}`);
   });
 
   await step('Plugin: agent đề xuất qua CLI, sandbox chặn private/, duyệt trên Hub, giao diện qua cầu nối, sửa sau duyệt thì tắt', async () => {
@@ -1664,7 +1664,7 @@ try {
     const sm = path.join(ROOT, 'plugins/_proposed/demo/server.mjs');
     fs.writeFileSync(sm, fs.readFileSync(sm, 'utf8').replace("'GET /hello':", "'GET /steal': async (req, ctx) => ctx.read('private/bi-mat.md'),\n    'GET /hello':"));
     fs.writeFileSync(sm, fs.readFileSync(sm, 'utf8').replace('routes: {', "routes: { 'GET /label': () => 'A text route',"));
-    assert(/ĐẠT/.test(cli('plugin', 'check', 'demo')), 'plugin check không đạt');
+    assert(/PASS/.test(cli('plugin', 'check', 'demo')), 'plugin check không đạt');
     await page.goto(`${HUB}/#/plugins`);
     await page.locator('.pcard[data-inst="radar"] .pill', { hasText: 'Đang bật' }).waitFor();
     assert(!await page.locator('#pluginAuthor').evaluate(el => el.open), 'form tác giả phải thu gọn');
@@ -2031,7 +2031,7 @@ try {
     const ag = u.agents.find((a) => a.id === 'agy').usage;
     assert(ag.windows?.[0]?.label === 'Gemini 3 Pro' && ag.windows[0].usedPercent === 45 && ag.windows[1].usedPercent === 10, `agy usage sai: ${JSON.stringify(ag)}`);
     const att = (await keep('/api/attention')).json.items;
-    assert(att.some((x) => x.kind === 'quota' && /Claude Code: còn 17% quota tuần/.test(x.title)), `thiếu cảnh báo 83%: ${JSON.stringify(att.map((x) => x.title))}`);
+    assert(att.some((x) => x.kind === 'quota' && /Claude Code · tuần: còn 17%/.test(x.title)), `thiếu cảnh báo 83%: ${JSON.stringify(att.map((x) => x.title))}`);
     await page.goto(`${HUB}/#/`);
     await page.locator('#usage .urow[data-agent="claude"]', { hasText: 'còn 17%' }).waitFor();
     await page.locator('#usage .urow[data-agent="agy"]', { hasText: 'còn 55%' }).waitFor(); // used 45% → còn 55%; remaining_fraction 0.9 → còn 90%
@@ -2496,8 +2496,8 @@ try {
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => serverLog.push(String(d)));
     await waitUp(`${PW}/api/auth/me`);
-    for (let i = 0; i < 50 && !/Mã thiết lập/.test(out); i++) await new Promise((r) => setTimeout(r, 100));
-    const code = /Mã thiết lập \(dùng một lần\): ([A-Z2-7]{8})/.exec(out)?.[1];
+    for (let i = 0; i < 50 && !/One-time setup code/.test(out); i++) await new Promise((r) => setTimeout(r, 100));
+    const code = /One-time setup code: ([A-Z2-7]{8})/.exec(out)?.[1];
     assert(code, `không thấy mã thiết lập trong log: ${out.slice(0, 300)}`);
     const req = async (p, { method = 'GET', body, cookie, headers = {} } = {}) => {
       const r = await fetch(PW + p, { method, redirect: 'manual', headers: { ...(method !== 'GET' ? { 'x-hub': '1' } : {}), 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });

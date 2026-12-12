@@ -165,7 +165,7 @@ try {
   });
   await step('mynas CLI checks the bundled radar plugin', async () => {
     const out = execFileSync(process.execPath, [path.join(HUB_DIR, 'bin', 'mynas.mjs'), 'plugin', 'check', 'radar'], { env, encoding: 'utf8', timeout: 20000 });
-    assert(/ĐẠT/.test(out), `plugin check failed: ${out}`);
+    assert(/PASS/.test(out), `plugin check failed: ${out}`);
   });
 } catch (e) {
   fail++; console.log(`  ✗ setup\n      ${e.message}`);

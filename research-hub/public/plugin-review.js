@@ -1,6 +1,6 @@
-export function localizePlugin(p, lang) {
+export function localizePlugin(p, lang, translate = text => text) {
   const fields = p.i18n?.[lang] || {};
-  return { ...p, name: typeof fields.name === 'string' && fields.name || p.name, description: typeof fields.description === 'string' && fields.description || p.description };
+  return { ...p, name: typeof fields.name === 'string' && fields.name || translate(p.name), description: typeof fields.description === 'string' && fields.description || translate(p.description) };
 }
 
 export function pluginApiPath(id, route) {

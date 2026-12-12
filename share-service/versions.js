@@ -9,6 +9,17 @@ import crypto from 'node:crypto';
 export const EDIT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(md|html?)$/i;
 export const EDIT_MAX = 2 * 1024 * 1024;
 
+// Built-in attribution and restore notes are stored in Vietnamese in existing histories.
+export function versionAuthor(entry, __) {
+  if (entry.via === 'hub' && ['Bản gốc', 'Sửa ngoài (trên máy)', 'Bạn (Hub)'].includes(entry.by)) return __(entry.by);
+  return entry.by === 'Người xem' ? __("Người xem") : entry.by;
+}
+
+export function versionNote(entry, __) {
+  const restored = /^Khôi phục từ bản (\d+)$/.exec(entry.note);
+  return restored ? __("Khôi phục từ bản {0}", [restored[1]]) : entry.note;
+}
+
 export function versionStore(sharesDir, io = fsp) {
   const base = path.join(sharesDir, '.versions');
   const dirOf = (artifact) => {
