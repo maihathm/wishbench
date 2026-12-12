@@ -2,6 +2,7 @@
 // Chạy trên BẢN SAO dữ liệu tạm (không đụng Wishbench thật), với agent "claude" giả trả lời cố định.
 //   node tests/e2e.mjs            (E2E_TMP=<thư mục tạm>, E2E_OUT=<nơi lưu ảnh chụp>)
 import { chromium } from 'playwright';
+import { checkShell } from './shell-ui.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -345,6 +346,8 @@ try {
     assert(await page.locator('.meter').count() >= 3, 'thiếu CPU/RAM/ổ đĩa');
     await shot('00-tong-quan');
   });
+
+  await step('Shell: bàn phím, điện thoại, trạng thái lỗi và phản hồi đến muộn', () => checkShell(browser, HUB));
 
   await step('Thư viện hiện paper mẫu', async () => {
     await page.goto(HUB + '/#/library');
@@ -850,7 +853,7 @@ try {
   await step('Ô hỏi agent ở Tổng quan tạo cuộc chat mới và gửi tin', async () => {
     await page.goto(HUB + '/#/');
     await page.locator('#askText').fill('Tóm tắt thư viện giúp tôi');
-    await page.locator('#ask button').click();
+    await page.locator('#ask [type=submit]').click();
     await page.waitForURL(/#\/chat\/.+/);
     await page.getByText('Tóm tắt thư viện giúp tôi').first().waitFor();
   });
@@ -2262,6 +2265,7 @@ try {
     // Bật trong Cài đặt (có hộp xác nhận).
     await page.goto(`${HUB}/#/settings`);
     await page.locator('#modeSeg [data-mode="dev"]').click();
+    await page.locator('dialog[open] [value="accept"]').click();
     await page.locator('.brand .devbadge').waitFor();
     assert((await api('/api/mode')).value === 'dev', 'UI không bật được DEV');
     assert((fs.statSync(path.join(TMP, 'mode.json')).mode & 0o777) === 0o600, 'mode.json phải quyền 600');
@@ -2588,8 +2592,8 @@ try {
         await p.locator('#uPop [data-u="logout"]').click();
         await p.locator('.authcard').waitFor();
       } else {
-        const navH = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.top nav a')].map((a) => a.getBoundingClientRect().height)));
-        assert(navH < 40, `menu điện thoại bị gãy dòng (${navH}px)`);
+        const menu = await p.locator('#navToggle').boundingBox();
+        assert(menu && menu.height >= 44, 'nút chuyển trang phải bấm được trên điện thoại');
         await p.goto(PW + '/#/settings');
         await p.locator('.urow2[data-user="carol"]').waitFor();
         const o2 = await p.evaluate(() => Math.max(document.documentElement.scrollWidth - 390, ...[...document.querySelectorAll('main *')].map((el) => el.getBoundingClientRect().right - 390)));
@@ -2644,8 +2648,8 @@ try {
         const over = await q.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         assert(over <= 1, `${lang} ${hash}: tràn ngang ${over}px`);
       }
-      const navH = await q.evaluate(() => Math.max(...[...document.querySelectorAll('.top nav a')].map((a) => a.getBoundingClientRect().height)));
-      assert(navH < 40, `${lang}: menu điện thoại gãy dòng (${navH}px)`);
+      const menu = await q.locator('#navToggle').boundingBox();
+      assert(menu && menu.height >= 44, 'nút chuyển trang phải bấm được trên điện thoại');
       await q.screenshot({ path: path.join(OUT, `39-dt-cai-dat-${lang}.png`), fullPage: true });
       await c2.close();
     }
@@ -2819,8 +2823,8 @@ try {
       // Đo theo phần tử: không phần tử nào được vượt mép phải màn hình 390px (bỏ qua thanh menu cuộn ngang).
       const over = await mp.evaluate(() => Math.max(document.documentElement.scrollWidth - 390,
         ...[...document.querySelectorAll('main *')].map((el) => el.getBoundingClientRect().right - 390)));
-      const navH = await mp.evaluate(() => Math.max(...[...document.querySelectorAll('.top nav a')].map((a) => a.getBoundingClientRect().height)));
-      assert(navH < 40, `menu bị gãy dòng (cao ${navH}px)`);
+      const menu = await mp.locator('#navToggle').boundingBox();
+      assert(menu && menu.height >= 44, 'nút chuyển trang phải bấm được trên điện thoại');
       const culprits = over > 1 ? await mp.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > 391).slice(-4).map((e) => `${e.tagName}.${e.className}#${e.id}`).join(', ')) : '';
       assert(over <= 1, `${hash} tràn ngang ${over}px: ${culprits}`);
       await mp.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
