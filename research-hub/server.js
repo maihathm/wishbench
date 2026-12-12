@@ -2343,6 +2343,7 @@ app.post('/api/citations/preview', wrap(async (req, res) => {
       if (arxiv) {
         const xml = await fetchCitation(`https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxiv)}`);
         const entry = /<entry>([\s\S]*?)<\/entry>/.exec(xml)?.[1] || '';
+        if (!entry) return res.status(404).json({ error: 'Không tìm thấy paper' });
         const get = (n) => (new RegExp(`<${n}[^>]*>([\\s\\S]*?)<\/${n}>`).exec(entry)?.[1] || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
         items = [{ title: get('title'), authors: [...entry.matchAll(/<author>\s*<name>([\s\S]*?)<\/name>/g)].map((m) => m[1].trim()), year: Number(get('published').slice(0, 4)) || null, venue: 'arXiv', abstract: get('summary'), arxiv, doi: '', url: `https://arxiv.org/abs/${arxiv}` }];
       } else {
