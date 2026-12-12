@@ -39,6 +39,14 @@ export function imageExt(buf) {
 export function normalize(cur, patch = {}) {
   const out = structuredClone(cur);
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw bad('Tùy chọn phải là object');
+  if ('checklistDismissed' in patch) {
+    if (typeof patch.checklistDismissed !== 'boolean') throw bad('Danh sách bắt đầu không hợp lệ');
+    out.checklistDismissed = patch.checklistDismissed;
+  }
+  if ('seenVersion' in patch) {
+    if (typeof patch.seenVersion !== 'string' || !/^[0-9A-Za-z.+-]{1,80}$/.test(patch.seenVersion)) throw bad('Phiên bản không hợp lệ');
+    out.seenVersion = patch.seenVersion;
+  }
   if ('theme' in patch) { if (!THEMES.includes(patch.theme)) throw bad('Giao diện: system | light | dark'); out.theme = patch.theme; }
   if ('accent' in patch) {
     const a = String(patch.accent || '');
@@ -70,7 +78,7 @@ export function prefsStore(dir = prefsDir()) {
     try { saved = JSON.parse(await fsp.readFile(file(u), 'utf8')); } catch {}
     // File hỏng hay trường lạ: bỏ từng trường sai, giữ trường đúng.
     let p = structuredClone(DEFAULTS);
-    for (const k of ['theme', 'accent', 'density', 'lang']) if (saved[k] !== undefined) { try { p = normalize(p, { [k]: saved[k] }); } catch {} }
+    for (const k of ['theme', 'accent', 'density', 'lang', 'checklistDismissed', 'seenVersion']) if (saved[k] !== undefined) { try { p = normalize(p, { [k]: saved[k] }); } catch {} }
     for (const k of ['preset', 'dim', 'blur']) if (saved.bg?.[k] !== undefined) { try { p = normalize(p, { bg: { [k]: saved.bg[k] } }); } catch {} }
     const im = saved.bg?.image;
     if (im && IMG_TYPES[im.ext] && fs.existsSync(imgFile(u, im.ext))) p.bg.image = { ext: im.ext, v: String(im.v || '').replace(/[^0-9a-z]/gi, '').slice(0, 20) || '1' };
@@ -79,10 +87,18 @@ export function prefsStore(dir = prefsDir()) {
   }
   const save = (u, p) => writeSecure(file(u), p);
   const retire = async (f) => { if (fs.existsSync(f)) await fsp.rename(f, `${f}.removed-${new Date().toISOString().replace(/[:.]/g, '-')}`); };
+  // Merge patches with the latest saved state even when two tabs write at once.
+  const pending = new Map();
+  const queued = fn => (user, ...args) => {
+    const key = userKey(user);
+    const run = (pending.get(key) || Promise.resolve()).catch(() => {}).then(() => fn(user, ...args));
+    pending.set(key, run);
+    return run.finally(() => { if (pending.get(key) === run) pending.delete(key); });
+  };
   return {
     dir, get,
-    async update(u, patch) { const p = normalize(await get(u), patch); await save(u, p); return p; },
-    async setImage(u, buf) {
+    update: queued(async (u, patch) => { const p = normalize(await get(u), patch); await save(u, p); return p; }),
+    setImage: queued(async (u, buf) => {
       const ext = imageExt(buf);
       if (!ext) throw bad('Chỉ nhận ảnh PNG, JPG hoặc WebP thật');
       if (buf.length > BG_MAX) throw Object.assign(new Error('Ảnh nền tối đa 5 MB'), { status: 413 });
@@ -97,15 +113,15 @@ export function prefsStore(dir = prefsDir()) {
       p.bg.kind = 'image';
       await save(u, p);
       return p;
-    },
-    async removeImage(u) {
+    }),
+    removeImage: queued(async u => {
       const p = await get(u);
       for (const e of Object.keys(IMG_TYPES)) await retire(imgFile(u, e));
       p.bg.image = null;
       if (p.bg.kind === 'image') p.bg.kind = 'none';
       await save(u, p);
       return p;
-    },
+    }),
     async imagePath(u) {
       const p = await get(u);
       return p.bg.image ? { file: imgFile(u, p.bg.image.ext), type: IMG_TYPES[p.bg.image.ext] } : null;

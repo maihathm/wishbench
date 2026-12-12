@@ -1542,5 +1542,14 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "인용 데이터를 가져올 수 없습니다({0})",
 "Dữ liệu trích dẫn quá lớn": "인용 데이터가 너무 큽니다",
 "Nguồn trích dẫn chuyển hướng không được phép": "인용 출처가 허용되지 않은 리디렉션을 반환했습니다",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS를 통한 export.arxiv.org 또는 api.crossref.org 요청만 허용됩니다"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS를 통한 export.arxiv.org 또는 api.crossref.org 요청만 허용됩니다",
+"Bắt đầu với Wishbench": "Wishbench 시작하기",
+"Viết một ghi chú": "노트 작성",
+"Bắt đầu một tác vụ": "작업 시작",
+"Ẩn danh sách bắt đầu": "시작 체크리스트 닫기",
+"Có gì mới trong Wishbench {0}?": "Wishbench {0}의 새로운 기능",
+"Ẩn thông báo phiên bản": "버전 알림 닫기",
+"Nhật ký thay đổi": "변경 기록",
+"Danh sách bắt đầu không hợp lệ": "체크리스트 설정이 올바르지 않습니다",
+"Phiên bản không hợp lệ": "올바르지 않은 버전입니다"
 }

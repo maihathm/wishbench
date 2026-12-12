@@ -348,6 +348,43 @@ try {
     await shot('00-tong-quan');
   });
 
+  await step('First-run checklist reflects workspace data and remembers dismissal', async () => {
+    const card = page.locator('.starter');
+    await card.waitFor();
+    assert(JSON.stringify(await card.locator('.starter-mark').allTextContents()) === JSON.stringify(['✓', '✓', '✓', '']), 'incorrect checklist progress');
+    await card.locator('a[href="#/library?add=1"]').click();
+    await page.locator('#addTitle').waitFor();
+    await page.goto(HUB + '/#/');
+    await card.getByRole('button').click();
+    await card.waitFor({ state: 'detached' });
+    await page.reload();
+    await page.locator('.kpi .kh').first().waitFor();
+    assert(await card.count() === 0, 'dismissed checklist returned');
+  });
+
+  await step('Release notice opens the read-only changelog and remembers the version', async () => {
+    const version = JSON.parse(fs.readFileSync(path.join(APP, 'package.json'))).version;
+    const markdown = fs.readFileSync(path.join(APP, '../CHANGELOG.md'), 'utf8');
+    const release = page.locator('.release-line');
+    assert((await release.innerText()).includes(version), 'missing Hub version');
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/prefs') && r.request().method() === 'PUT'),
+      release.getByRole('link').click(),
+    ]);
+    await page.locator('.release-notes h1', { hasText: 'Changelog' }).waitFor();
+    assert(await page.locator('.release-notes h2').count() > 0, 'Markdown headings missing');
+    assert((await api('/api/changelog?path=package.json')).markdown === markdown, 'unexpected changelog source');
+    assert((await fetch(HUB + '/api/changelog', { method: 'PUT', headers: { 'x-hub': '1' } })).status === 404, 'changelog must be read-only');
+    await page.locator('.release-notes a[href="#/"]').click();
+    await page.locator('.kpi .kh').first().waitFor();
+    assert(await release.count() === 0, 'read version still announced');
+    await api('/api/prefs', { method: 'PUT', body: JSON.stringify({ seenVersion: 'older' }) });
+    await page.reload();
+    await release.getByRole('button').click();
+    await release.waitFor({ state: 'detached' });
+    assert((await api('/api/prefs')).seenVersion === version, 'dismissed version not saved');
+  });
+
   await step('Shell: bàn phím, điện thoại, trạng thái lỗi và phản hồi đến muộn', () => checkShell(browser, HUB));
 
   await step('Thư viện hiện paper mẫu', async () => {

@@ -23,7 +23,7 @@ export async function checkShell(browser, hub) {
     for (let i = 0; i < 8; i++) await p.keyboard.press('Tab');
     assert(await p.evaluate(() => document.activeElement?.closest('#agentPickDlg')), 'Agent picker must keep focus inside its dialog');
     await p.keyboard.press('Escape');
-    assert.deepEqual(await p.locator('#view > *').evaluateAll((els) => els.map((el) => el.id || el.className)), ['hero', 'ovAsk', 'ovAttention', 'ovMetrics']);
+    assert.deepEqual(await p.locator('#view > *').evaluateAll((els) => els.map((el) => el.id || el.className)), ['hero', 'ovFirstRun', 'ovAsk', 'ovAttention', 'ovMetrics']);
     assert.equal(await p.locator('#askModel').isVisible(), false);
     await p.locator('#askText').fill('g s ?');
     await p.keyboard.press('?');

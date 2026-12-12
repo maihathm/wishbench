@@ -1,4 +1,5 @@
 import { localizePlugin, pluginReviewUI, pluginApiPath } from './plugin-review.js';
+import { renderFirstRun, renderChangelog } from './firstrun.js';
 import { mountCosts } from './run-costs.js';
 import { mountTemplates, runNotifications } from './run-workflows.js';
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
@@ -890,7 +891,7 @@ function navIcons() {
 async function renderOverview() {
   const live = alive();
   view.innerHTML = `<section class="hero"><div class="hero-loading" aria-hidden="true"></div><div class="hero-meta-loading" aria-hidden="true"></div></section>
-    <div id="ovAsk">${ui.loading()}</div><div id="ovAttention"></div>
+    <div id="ovFirstRun"></div><div id="ovAsk">${ui.loading()}</div><div id="ovAttention"></div>
     <div id="ovMetrics" aria-hidden="true"><section class="kpis">${'<div class="tile kpi kpi-loading"></div>'.repeat(4)}</section></div>`;
   const send = firstMessage(api);
   const attBox = $('#ovAttention');
@@ -945,6 +946,7 @@ async function renderOverview() {
     }
     if (!current()) return;
     const use = ovLast.use;
+    renderFirstRun($('#ovFirstRun'), o, { prefs: appearance.value(), save: saveAppearance, __, esc });
     const P = o.papers;
     const agentsOn = o.agents.filter((a) => a.available);
     const runningJobs = o.agents.reduce((n, a) => n + a.running, 0);
@@ -4454,7 +4456,7 @@ async function renderPluginPage(id) {
 }
 
 // ---------------- Bảng lệnh (Ctrl+K) ----------------
-const pages = () => [['#/', __("Tổng quan")], ['#/library', __("Thư viện")], ['#/research', __("Nghiên cứu")], ['#/chat', __("Chat mới")], ['#/tasks', __("Việc agent: xem thay đổi, hoàn tác")], ['#/gpu', __("GPU: máy rảnh, VRAM, job đang chạy")],['#/files', __("Tệp")], ['#/files/notes', __("Ghi chú")], ['#/memory', 'Memory'], ['#/shares', __("Chia sẻ")], ...(status.publish ? [['#/publish', __("Xuất bản web")]] : []), ['#/activity', __("Nhật ký")], ['#/plugins', __("Tiện ích: quản lý, thêm tính năng bằng agent")], ['#/connections', __("Kết nối: Claude Code, Codex, Antigravity, khóa API")], ['#/settings', __("Cài đặt: tài khoản, người dùng, đổi mật khẩu")]];
+const pages = () => [['#/', __("Tổng quan")], ['#/changelog', __("Nhật ký thay đổi")], ['#/library', __("Thư viện")], ['#/research', __("Nghiên cứu")], ['#/chat', __("Chat mới")], ['#/tasks', __("Việc agent: xem thay đổi, hoàn tác")], ['#/gpu', __("GPU: máy rảnh, VRAM, job đang chạy")],['#/files', __("Tệp")], ['#/files/notes', __("Ghi chú")], ['#/memory', 'Memory'], ['#/shares', __("Chia sẻ")], ...(status.publish ? [['#/publish', __("Xuất bản web")]] : []), ['#/activity', __("Nhật ký")], ['#/plugins', __("Tiện ích: quản lý, thêm tính năng bằng agent")], ['#/connections', __("Kết nối: Claude Code, Codex, Antigravity, khóa API")], ['#/settings', __("Cài đặt: tài khoản, người dùng, đổi mật khẩu")]];
 async function openPalette() {
   if ($('#pal')) return;
   const dialog = document.createElement('dialog');
@@ -4557,6 +4559,7 @@ async function route() {
   window.scrollTo(0, 0);
   if (parts[0] === 'p' && parts[1]) return renderPaper(decodeURIComponent(parts[1]));
   if (parts[0] === 'chat') return renderChat(parts[1] || null);
+  if (parts[0] === 'changelog') return renderChangelog({ view, live: alive(), api, md, ui, __, prefs: appearance.value(), save: saveAppearance });
   if (parts[0] === 'activity') return renderActivity();
   if (parts[0] === 'tasks') return parts[1] === 'routines' ? renderRoutines() : parts[1] ? renderTaskDetail(parts[1]) : renderTasks();
   if (parts[0] === 'gpu') return renderGpu();
@@ -4707,6 +4710,7 @@ let appearance, paintAppearance;
 async function loadPrefs() {
   const defaults = { theme: 'system', accent: 'blue', density: 'comfortable', bg: { kind: 'none', preset: 'aurora', dim: 50, blur: 8, image: null } };
   let saved = cachedPrefs();
+  if (saved) { delete saved.checklistDismissed; delete saved.seenVersion; }
   try { saved = await api('/api/prefs'); window.hubSavePrefsCache?.(saved); } catch {}
   appearance = preferenceWrites({ ...defaults, ...saved, bg: { ...defaults.bg, ...saved?.bg } }, (p, pending, confirmed) => {
     window.hubApplyPrefs?.(p);
