@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import net from 'node:net';
+import { createServer } from 'node:net';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -62,7 +62,7 @@ test('backup with config restores the user profile from a separate directory', a
 });
 
 test('wishbench demo serves a non-empty paper library', async t => {
-  const socket = net.createServer().listen(0, '127.0.0.1');
+  const socket = createServer().listen(0, '127.0.0.1');
   await once(socket, 'listening');
   const port = socket.address().port;
   await new Promise(resolve => socket.close(resolve));
@@ -109,9 +109,25 @@ test('demo loads its data from a checkout with URL characters and follows the Hu
   }
   await fs.copyFile(CLI, cli);
   await fs.writeFile(path.join(repo, 'docs/screenshots/demo/data.mjs'), "export const PAPERS = [], FILES = {'example.txt':'sample'}, ACTIVITY = [];");
-  await fs.writeFile(path.join(repo, 'research-hub/server.js'), "console.log(require('node:fs').readFileSync(require('node:path').join(process.env.HUB_ROOT, 'example.txt'), 'utf8'));");
-  const { stdout } = await run(process.execPath, [cli, 'demo'], { env: { ...process.env, TMPDIR: repo, TEMP: repo, TMP: repo } });
+  await fs.cp(path.resolve(import.meta.dirname, '../../share-service'), path.join(repo, 'share-service'), { recursive: true });
+  const socket = createServer();
+  await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
+  const sharePort = socket.address().port;
+  await new Promise(resolve => socket.close(resolve));
+  await fs.writeFile(path.join(repo, 'research-hub/server.js'), `
+    (async () => {
+      console.log(require('node:fs').readFileSync(require('node:path').join(process.env.HUB_ROOT, 'example.txt'), 'utf8'));
+      for (let i = 0; i < 40; i++) {
+        const res = await fetch(process.env.SHARE_BASE_URL + '/robots.txt').catch(() => null);
+        if (res?.ok) { console.log(await res.text()); return; }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      process.exitCode = 1;
+    })();`);
+  const { stdout } = await run(process.execPath, [cli, 'demo', '--port', String(sharePort - 1)], { env: { ...process.env, TMPDIR: repo, TEMP: repo, TMP: repo } });
   assert.match(stdout, /sample/);
+  assert.match(stdout, /Disallow: \//);
+  await assert.rejects(fetch(`http://127.0.0.1:${sharePort}/robots.txt`));
   assert.ok(!(await fs.readdir(repo)).some(name => name.startsWith('wishbench-demo-')));
 });
 

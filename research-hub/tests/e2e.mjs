@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { exportLargeLibrary, leavePaper, memberSharing } from './qa-library-ui.mjs';
 import { libraryEditorChecks } from './library-editor-ui.mjs';
 import { checkChatLayout } from './chat-layout-ui.mjs';
+import { productChecks } from './product-ui.mjs';
 import { checkShell } from './shell-ui.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -141,6 +142,8 @@ fs.writeFileSync(path.join(FAKE, 'codex'), `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "${path.join(TMP, 'codex-args')}"
 echo "HOME=$CODEX_HOME KEY=\${OPENAI_API_KEY:+set}" >> "${path.join(TMP, 'codex-env')}"
 cat > /dev/null
+echo 'WARN: [features].multi_agent is deprecated. It still controls the V1 fallback.' >&2
+echo '{"type":"item.completed","item":{"type":"error","message":"[features].multi_agent is deprecated. It still controls the V1 fallback."}}'
 echo '{"type":"thread.started","thread_id":"codex-thread-1"}'
 echo '{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Codex giả trả lời."}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5}}'
@@ -385,6 +388,14 @@ try {
     await release.getByRole('button').click();
     await release.waitFor({ state: 'detached' });
     assert((await api('/api/prefs')).seenVersion === version, 'dismissed version not saved');
+  });
+
+  await step('Review help, CLI notices, parent folder, offline sharing and background activity', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en' });
+    try {
+      const p = await ctx.newPage();
+      for (const check of ['chat', 'files', 'share', 'background']) await productChecks(p, HUB, check);
+    } finally { await ctx.close(); }
   });
 
   await step('Shell: bàn phím, điện thoại, trạng thái lỗi và phản hồi đến muộn', () => checkShell(browser, HUB));
@@ -2251,7 +2262,9 @@ try {
     assert(lastLine('codex-env') === `HOME=${path.join(TMP, 'codex-accounts/codex-work')} KEY=`, `codex@ chạy sai CODEX_HOME: ${lastLine('codex-env')}`);
     assert(/-m gpt-5\.5-codex -c model_reasoning_effort=high -$/.test(lastLine('codex-args')), `cờ codex sai: ${lastLine('codex-args')}`);
     await keep(`/api/chats/${x.id}/messages`, { method: 'POST', body: JSON.stringify({ text: 'Tiếp tục' }) });
-    await idleChat(x.id);
+    done = await idleChat(x.id);
+    assert(done.events.filter(e => e.t === 'cli-notice').length === 1 && done.lastRun.outcome === 'success', 'Repeated CLI warnings should leave one notice and a successful run');
+    assert(!done.events.some(e => ['error', 'text'].includes(e.t) && e.text.includes('deprecated')), 'CLI warning leaked into the transcript');
     assert(/-m gpt-5\.5-codex -c model_reasoning_effort=high resume codex-thread-1 -$/.test(lastLine('codex-args')), `resume codex sai: ${lastLine('codex-args')}`);
     // Sổ quota đọc đúng CODEX_HOME của codex@codex-work.
     const d0 = new Date(); const sdir = path.join(TMP, 'codex-accounts/codex-work/sessions', String(d0.getFullYear()), String(d0.getMonth() + 1).padStart(2, '0'), String(d0.getDate()).padStart(2, '0'));
