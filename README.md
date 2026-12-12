@@ -160,7 +160,7 @@ Password login with a one-time setup code for the first owner, owner/member role
 - **Login and security**: password login with owner/member roles, a one-time setup code, two-step sign-in with recovery codes, signed-in device management, a security log and a configuration check-up, or Tailscale identity. See [Security](#security-model).
 - **Share service**: the only internet-facing part. Token links to artifacts in `shares/` or files in the workspace, with password, expiry, view limits, revocation, and editable links with version history and diff.
 - **Ingest service**: an HTTPS endpoint (Basic auth, scrypt-hashed passwords) that lets a pipeline server write a fixed set of files into `research/<name>/` and fetch your feedback.
-- **`mynas` CLI and one-tool MCP**: accent-insensitive search, papers, notes, citation export, pipeline context, rejected ideas, memory proposals, plugins, usage and GPU. The MCP server exposes a single tool that calls the CLI, for agents without a shell. The separate `wishbench` command provides `demo`, `doctor`, `backup` and `restore`.
+- **`mynas` CLI and one-tool MCP**: accent-insensitive search, papers, notes, citation export, pipeline context, rejected ideas, memory proposals, plugins, usage and GPU. The MCP server exposes a single tool that calls the CLI, for agents without a shell. All `mynas` commands also work under `wishbench`, which adds `demo`, `doctor`, `backup` and `restore`.
 - **Performance**: overview, chat, activity and memory pages render their own data as it arrives, while quota data refreshes in the background. Static assets and translation dictionaries are cached for faster repeat visits.
 - **Command palette** (Ctrl+K), activity log, "needs you" inbox, mobile layout.
 

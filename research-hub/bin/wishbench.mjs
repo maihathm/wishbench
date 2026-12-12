@@ -10,7 +10,7 @@ const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = path.resolve(APP, '..');
 const root = path.resolve(process.env.HUB_ROOT || path.join(REPO, 'examples/workspace'));
 const args = process.argv.slice(2);
-const cmd = args.shift() || 'help';
+const cmd = args.shift() ?? 'help';
 const flag = (name) => args.includes(`--${name}`);
 const value = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : null; };
 const say = (s) => process.stdout.write(`${s}\n`);
@@ -36,6 +36,7 @@ async function backup(file = path.join(process.cwd(), `wishbench-${new Date().to
 }
 
 async function restore(file, dest) {
+  if (!file || !dest) throw new Error('usage: wishbench restore archive.tar.gz new-folder');
   const out = path.resolve(dest); if (fs.existsSync(out) && (await fsp.readdir(out)).length) throw new Error('restore folder must be empty');
   await fsp.mkdir(out, { recursive: true });
   const list = await run('tar', ['-tzf', path.resolve(file)]); if (list.code || !checkTarNames(list.out)) throw new Error('archive contains unsafe paths');
@@ -76,10 +77,13 @@ async function demo() {
   process.on('SIGINT', stop); process.on('SIGTERM', stop); say(`Demo running at http://127.0.0.1:${port}`); await new Promise(() => {});
 }
 
-try {
-  if (cmd === 'backup') await backup(args[0]);
-  else if (cmd === 'restore') { if (!args[0] || !args[1]) throw new Error('usage: wishbench restore archive.tar.gz new-folder'); await restore(args[0], args[1]); }
-  else if (cmd === 'doctor') await doctor();
-  else if (cmd === 'demo') await demo();
-  else say('wishbench demo | doctor | backup [file.tar.gz] [--with-config] | restore <file> <new-folder>');
-} catch (e) { die(e.message); }
+const commands = { demo, doctor, backup, restore };
+if (Object.hasOwn(commands, cmd)) {
+  try { await commands[cmd](...args); } catch (e) { die(e.message); }
+} else {
+  if (!args.length && ['help', '--help', '-h'].includes(cmd)) {
+    say('wishbench demo | doctor | backup [file.tar.gz] [--with-config] | restore <file> <new-folder>');
+    say('\nWorkspace commands (wishbench or mynas)');
+  }
+  await import('./mynas.mjs');
+}

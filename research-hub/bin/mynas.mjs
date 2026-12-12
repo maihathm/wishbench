@@ -111,8 +111,9 @@ function makeSlug(year, authors, title) {
 }
 
 // ---------------- pipeline nghiên cứu ----------------
-const lab = research({ root: ROOT, appendLog: async () => {} });
+const openLab = () => research({ root: ROOT, appendLog: async () => {} });
 async function pipeline(id) {
+  const lab = openLab();
   const ids = await lab.ids();
   if (!ids.length) die('Chưa có pipeline nào trong research/');
   const pid = id || ids[0];
@@ -135,7 +136,7 @@ switch (cmd) {
     const by = (s) => ps.filter((p) => p.status === s).length;
     const lines = [`Paper: ${ps.length} (đang đọc ${by('reading')}, chưa đọc ${by('todo')}, xong ${by('done')})`];
     for (const p of ps.filter((x) => x.status === 'reading').slice(0, 5)) lines.push(`  đang đọc: ${p.slug}  ${cut(p.title, 70)}${p.progress?.page ? `  (tr. ${p.progress.page}/${p.progress.total || '?'})` : ''}`);
-    for (const s of await lab.summaries()) lines.push(`Pipeline ${s.id}: ${s.error ? `lỗi: ${s.error}` : `${s.counts.run} đang chạy, ${s.counts.pos} dương tính, ${s.blockers} việc chặn${s.state?.text ? ` — ${cut(s.state.text, 120)}` : ''}`}`);
+    for (const s of await openLab().summaries()) lines.push(`Pipeline ${s.id}: ${s.error ? `lỗi: ${s.error}` : `${s.counts.run} đang chạy, ${s.counts.pos} dương tính, ${s.blockers} việc chặn${s.state?.text ? ` — ${cut(s.state.text, 120)}` : ''}`}`);
     const prop = await fsp.readdir(path.join(ROOT, 'memory/_proposed')).catch(() => []);
     if (prop.filter((f) => f.endsWith('.md')).length) lines.push(`Memory chờ duyệt: ${prop.filter((f) => f.endsWith('.md')).length}`);
     const pp = await plugins().proposals();
