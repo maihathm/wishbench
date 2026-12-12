@@ -1,6 +1,6 @@
 # Kiến trúc Wishbench
 
-Wishbench là không gian làm việc tự host cho một người làm nghiên cứu dùng nhiều AI agent. Nguyên tắc:
+Wishbench là không gian làm việc tự host cho một người hoặc nhóm nhỏ dùng nhiều AI agent. Nguyên tắc:
 
 1. **File là nguồn sự thật.** Paper, ghi chú, memory, kết quả pipeline đều là file thường (Markdown, YAML, JSON). Đổi agent hay đổi nhà cung cấp AI không mất gì.
 2. **Agent là thợ thay được.** Claude Code, Codex, Antigravity (và nhiều tài khoản của chúng) làm việc trên cùng file, cùng luật (`CLAUDE.md`/`AGENTS.md`), cùng CLI.
@@ -11,7 +11,7 @@ Wishbench là không gian làm việc tự host cho một người làm nghiên 
 
 | Thành phần | Mã | Vai trò |
 |---|---|---|
-| Wishbench | `apps/research-hub/server.js`, `public/` | Web UI (chỉ qua Tailscale): thư viện, nghiên cứu, chat với agent, tệp, memory, chia sẻ, tiện ích, Ctrl+K |
+| Wishbench | `apps/research-hub/server.js`, `public/` | Web UI (mặc định trên localhost, có thể truy cập qua Tailscale hoặc reverse proxy): thư viện, nghiên cứu, chat với agent, tệp, memory, chia sẻ, tiện ích, Ctrl+K |
 | Lõi dùng chung | `apps/research-hub/core/` | Tìm kiếm không dấu, quản lý plugin, quota, GPU. Hub, CLI, MCP cùng dùng |
 | CLI `mynas` | `apps/research-hub/bin/mynas.mjs` | Tầng 1 cho agent và người: tìm, bối cảnh, ghi chú, plugin |
 | MCP | `apps/research-hub/bin/mynas-mcp.mjs` | Tầng cuối: 1 tool gọi lại CLI, cho agent không có shell |
@@ -51,7 +51,6 @@ An toàn plugin: mã chạy trong tiến trình con, Node permission model giớ
 
 Tiếp theo, theo giá trị/công sức:
 
-2. Biên nhận mỗi lần chạy thí nghiệm (mã, dữ liệu, tham số, máy) do pipeline ghi.
-6. Thu thập từ điện thoại (PWA share sheet), OCR, phát hiện trùng.
-7. Trình duyệt trực tiếp có nút giành quyền (khi làm computer use).
-8. Đóng gói open-source: repo riêng cho `apps/`, Docker Compose, README tiếng Anh, workspace mẫu.
+1. Biên nhận mỗi lần chạy thí nghiệm (mã, dữ liệu, tham số, máy) do pipeline ghi.
+2. Thu thập từ điện thoại (PWA share sheet), OCR, phát hiện trùng.
+3. Trình duyệt trực tiếp có nút giành quyền (khi làm computer use).

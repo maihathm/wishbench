@@ -158,7 +158,7 @@ Xem CLI nào đã cài và đăng nhập, thêm tài khoản Claude và Codex ph
 - **Đăng nhập**: mật khẩu với vai trò chủ/thành viên và mã thiết lập dùng một lần, hoặc danh tính Tailscale. Xem [Bảo mật](#security-model).
 - **Share service**: phần duy nhất ra internet. Link có token tới artifact trong `shares/` hoặc file trong thư mục làm việc, có mật khẩu, hạn dùng, giới hạn lượt xem, thu hồi, link cho sửa có lịch sử phiên bản và diff.
 - **Ingest service**: endpoint HTTPS (Basic auth, mật khẩu băm scrypt) cho máy pipeline ghi một số file cố định vào `research/<tên>/` và lấy góp ý của bạn.
-- **CLI `mynas` và MCP một tool**: tìm không dấu, paper, ghi chú, bối cảnh pipeline, idea đã loại, đề xuất memory, plugin, quota, GPU. MCP server chỉ có một tool gọi CLI, cho agent không có shell. Công cụ dòng lệnh tên là `mynas` (tên cũ từ trước); `wishbench` là bí danh của cùng lệnh đó.
+- **CLI `mynas` và MCP một tool**: tìm không dấu, paper, ghi chú, bối cảnh pipeline, idea đã loại, đề xuất memory, plugin, quota, GPU. MCP server chỉ có một tool gọi CLI, cho agent không có shell. `wishbench` chạy các lệnh của `mynas` và thêm `demo`, `doctor`, `backup`, `restore`.
 - **Bảng lệnh** (Ctrl+K), nhật ký hoạt động, hộp "Cần xử lý", giao diện điện thoại.
 
 <p>
@@ -242,7 +242,7 @@ Tuỳ chọn: `pdftotext` (poppler-utils), `nvidia-smi`, Tailscale, và các age
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788, link chia sẻ
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789, chỉ khi dùng pipeline
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # tùy chọn: bí danh
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench   # tùy chọn: bí danh
 ```
 
 `~/.config/systemd/user/research-hub.service`:

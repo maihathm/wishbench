@@ -24,6 +24,12 @@ const run = (bin, a, opts = {}) => new Promise((resolve, reject) => {
 });
 const checkTarNames = (text) => text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).every((n) => !path.isAbsolute(n) && !/^[A-Za-z]:[\\/]/.test(n) && !n.split(/[\\/]/).includes('..') && !n.includes('\0'));
 
+if (cmd === '--version') {
+  const pkg = JSON.parse(await fsp.readFile(path.join(APP, 'package.json'), 'utf8'));
+  say(pkg.version);
+  process.exit(0);
+}
+
 async function backup(file = path.join(process.cwd(), `wishbench-${new Date().toISOString().slice(0, 10)}.tar.gz`)) {
   const out = path.resolve(file); const parent = path.dirname(out); await fsp.mkdir(parent, { recursive: true });
   const entries = [path.basename(root)];

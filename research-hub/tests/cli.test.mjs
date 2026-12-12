@@ -9,6 +9,11 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const CLI = path.resolve(import.meta.dirname, '../bin/wishbench.mjs');
 
+test('wishbench prints the package version', async () => {
+  const { stdout } = await run(process.execPath, [CLI, '--version']);
+  assert.equal(stdout.trim(), '0.3.0');
+});
+
 test('wishbench forwards search arguments, JSON output and the missing-query exit code', async () => {
   const env = { ...process.env, HUB_ROOT: path.resolve(import.meta.dirname, '../../examples/workspace') };
   const { stdout } = await run(process.execPath, [CLI, 'search', 'Attention Is All You Need', '--in', 'papers', '--json'], { env });

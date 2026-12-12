@@ -1,6 +1,6 @@
 # Help test Wishbench
 
-Wishbench is young (0.2), built by one person with AI agents, and has only been used day to day on one Linux machine. The most useful thing you can do is install it somewhere new, use it for half an hour, and tell us what broke or confused you. A report that says "everything on this list worked on Windows 11" is useful too.
+Wishbench is young (0.3), built by one person with AI agents, and has only been used day to day on one Linux machine. The most useful thing you can do is install it somewhere new, use it for half an hour, and tell us what broke or confused you. A report that says "everything on this list worked on Windows 11" is useful too.
 
 > [!IMPORTANT]
 > Agents run commands as the user that runs Wishbench. Test in a VM, a spare machine, WSL2 or the Docker container, not on a laptop with your SSH keys or password manager.

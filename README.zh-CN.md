@@ -158,7 +158,7 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 - **登录**：带所有者/成员角色和一次性设置码的密码登录，或 Tailscale 身份。见[安全模型](#security-model)。
 - **分享服务**：唯一面向互联网的部分。指向 `shares/` 中的作品或工作区文件的令牌链接，支持密码、有效期、浏览次数上限、撤销，以及带版本历史和 diff 的可编辑链接。
 - **接收服务（ingest）**：HTTPS 端点（Basic 认证，scrypt 哈希密码），让流水线服务器把固定的一组文件写入 `research/<名称>/` 并取回你的反馈。
-- **`mynas` 命令行与单工具 MCP**：忽略重音的搜索、论文、笔记、流水线上下文、已否决的想法、记忆提议、插件、用量、GPU。MCP 服务器只暴露一个调用命令行的工具，供没有 shell 的智能体使用。命令行工具名为 `mynas`（沿用的旧名）；`wishbench` 是同一命令的别名。
+- **`mynas` 命令行与单工具 MCP**：忽略重音的搜索、论文、笔记、流水线上下文、已否决的想法、记忆提议、插件、用量、GPU。MCP 服务器只暴露一个调用命令行的工具，供没有 shell 的智能体使用。`wishbench` 转发 `mynas` 的命令，并新增 `demo`、`doctor`、`backup`、`restore`。
 - **命令面板**（Ctrl+K）、活动日志、“待处理”收件箱、移动端布局。
 
 <p>
@@ -242,7 +242,7 @@ HUB_ROOT=~/wishbench node server.js                                # http://127.
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788，分享链接
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789，仅在使用流水线时
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # 可选：别名
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench   # 可选：别名
 ```
 
 `~/.config/systemd/user/research-hub.service`：

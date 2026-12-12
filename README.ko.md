@@ -158,7 +158,7 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 - **로그인**: 소유자/멤버 역할과 일회용 설정 코드를 쓰는 비밀번호 로그인, 또는 Tailscale ID. [보안 모델](#security-model) 참고.
 - **공유 서비스**: 인터넷에 노출되는 유일한 부분. `shares/`의 결과물이나 작업 공간 파일로 가는 토큰 링크로, 비밀번호, 만료, 조회수 제한, 취소, 버전 기록과 diff가 있는 편집 가능 링크를 지원합니다.
 - **수집(ingest) 서비스**: 파이프라인 서버가 정해진 파일만 `research/<이름>/`에 쓰고 당신의 피드백을 가져가는 HTTPS 엔드포인트(Basic 인증, scrypt 해시 비밀번호).
-- **`mynas` CLI와 도구 하나짜리 MCP**: 악센트 무시 검색, 논문, 노트, 파이프라인 맥락, 기각된 아이디어, 메모리 제안, 플러그인, 사용량, GPU. MCP 서버는 CLI를 호출하는 도구 하나만 노출하며, 셸이 없는 에이전트용입니다. 명령줄 도구의 이름은 `mynas`(예전부터 쓰던 이름)이며, `wishbench`는 같은 명령의 별칭입니다.
+- **`mynas` CLI와 도구 하나짜리 MCP**: 악센트 무시 검색, 논문, 노트, 파이프라인 맥락, 기각된 아이디어, 메모리 제안, 플러그인, 사용량, GPU. MCP 서버는 CLI를 호출하는 도구 하나만 노출하며, 셸이 없는 에이전트용입니다. `wishbench`는 `mynas` 명령을 전달하고 `demo`, `doctor`, `backup`, `restore`를 추가합니다.
 - **명령 팔레트**(Ctrl+K), 활동 로그, "처리할 일" 받은편지함, 모바일 레이아웃.
 
 <p>
@@ -242,7 +242,7 @@ HUB_ROOT=~/wishbench node server.js                                # http://127.
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788, 공유 링크
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789, 파이프라인을 쓸 때만
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # 선택: 별칭
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench   # 선택: 별칭
 ```
 
 `~/.config/systemd/user/research-hub.service`:
