@@ -6,10 +6,11 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { shareStore } from './links.js';
-import { mdToHtml, mdBlocks } from './render.js';
+import { esc, mdToHtml, mdBlocks } from './render.js';
 import { commentStore, blockHash, COMMENT_MAX } from './comments.js';
 import { versionStore } from './versions.js';
 import { diffHtml } from './diff.js';
+import { sharePasswordChecks } from './rate-limit.js';
 import { visitorI18n } from './visitor-i18n.js';
 
 const ROOT = path.resolve(process.env.HUB_ROOT || path.join(import.meta.dirname, '../..'));
@@ -38,8 +39,7 @@ const ARTIFACT_CSP = [
   "frame-ancestors 'self'", "base-uri 'none'", "form-action 'none'", 'sandbox allow-scripts allow-popups allow-modals allow-downloads',
 ].join('; ');
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const attempts = new Map(); // ip|token -> {n, until}
+const passwords = sharePasswordChecks();
 
 // IP thật: chỉ tin X-Forwarded-For khi request đến từ proxy trên chính máy này (Tailscale Funnel),
 // và lấy giá trị CUỐI (do proxy thêm vào). Giá trị đầu do client tự gửi, giả được.
@@ -58,16 +58,12 @@ function tooMany(ip) {
   if (!h || now - h.t > 60000) { hits.set(ip, { n: 1, t: now }); return false; }
   return ++h.n > 600;
 }
-const tokenFails = new Map(); // token -> [thời điểm sai]
-let scryptBusy = 0;
 setInterval(() => {
   const now = Date.now();
   for (const [k, v] of hits) if (now - v.t > 60000) hits.delete(k);
-  for (const [k, v] of attempts) if (v.until < now && !v.n) attempts.delete(k);
-  for (const [k, v] of tokenFails) { const r = v.filter((t) => t > now - 3600000); if (r.length) tokenFails.set(k, r); else tokenFails.delete(k); }
+  passwords.prune();
   for (const [k, v] of saves) { const r = v.filter((t) => t > now - 3600000); if (r.length) saves.set(k, r); else saves.delete(k); }
   for (const [k, v] of commentHits) { const r = v.filter((t) => t > now - 86400000); if (r.length) commentHits.set(k, r); else commentHits.delete(k); }
-  if (attempts.size > 50000) attempts.clear();
 }, 60000).unref();
 const html = (res, status, title, body, lang) => send(res, status, page(title, body, lang), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_CSP });
 async function readBody(req, max) {
@@ -168,28 +164,20 @@ async function handle(req, res) {
 
   // Nhập mật khẩu
   if (parts[2] === 'auth' && req.method === 'POST') {
-    const k = `${ip}|${token}`;
-    const a = attempts.get(k) || { n: 0, until: 0 };
-    const fails = (tokenFails.get(token) || []).filter((t) => t > Date.now() - 3600000);
-    if (a.until > Date.now() || fails.length >= 40) return html(res, 429, 'Thử lại sau', '<div class="box"><b>Sai quá nhiều lần</b><p class="mut">Thử lại sau ít phút.</p></div>');
-    if (scryptBusy >= 8) return send(res, 429, 'Máy chủ đang bận, thử lại sau.', { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '5' });
     const body = await readBody(req, 2000);
     if (body === null) return send(res, 413, 'Quá lớn');
     const pw = new URLSearchParams(body).get('pw') || '';
+    const check = passwords.reserve(ip, token);
+    if (check.limited) return html(res, 429, 'Thử lại sau', '<div class="box"><b>Sai quá nhiều lần</b><p class="mut">Thử lại sau ít phút.</p></div>');
+    if (check.busy) return send(res, 429, 'Máy chủ đang bận, thử lại sau.', { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '5' });
     let ok = false;
-    scryptBusy++;
-    try { ok = !!link.password && await store.checkPassword(link.password, pw); } finally { scryptBusy--; }
+    try { ok = !!link.password && await store.checkPassword(link.password, pw); } finally { check.finish(ok); }
     if (ok) {
-      attempts.delete(k);
       const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
       res.setHeader('Set-Cookie', `${cookieName(token)}=${encodeURIComponent(store.authCookie(token))}; Path=/s/${token}; HttpOnly; SameSite=Lax; Max-Age=43200${secure}`);
       await store.logAccess({ token, result: 'password-ok', ip, ua, title: link.title });
       return send(res, 303, '', { Location: `/s/${token}` });
     }
-    a.n += 1;
-    if (a.n >= 8) { a.until = Date.now() + 15 * 60000; a.n = 0; }
-    attempts.set(k, a);
-    fails.push(Date.now()); tokenFails.set(token, fails);
     await store.logAccess({ token, result: 'password-wrong', ip, ua, title: link.title });
     return send(res, 303, '', { Location: `/s/${token}?wrong=1` });
   }
@@ -319,7 +307,8 @@ details.add summary{opacity:0}.cb:hover details.add summary,details.add[open] su
     return html(res, 200, __("Cần mật khẩu"), `<form class="box" method="post" action="/s/${token}/auth"><b>${esc(link.title)}</b><p class="mut">${esc(__("Nội dung này được chia sẻ riêng. Nhập mật khẩu người gửi đã cho bạn."))}</p>${wrong}<input type="password" name="pw" aria-label="${esc(__("Mật khẩu"))}" autofocus autocomplete="current-password" required><button>${esc(__("Mở bản chia sẻ"))}</button></form>`, lang);
   }
 
-  await store.countView(token);
+  const admitted = store.countView(token);
+  if (admitted !== 'active') return gone(res, admitted);
   await store.logAccess({ token, result: 'view', ip, ua, title: link.title });
   const exp = link.expires ? __("Hết hạn {0}", [new Date(link.expires).toLocaleDateString(lang)]) : '';
   const src = `/s/${token}/r/${store.rawKey(token)}/`;
@@ -341,4 +330,4 @@ server.headersTimeout = 10000;
 server.requestTimeout = 60000;
 server.keepAliveTimeout = 5000;
 server.maxConnections = 300;
-server.listen(PORT, HOST, () => console.log(`Share service: http://${HOST}:${PORT} (shares: ${store.SHARES})`));
+server.listen(PORT, HOST, () => console.log(`Share service: http://${HOST}:${server.address().port} (shares: ${store.SHARES})`));

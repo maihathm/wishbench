@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { CONFIG_DIR, secureJson } from './secure-json.mjs';
+export { failLimiter } from '../../share-service/rate-limit.js';
 import { matchStep, recoveryHash } from './totp.mjs';
 
 const scrypt = promisify(crypto.scrypt);
@@ -182,27 +183,6 @@ export function sessionStore(file = sessionsFile()) {
       const keep = keepToken ? sha(keepToken) : null;
       await db.update((d) => { d.sessions = d.sessions.filter((s) => s.user !== user || s.id === keep); });
     },
-  };
-}
-
-// ---------- giới hạn thử sai (trong bộ nhớ) ----------
-export function failLimiter({ max = 5, lockMs = 15 * 60e3 } = {}) {
-  const m = new Map(); // key -> { n, until, last }
-  const pending = new Map();
-  const get = (k) => { const x = m.get(k); if (x && x.until && Date.now() > x.until) { m.delete(k); return null; } if (x && !x.until && Date.now() - x.last > lockMs) { m.delete(k); return null; } return x; };
-  return {
-    reserve(key) {
-      const failed = get(key), checking = pending.get(key) || 0;
-      if (failed?.until > Date.now() || (failed?.n || 0) + checking >= max) return null;
-      pending.set(key, checking + 1);
-      return () => {
-        const remaining = pending.get(key) - 1;
-        if (remaining) pending.set(key, remaining); else pending.delete(key);
-      };
-    },
-    locked: (...keys) => keys.some((k) => get(k)?.until > Date.now()),
-    fail: (...keys) => { for (const k of keys) { const x = get(k) || { n: 0, until: 0, last: 0 }; x.n++; x.last = Date.now(); if (x.n >= max) x.until = Date.now() + lockMs; m.set(k, x); if (m.size > 10000) m.delete(m.keys().next().value); } },
-    reset: (...keys) => { for (const k of keys) m.delete(k); },
   };
 }
 

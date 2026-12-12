@@ -39,3 +39,33 @@ test('large event logs return independent parses without retaining a shared copy
   assert.equal(b[0].text, 'large');
   assert.equal(parses, 2);
 });
+
+test('same-size edits with a restored mtime invalidate cached chat and configuration reads', async t => {
+  const { secureJson } = await import('../core/secure-json.mjs');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-cache-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'record.json'), stamp = new Date('2000-01-01T00:00:00Z');
+  const read = chatFileReader(JSON.parse, null), config = secureJson(file, {});
+  // Model two writes with distinct change times even on filesystems with a coarse clock.
+  const stat = fs.stat;
+  let ctimeNs = 1n;
+  t.mock.method(fs, 'stat', async (...args) => Object.assign(await stat(...args), { ctimeNs }));
+  for (const value of ['A', 'B']) {
+    await fs.writeFile(file, JSON.stringify({ value }));
+    await fs.utimes(file, stamp, stamp);
+    ctimeNs++;
+    assert.deepEqual(await read(file), { value });
+    assert.deepEqual(await config.read(), { value });
+  }
+});
+
+test('secure JSON writers clean temporary files if a replacement fails', async t => {
+  const { writeSecure, writeSecureSync } = await import('../core/secure-json.mjs');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-config-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const target = path.join(dir, 'existing-directory');
+  await fs.mkdir(target);
+  await assert.rejects(writeSecure(target, {}));
+  assert.throws(() => writeSecureSync(target, {}));
+  assert.deepEqual(await fs.readdir(dir), ['existing-directory']);
+});

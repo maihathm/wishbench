@@ -8,6 +8,7 @@
 // Sổ duyệt nằm NGOÀI Wishbench (agent không ghi được): id -> sha256 toàn bộ file + quyền đã duyệt.
 // Plugin bị sửa sau khi duyệt (agent sửa thẳng) sẽ không chạy cho tới khi duyệt lại.
 // Mã plugin chạy trong tiến trình con với --permission: chỉ đọc/ghi các vùng đã khai, không chạy lệnh con.
+import { writeSecureSync } from './secure-json.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -28,6 +29,7 @@ export const PERM_LABEL = {
   ...Object.fromEntries(Object.entries(WRITE_AREAS).map(([k, d]) => [`write:${k}`, `Ghi vào ${d}/${k === 'papers' ? ' (kể cả ghi chú của bạn)' : ''}`])),
 };
 const HOST = path.join(import.meta.dirname, '..', 'plugin-host.mjs');
+const TEXT = path.join(import.meta.dirname, '..', 'public', 'text.js');
 const NET_GUARD = path.join(import.meta.dirname, 'net-guard.mjs');
 const YAML_DIR = path.join(import.meta.dirname, '..', 'node_modules', 'yaml');
 const PKG = path.join(import.meta.dirname, '..', 'package.json');
@@ -136,7 +138,7 @@ export function pluginManager({ root, io = fsp, appendLog = async () => {}, regi
   const DIR = path.join(root, 'plugins');
   const PROPOSED = path.join(DIR, '_proposed');
   const readReg = () => { try { return JSON.parse(fs.readFileSync(registry, 'utf8')); } catch { return { approved: {}, disabled: [] }; } };
-  const writeReg = (r) => { fs.mkdirSync(path.dirname(registry), { recursive: true, mode: 0o700 }); fs.writeFileSync(`${registry}.tmp`, JSON.stringify(r, null, 1), { mode: 0o600 }); fs.renameSync(`${registry}.tmp`, registry); };
+  const writeReg = data => writeSecureSync(registry, data);
   const procs = new Map(); // id -> {child, pending, ready}
   const starting = new Map(); // id -> {controller, ready}: hai lời gọi cùng lúc không được mở hai tiến trình
   const workerDirs = new Set();
@@ -343,7 +345,7 @@ export function pluginManager({ root, io = fsp, appendLog = async () => {}, regi
   // Dữ liệu riêng của plugin luôn nằm trong Wishbench/plugins/_data/<id>/ (kể cả plugin có sẵn trong mã nguồn).
   const dataDir = (id) => path.join(DIR, '_data', id);
   function spawnArgs(p, files, workspace, data) {
-    const args = ['--permission', ...files.map((f) => `--allow-fs-read=${path.join(p.dir, f)}`), `--allow-fs-read=${HOST}`, `--allow-fs-read=${NET_GUARD}`, `--allow-fs-read=${YAML_DIR}`, `--allow-fs-read=${PKG}`, `--allow-fs-read=${data}`, `--allow-fs-write=${data}`, '--max-old-space-size=128'];
+    const args = ['--permission', ...files.map((f) => `--allow-fs-read=${path.join(p.dir, f)}`), `--allow-fs-read=${HOST}`, `--allow-fs-read=${NET_GUARD}`, `--allow-fs-read=${TEXT}`, `--allow-fs-read=${YAML_DIR}`, `--allow-fs-read=${PKG}`, `--allow-fs-read=${data}`, `--allow-fs-write=${data}`, '--max-old-space-size=128'];
     for (const perm of p.permissions) {
       const [kind, area] = perm.split(':');
       if (kind === 'read' && READ_AREAS.includes(area)) args.push(`--allow-fs-read=${path.join(workspace, area)}`);

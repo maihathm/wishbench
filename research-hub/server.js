@@ -1,5 +1,7 @@
 // Wishbench: thư viện paper + chat với agent local.
 // Dữ liệu là file thường trong HUB_ROOT (mặc định: thư mục Wishbench), web chỉ đọc/ghi các file đó.
+import { fileVersion } from './core/file-version.mjs';
+import { slugify } from './public/text.js';
 import express from 'express';
 import multer from 'multer';
 import { displayPath, displayFileLinks } from './core/agent-paths.mjs';
@@ -37,9 +39,9 @@ import { createMarket } from './core/market.mjs';
 import { skillManager } from './core/skills.mjs';
 import { search as searchFiles } from './core/search.mjs';
 import { paperUrl } from './public/paper-url.js';
-import { normalizeEntries, extractArxivId, extractDoi, findDuplicate, writeBibtex, fetchCitation, abstractText } from './core/citations.mjs';
+import { normalizeEntries, extractArxivId, extractDoi, citationIndex, writeBibtex, fetchCitation, abstractText } from './core/citations.mjs';
 import { validWikiTarget } from './public/wiki.js';
-import { canWrite, caseOnlyRename } from './core/workspace-paths.mjs';
+import { canWrite, caseOnlyRename, hiddenOrInvalid } from './core/workspace-paths.mjs';
 import { trashStore } from './core/trash.mjs';
 import { snapshots, TRACKED } from './core/snapshots.mjs';
 import { claudeUsage, codexUsage, agyUsage } from './core/usage.mjs';
@@ -103,12 +105,6 @@ const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const ID_RE = /^[a-z0-9-]{8,40}$/;
 const today = () => new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD theo giờ máy
 const rand = (n = 4) => crypto.randomBytes(n).toString('hex');
-
-function slugify(s) {
-  return String(s || '')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-}
 
 function inside(base, ...parts) {
   const p = path.resolve(base, ...parts);
@@ -215,13 +211,23 @@ async function readPaper(slug, full = false, hasPdf) {
 
 const listPapers = paperList(PAPERS, SLUG_RE, (slug, hasPdf) => readPaper(slug, false, hasPdf));
 
-async function updateMeta(slug, patch) {
+const writeLocks = new Map();
+function withWriteLock(id, fn) {
+  const prev = writeLocks.get(id) || Promise.resolve();
+  const p = prev.then(fn, fn);
+  const tail = p.catch(() => {});
+  writeLocks.set(id, tail);
+  tail.then(() => { if (writeLocks.get(id) === tail) writeLocks.delete(id); });
+  return p;
+}
+async function updateMeta(slug, change) {
   const dir = paperDir(slug);
-  const meta = await readMeta(dir);
-  if (!meta) throw httpError(404, 'Không tìm thấy paper');
-  Object.assign(meta, patch);
-  await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta));
-  return meta;
+  return withWriteLock(dir, async () => {
+    const meta = await readMeta(dir);
+    if (!meta) throw httpError(404, 'Không tìm thấy paper');
+    change(meta);
+    await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta));
+  });
 }
 
 async function appendNote(slug, { page, text, photos = [], date }) {
@@ -231,12 +237,12 @@ async function appendNote(slug, { page, text, photos = [], date }) {
   if (text) block += `${text.trim()}\n`;
   for (const ph of photos) block += `\n![${pageLabel}](${ph})\n`;
   await fsp.appendFile(path.join(dir, 'notes.md'), block);
-  const meta = await readMeta(dir);
-  const patch = { last_read: today() };
-  if (meta.status === 'todo' || !meta.status) patch.status = 'reading';
-  const n = parseInt(page, 10);
-  if (Number.isFinite(n)) patch.progress = { ...(meta.progress || {}), page: Math.max(n, meta.progress?.page || 0) };
-  await updateMeta(slug, patch);
+  await updateMeta(slug, meta => {
+    meta.last_read = today();
+    if (meta.status === 'todo' || !meta.status) meta.status = 'reading';
+    const n = parseInt(page, 10);
+    if (Number.isFinite(n)) meta.progress = { ...meta.progress, page: Math.max(n, meta.progress?.page || 0) };
+  });
 }
 
 // ---------- agents ----------
@@ -565,25 +571,16 @@ async function searchWorkspace(user, query, options) {
 
 // Mọi lần ghi file chat đi qua một khóa theo từng chat. Hàng đợi tin nhắn (queue, queuePaused) chỉ đổi qua
 // updateQueue; saveChat luôn giữ bản hàng đợi đang có trên đĩa, để bản chat cũ trong bộ nhớ không ghi đè mất tin đã xếp.
-const chatLocks = new Map();
-function withChatLock(id, fn) {
-  const prev = chatLocks.get(id) || Promise.resolve();
-  const p = prev.then(fn, fn);
-  const tail = p.catch(() => {});
-  chatLocks.set(id, tail);
-  tail.then(() => { if (chatLocks.get(id) === tail) chatLocks.delete(id); });
-  return p;
-}
 const QUEUE_KEYS = ['queue', 'queuePaused'];
 async function saveChat(chat) {
-  await withChatLock(chat.id, async () => {
+  await withWriteLock(chat.id, async () => {
     const disk = await readChat(chat.id);
     if (disk) for (const k of QUEUE_KEYS) { if (k in disk) chat[k] = disk[k]; else delete chat[k]; }
     await writeAtomic(chatMetaPath(chat.id), JSON.stringify(chat, null, 2));
   });
 }
 async function updateQueue(id, fn) {
-  return withChatLock(id, async () => {
+  return withWriteLock(id, async () => {
     const chat = await readChat(id);
     if (!chat) throw httpError(404, 'Không tìm thấy cuộc trò chuyện');
     chat.queue = Array.isArray(chat.queue) ? chat.queue : [];
@@ -602,7 +599,7 @@ async function eventFile(id) {
 const notices = [];
 const eventSeq = new Map();
 function pushEvent(id, ev) {
-  return withChatLock(id, async () => {
+  return withWriteLock(id, async () => {
     let prefix = '', next = eventSeq.get(id);
     if (next === undefined) {
       const raw = await eventFile(id);
@@ -1891,7 +1888,7 @@ async function browsable(rel) {
   rel = String(rel || '').replace(/^\/+|\/+$/g, '');
   if (!rel) return { abs: ROOT, rel: '' };
   const parts = rel.split('/');
-  if (!BROWSE_ROOTS.some(([d]) => d === parts[0]) || parts.some((x) => !x || x.startsWith('.') || x === '..' || badSegment(x))) throw httpError(403, 'Không xem được đường dẫn này');
+  if (!BROWSE_ROOTS.some(([d]) => d === parts[0]) || parts.some(hiddenOrInvalid)) throw httpError(403, 'Không xem được đường dẫn này');
   const abs = inside(ROOT, rel);
   for (let p = abs; p !== ROOT; p = path.dirname(p)) {
     const st = await fsp.lstat(p).catch(() => null);
@@ -2110,14 +2107,9 @@ async function shutdown() {
   process.exit(0);
 }
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, shutdown);
-const market = createMarket({ io: fsp, proposedDir: plug.PROPOSED, installedDir: plug.DIR, appendLog });
+const market = createMarket({ io: fsp, proposedDir: plug.PROPOSED, appendLog });
 // Owner operations for one installation must finish in order (including provenance and trash moves).
-const pluginWrites = new Map();
-function pluginWrite(id, fn) {
-  const next = (pluginWrites.get(id) || Promise.resolve()).catch(() => {}).then(fn);
-  pluginWrites.set(id, next);
-  return next.finally(() => { if (pluginWrites.get(id) === next) pluginWrites.delete(id); });
-}
+const pluginWrite = (id, fn) => withWriteLock('plugin:' + id, fn);
 app.get('/api/plugins', wrap(async (req, res) => {
   const installed = (await plug.list()).map(({ dir, ...p }) => p);
   const proposed = (await plug.proposals()).map(p => ({ ...p, source: market.pendingSource(p.id, p.sha) }));
@@ -2417,27 +2409,36 @@ app.post('/api/citations/preview', wrap(async (req, res) => {
     } catch (e) { throw httpError(502, `Không lấy được trích dẫn. Bạn có thể dán BibTeX khi offline. ${e.message}`); }
   }
   if (!items.length) throw httpError(400, 'Không nhận ra BibTeX hoặc mã trích dẫn');
-  const papers = await listPapers();
-  res.json({ items: items.map((x) => { const c = citationFromInput(x); const duplicate = findDuplicate(c, papers); return { ...c, duplicate: duplicate ? { slug: duplicate.slug, title: duplicate.title } : null }; }) });
+  const index = citationIndex(await listPapers());
+  res.json({ items: items.map((x) => { const c = citationFromInput(x); const duplicate = index.find(c); return { ...c, duplicate: duplicate ? { slug: duplicate.slug, title: duplicate.title } : null }; }) });
 }));
-app.post('/api/citations/create', wrap(async (req, res) => {
-  const items = Array.isArray(req.body?.items) ? req.body.items : [];
-  if (!items.length) throw httpError(400, 'Chưa có paper để tạo');
-  const papers = await listPapers(), created = [], skipped = [];
+async function importCitations(items) {
+  const index = citationIndex(await listPapers()), created = [], skipped = [];
+  const suffixes = new Map();
   for (const raw of items) {
-    const c = citationFromInput(raw), duplicate = findDuplicate(c, [...papers, ...created]);
+    const c = citationFromInput(raw), duplicate = index.find(c);
     if (duplicate) { skipped.push({ title: c.title, slug: duplicate.slug }); continue; }
     const last = c.firstFamily || c.authors[0]?.split(/\s+/).pop() || 'unknown';
     const year = /^\d{4}$/.test(String(c.year)) ? c.year : 'nd';
     const base = `${year}-${slugify(last) || 'x'}-${slugify(c.title) || 'paper'}`.slice(0, 70).replace(/-+$/, '');
-    const slug = await createNamedFile(PAPERS, i => i === 1 ? base : `${base}-${i}`, dest => fsp.mkdir(dest));
+    const first = suffixes.get(base) || 1;
+    const slug = await createNamedFile(PAPERS, i => {
+      const suffix = first + i - 1;
+      suffixes.set(base, suffix + 1);
+      return suffix === 1 ? base : `${base}-${suffix}`;
+    }, dest => fsp.mkdir(dest));
     const dir = paperDir(slug);
     await fsp.mkdir(path.join(dir, 'photos'));
     const meta = { title: c.title || slug, authors: c.authors, year: c.year, venue: c.venue, abstract: c.abstract, doi: c.doi, arxiv: c.arxiv, url: c.url, tags: [], status: 'todo', star: false, progress: {}, added: today(), last_read: '', summary: c.abstract || '' };
     await writeAtomic(path.join(dir, 'meta.yaml'), YAML.stringify(meta)); await fsp.writeFile(path.join(dir, 'notes.md'), '');
-    const p = await readPaper(slug); created.push(p); await appendLog('Bạn', `Thêm paper: ${c.title}`);
+    const p = await readPaper(slug); created.push(p); index.add(p); await appendLog('Bạn', `Thêm paper: ${c.title}`);
   }
-  res.status(201).json({ created, skipped });
+  return { created, skipped };
+}
+app.post('/api/citations/create', wrap(async (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (!items.length) throw httpError(400, 'Chưa có paper để tạo');
+  res.status(201).json(await withWriteLock(PAPERS, () => importCitations(items)));
 }));
 
 app.get('/api/papers', wrap(async (req, res) => {
@@ -2445,8 +2446,8 @@ app.get('/api/papers', wrap(async (req, res) => {
 }));
 
 app.get('/api/papers/export.bib', wrap(async (req, res) => {
-  const wanted = String(req.query.slugs || '').split(',').filter(Boolean), papers = await listPapers();
-  const out = wanted.length ? papers.filter((p) => wanted.includes(p.slug)) : papers;
+  const wanted = new Set(String(req.query.slugs || '').split(',').filter(Boolean)), papers = await listPapers();
+  const out = wanted.size ? papers.filter((p) => wanted.has(p.slug)) : papers;
   res.type('application/x-bibtex').set('Content-Disposition', 'attachment; filename="wishbench.bib"').send(writeBibtex(out));
 }));
 
@@ -2472,10 +2473,11 @@ app.post('/api/papers', wrap(async (req, res) => {
   const auths = Array.isArray(authors) ? authors : String(authors || '').split(',').map((s) => s.trim()).filter(Boolean);
   const y = Number(year) || new Date().getFullYear();
   const last = auths[0] ? auths[0].split(/\s+/).pop() : 'unknown';
-  let slug = `${y}-${slugify(last) || 'x'}-${slugify(title.split(/\s+/).slice(0, 3).join(' ')) || 'paper'}`.slice(0, 70).replace(/-+$/, '');
-  if (await exists(path.join(PAPERS, slug))) slug = `${slug}-${rand(2)}`;
+  const base = `${y}-${slugify(last) || 'x'}-${slugify(title.split(/\s+/).slice(0, 3).join(' ')) || 'paper'}`.slice(0, 70).replace(/-+$/, '');
+  paperDir(base);
+  const slug = await createNamedFile(PAPERS, i => i === 1 ? base : `${base}-${rand(2)}`, dest => fsp.mkdir(dest));
   const dir = paperDir(slug);
-  await fsp.mkdir(path.join(dir, 'photos'), { recursive: true });
+  await fsp.mkdir(path.join(dir, 'photos'));
   const meta = {
     title, authors: auths, year: y, venue: venue || '', url,
     tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((s) => s.trim()).filter(Boolean), doi: doi || '', arxiv: arxiv || extractArxivId(url || ''), abstract: abstract || '',
@@ -2495,24 +2497,25 @@ app.patch('/api/papers/:slug', wrap(async (req, res) => {
   if (['todo', 'reading', 'done'].includes(b.status)) patch.status = b.status;
   if (typeof b.star === 'boolean') patch.star = b.star;
   if (typeof b.public === 'boolean') patch.public = b.public;
-  if (b.progress && typeof b.progress === 'object') {
-    // Gộp với tiến độ đang có: chỉ đổi trường được gửi lên; gửi chuỗi rỗng để xóa.
-    const cur = (await readMeta(paperDir(req.params.slug)))?.progress || {};
-    patch.progress = { ...cur };
-    for (const k of ['page', 'total']) {
-      if (!(k in b.progress)) continue;
-      const v = b.progress[k];
-      if (v === '' || v === null) delete patch.progress[k];
-      else if (Number.isFinite(+v) && +v >= 0) patch.progress[k] = +v;
-    }
-  }
   if (typeof b.url === 'string') patch.url = b.url.trim();
   if (typeof b.doi === 'string') patch.doi = extractDoi(b.doi);
   if (typeof b.arxiv === 'string') patch.arxiv = extractArxivId(b.arxiv);
   if (typeof b.abstract === 'string') patch.abstract = b.abstract.slice(0, 20000);
   if (typeof b.venue === 'string') patch.venue = b.venue.trim();
   if (b.year !== undefined && Number.isFinite(+b.year)) patch.year = +b.year;
-  await updateMeta(req.params.slug, patch);
+  await updateMeta(req.params.slug, meta => {
+    Object.assign(meta, patch);
+    if (b.progress && typeof b.progress === 'object') {
+      // Gộp với tiến độ đang có: chỉ đổi trường được gửi lên; gửi chuỗi rỗng để xóa.
+      meta.progress = { ...meta.progress };
+      for (const k of ['page', 'total']) {
+        if (!(k in b.progress)) continue;
+        const v = b.progress[k];
+        if (v === '' || v === null) delete meta.progress[k];
+        else if (Number.isFinite(+v) && +v >= 0) meta.progress[k] = +v;
+      }
+    }
+  });
   res.json(await readPaper(req.params.slug));
 }));
 
@@ -2852,7 +2855,7 @@ async function localFiles() {
 async function localPath(rel) {
   rel = String(rel || '');
   const top = rel.split('/')[0];
-  if (!LOCAL_ROOTS.includes(top) || rel.split('/').some((x) => !x || x.startsWith('.') || x === '..' || badSegment(x)) || !SHARE_EXT.test(rel)) throw httpError(400, 'File này không chia sẻ được');
+  if (!LOCAL_ROOTS.includes(top) || rel.split('/').some(hiddenOrInvalid) || !SHARE_EXT.test(rel)) throw httpError(400, 'File này không chia sẻ được');
   return (await browsable(rel)).abs;
 }
 app.get('/api/shares/local', wrap(async (req, res) => {
@@ -3169,7 +3172,7 @@ app.get('/api/chats/:id/stream', wrap(async (req, res) => {
       else res.end();
     }).catch(() => res.end());
   };
-  await withChatLock(chat.id, async () => {
+  await withWriteLock(chat.id, async () => {
     const past = await readEvents(chat.id);
     if (sessions && !(await sessions.lookup(token, '', { touch: false }))) { res.end(); return; }
     for (let i = after; i < past.length; i++) res.write(`data: ${JSON.stringify({ ...past[i], n: past[i].n ?? i })}\n\n`);
@@ -3190,21 +3193,21 @@ const STATIC_TYPE = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'te
 const VERSIONED = ['app.js', 'style.css', 'boot.js', ...['en', 'zh-CN', 'ja', 'ko', 'es'].map((l) => `i18n/${l}.json`)];
 let assetVer = { key: '', v: '' };
 async function assetVersion() {
-  const st = await Promise.all(VERSIONED.map((f) => fsp.stat(path.join(PUBLIC, f)).then((x) => `${f}:${x.mtimeMs}:${x.size}`, () => `${f}:-`)));
+  const st = await Promise.all(VERSIONED.map((f) => fileVersion(path.join(PUBLIC, f))));
   const key = st.join('|');
   if (key !== assetVer.key) assetVer = { key, v: crypto.createHash('sha1').update(key).digest('base64url').slice(0, 10) };
   return assetVer.v;
 }
 async function staticGz(name, transform) {
   const file = path.join(PUBLIC, name);
-  const st = await fsp.stat(file);
+  const stamp = await fileVersion(file);
   const ver = transform ? await assetVersion() : '';
   let hit = gzCache.get(name);
-  if (!hit || hit.mtime !== st.mtimeMs || hit.ver !== ver) {
+  if (!hit || hit.stamp !== stamp || hit.ver !== ver) {
     let raw = await fsp.readFile(file);
     if (transform) raw = Buffer.from(transform(raw.toString('utf8'), ver));
     const buf = zlib.gzipSync(raw, { level: 9 });
-    hit = { mtime: st.mtimeMs, ver, raw, buf, etag: `"${crypto.createHash('sha1').update(buf).digest('base64url').slice(0, 16)}"` };
+    hit = { stamp, ver, raw, buf, etag: `"${crypto.createHash('sha1').update(buf).digest('base64url').slice(0, 16)}"` };
     gzCache.set(name, hit);
   }
   return hit;
@@ -3253,8 +3256,9 @@ for (const [id, job] of Object.entries((await activeRuns.read()).runs)) {
   else await activeRuns.update(d => { delete d.runs[id]; });
 }
 
-app.listen(PORT, HOST, async () => {
-  console.log(`Wishbench: http://${HOST}:${PORT}  (dữ liệu: ${ROOT}, đăng nhập: ${AUTH_MODE})`);
+const httpServer = app.listen(PORT, HOST, async error => {
+  if (error) throw error;
+  console.log(`Wishbench: http://${HOST}:${httpServer.address().port}  (dữ liệu: ${ROOT}, đăng nhập: ${AUTH_MODE})`);
   // Lịch tự động: kiểm tra mỗi 30 giây (test đặt nhanh hơn bằng HUB_ROUTINE_TICK_MS).
   setInterval(routineTick, Math.max(200, Number(process.env.HUB_ROUTINE_TICK_MS) || 30000)).unref();
   // Tính sẵn quota lúc khởi động để lần mở Tổng quan đầu tiên không phải chờ đọc log.

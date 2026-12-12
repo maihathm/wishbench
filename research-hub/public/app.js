@@ -6,6 +6,7 @@ import { renderBackground } from './background.js';
 import { showCliNotice } from './chat-notices.js';
 import { mountTemplates, runNotifications } from './run-workflows.js';
 // Wishbench — giao diện web. Không cần build, chỉ là JS thuần.
+import { esc, fold, lineDiff, slugify } from './text.js';
 import { paperUrl } from './paper-url.js';
 import { validWikiTarget, backlinkHref } from './wiki.js';
 import { mountSecurity } from './security.js';
@@ -80,7 +81,6 @@ function i18nStatic() {
 i18nStatic();
 const view = document.getElementById('view');
 const $ = (s, r = document) => r.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ui = shellUI(__, esc);
 const STATUS = { todo: __("Chưa đọc"), reading: __("Đang đọc"), done: __("Đã đọc") };
 let status = { agents: {} };
@@ -421,12 +421,12 @@ function openMdReader(raw, meta = '') {
     <div class="wtool">
       <div class="seg" role="group" aria-label="${esc(__("Hiển thị"))}">
         <button type="button" class="small" data-mdmode="md" aria-pressed="true">Markdown</button>
-        <button type="button" class="small" data-mdmode="raw" aria-pressed="false">Raw</button>
+        <button type="button" class="small" data-mdmode="raw" aria-pressed="false">${__("Văn bản thô")}</button>
       </div>
       <button type="button" class="small" data-mdtoc aria-pressed="${rp.toc}" hidden>${__("Mục lục")}</button>
-      <div class="seg" role="group" aria-label="Font">
-        <button type="button" class="small" data-mdfont="sans" aria-pressed="${rp.font === 'sans'}">Sans</button>
-        <button type="button" class="small" data-mdfont="serif" aria-pressed="${rp.font === 'serif'}">Serif</button>
+      <div class="seg" role="group" aria-label="${__("Phông chữ")}">
+        <button type="button" class="small" data-mdfont="sans" aria-pressed="${rp.font === 'sans'}">${__("Không chân")}</button>
+        <button type="button" class="small" data-mdfont="serif" aria-pressed="${rp.font === 'serif'}">${__("Có chân")}</button>
       </div>
       <div class="seg" role="group" aria-label="${esc(__("Chiều rộng đọc"))}">
         <button type="button" class="small" data-mdwidth="normal" aria-pressed="${rp.width === 'normal'}">${__("Vừa")}</button>
@@ -558,7 +558,7 @@ let closeConvReader = null;
 function openConvReader(chat) {
   closeConvReader?.();
   closeMdReader?.();
-  const agentLabel = status.agents?.[chat.agent]?.label || chat.agent || 'Agent';
+  const agentLabel = status.agents?.[chat.agent]?.label || chat.agent || __("Agent");
   const turns = convTurns(chat.events);
   const mdText = convMarkdown(chat, turns, agentLabel);
   const rp = readerPrefs();
@@ -682,7 +682,7 @@ function openConvReader(chat) {
     else goHit(hi + (e.shiftKey ? -1 : 1));
   });
 
-  const fileName = () => `${(chat.title || 'chat').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'chat'}-${chat.id}.md`;
+  const fileName = () => `${slugify(chat.title, 60) || 'chat'}-${chat.id}.md`;
   const close = () => {
     clearTimeout(timer); clearTimeout(qTimer);
     document.removeEventListener('keydown', onKey);
@@ -966,7 +966,7 @@ async function renderOverview() {
           if (!g) return `<div class="tile kpi"><div class="kh">${icon('chip')}RAM</div>${__("<b>{0} / {1}</b>{2}<small>CPU {3}% · {4} luồng</small>", [gb(o.mem.used), gb(o.mem.total), bar(pct(o.mem.used, o.mem.total)), cpu, o.cores])}</div>`;
           const used = g.reduce((n, x) => n + x.used, 0), total = g.reduce((n, x) => n + x.total, 0);
           return `<div class="tile kpi"><div class="kh">${icon('chip')}GPU</div><b>${(used / 1024).toFixed(0)} / ${(total / 1024).toFixed(0)} GB</b>${bar(pct(used, total))}<small>${g.length} ${__("GPU · tải")} ${Math.round(g.reduce((n, x) => n + x.util, 0) / g.length)}%</small></div>`; })()}
-        <a class="tile kpi" href="#/chat"><div class="kh">${icon('bot')}Agent</div><b>${agentsOn.length} / ${o.agents.length}</b>${bar(pct(agentsOn.length, o.agents.length || 1), 101)}<small>${runningJobs ? `${runningJobs} ${__("việc đang chạy")}` : __("Đang rảnh")}</small></a>
+        <a class="tile kpi" href="#/chat"><div class="kh">${icon('bot')}${__("Agent")}</div><b>${agentsOn.length} / ${o.agents.length}</b>${bar(pct(agentsOn.length, o.agents.length || 1), 101)}<small>${runningJobs ? `${runningJobs} ${__("việc đang chạy")}` : __("Đang rảnh")}</small></a>
       </section>
 
       <p class="small"><a href="#/background">${__("Hoạt động nền")} →</a></p>
@@ -1012,7 +1012,7 @@ async function renderOverview() {
         <div class="tile">
           <h3>${icon('pulse')} ${__("Dịch vụ")}</h3>
           ${o.services.map((s) => `<div class="svc">${icon('server')}<span class="grow"><b>${esc(s.name)}</b></span><span class="sv ${s.ok ? 'ok' : 'bad'}" title="${s.ok ? __("đang chạy") : __("lỗi")}">${icon(s.ok ? 'check' : 'alert')}</span></div>`).join('')}
-          <h3 style="margin-top:14px">${icon('bot')} Agent</h3>
+          <h3 style="margin-top:14px">${icon('bot')} ${__("Agent")}</h3>
           ${o.agents.map((a) => `<div class="svc">${icon('bot')}<span class="grow"><b>${esc(a.label)}</b><br><span class="small muted">${a.running ? __("đang làm") : a.available ? __("sẵn sàng") : __("chưa cài")}</span></span><span class="sv ${a.running ? 'run' : a.available ? 'ok' : 'bad'}">${a.running ? '<span class="dot run"></span>' : icon(a.available ? 'check' : 'alert')}</span></div>`).join('')}
         </div>
 
@@ -1144,7 +1144,7 @@ function usageHint(a) {
 // Cột theo ngày (7 ngày), một chuỗi nên không cần chú giải; mỗi cột có tooltip số liệu.
 function dayBars(days) {
   const max = Math.max(...days.map((d) => d.tokens), 1);
-  return `<div class="ubars" role="img" aria-label="${esc(__("Token 7 ngày"))}: ${days.map((d) => `${d.date.slice(5)} ${ktok(d.tokens)}`).join(', ')}">${days.map((d) => `<span class="ub" title="${esc(d.date.slice(5).split('-').reverse().join('/'))}: ${ktok(d.tokens)} token"><i style="height:${d.tokens ? Math.max(6, Math.round(d.tokens / max * 100)) : 0}%"></i></span>`).join('')}</div>`;
+  return `<div class="ubars" role="img" aria-label="${esc(__("Token 7 ngày"))}: ${days.map((d) => `${d.date.slice(5)} ${ktok(d.tokens)}`).join(', ')}">${days.map((d) => `<span class="ub" title="${esc(d.date.slice(5).split('-').reverse().join('/'))}: ${__("{0} token", [ktok(d.tokens)])}"><i style="height:${d.tokens ? Math.max(6, Math.round(d.tokens / max * 100)) : 0}%"></i></span>`).join('')}</div>`;
 }
 // Bật % quota cho Claude (status line), dùng chung cho mọi nơi vẽ thẻ quota.
 document.addEventListener('click', async (e) => {
@@ -1154,12 +1154,12 @@ document.addEventListener('click', async (e) => {
   catch (x) { toast(x.message); b.disabled = false; }
 });
 function usageTile(use) {
-  if (use === undefined) return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} Quota agent</h3><p class="small muted">${__("Đang tải…")}</p></div>`;
+  if (use === undefined) return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} ${__("Hạn mức agent")}</h3><p class="small muted">${__("Đang tải…")}</p></div>`;
   if (!use?.agents?.length) return '<div id="usage" hidden></div>';
   const meter = (label, w) => {
     if (!w) return '';
     const r = leftPct(w);
-    return `<div class="meter"><span>${label}</span><span class="small ${r <= 10 ? 'errtext' : 'muted'}">${__("còn {0}%", [r])}${w.resetsAt && !w.stale ? ` · reset ${whenTime(w.resetsAt)}` : w.stale ? __(" · đã reset") : ''}</span><div class="bar"><i style="width:${r}%" class="${r <= 20 ? 'hot' : ''}"></i></div></div>`;
+    return `<div class="meter"><span>${label}</span><span class="small ${r <= 10 ? 'errtext' : 'muted'}">${__("còn {0}%", [r])}${w.resetsAt && !w.stale ? ` · ${__("đặt lại lúc {0}", [whenTime(w.resetsAt)])}` : w.stale ? __(" · đã reset") : ''}</span><div class="bar"><i style="width:${r}%" class="${r <= 20 ? 'hot' : ''}"></i></div></div>`;
   };
   const rows = use.agents.filter((a) => a.installed).map((a) => {
     const u = a.usage || {};
@@ -1180,14 +1180,14 @@ function usageTile(use) {
       body = `<p class="small muted" style="margin:2px 0">agy usage: ${esc(u.error)}</p>`;
     } else return { nodata: a };
     const q = a.hub?.quota;
-    if (q && (!q.resetsAt || Date.parse(q.resetsAt) > Date.now())) body += `<p class="small errtext" style="margin:4px 0 0">${q.status === 'rejected' ? __("Đã hết quota") : __("Sắp hết quota")}${q.util != null ? ` (${__("còn {0}%", [Math.max(0, 100 - q.util)])})` : ''}${q.resetsAt ? ` · reset ${whenTime(q.resetsAt)}` : ''}</p>`;
+    if (q && (!q.resetsAt || Date.parse(q.resetsAt) > Date.now())) body += `<p class="small errtext" style="margin:4px 0 0">${q.status === 'rejected' ? __("Đã hết quota") : __("Sắp hết quota")}${q.util != null ? ` (${__("còn {0}%", [Math.max(0, 100 - q.util)])})` : ''}${q.resetsAt ? ` · ${__("đặt lại lúc {0}", [whenTime(q.resetsAt)])}` : ''}</p>`;
     return `<div class="urow" data-agent="${esc(a.id)}"><div class="row"><b class="grow">${esc(a.label)}</b><span class="small muted">${esc(hub)}</span></div>${body}</div>`;
   });
   // Tài khoản không có số liệu gom vào một dòng (đỡ dài trên điện thoại).
   const none = rows.filter((r) => typeof r === 'object').map((r) => r.nodata);
   const html = rows.filter((r) => typeof r === 'string').join('')
     + (none.length ? `<div class="urow"><p class="small muted" style="margin:0">${__("Không có số liệu quota cục bộ:")} ${none.map((a) => `${esc(a.label)}${a.hub.day ? ` (${a.hub.day} ${__("lần qua Hub hôm nay")})` : ''}`).join(', ')}</p></div>` : '');
-  return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} Quota agent</h3>${html}<p class="small faint" style="margin:6px 0 0">${__("Codex ghi % giới hạn trong log; Claude Code báo % qua status line của Wishbench; Antigravity đọc từ agy usage --json. Số token tính từ log cục bộ.")}</p></div>`;
+  return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} ${__("Hạn mức agent")}</h3>${html}<p class="small faint" style="margin:6px 0 0">${__("Codex ghi % giới hạn trong log; Claude Code báo % qua status line của Wishbench; Antigravity đọc từ agy usage --json. Số token tính từ log cục bộ.")}</p></div>`;
 }
 
 // Diff dạng unified của git (do server tạo) → cùng kiểu hiển thị với diffHtml.
@@ -1339,7 +1339,7 @@ async function renderTasks() {
         <div class="small muted bsub">${sub}</div>
         <div class="blist">${items.slice(0, ui.more[k] || TASKS_PAGE).map((c) => `<a class="bcard" href="#/tasks/${c.id}" data-id="${c.id}">
           <div class="btitle"><span class="dot ${k === 'running' ? 'run' : k === 'error' ? 'bad' : k === 'review' ? 'warn' : 'ok'}"></span><b class="clamp2" title="${esc(c.title)}">${esc(c.title)}</b></div>
-          <div class="small muted bmeta">${esc(c.agentLabel)}${c.model ? ` · <span class="mono bmodel" title="${MODEL_T.model}">${esc(c.model)}</span>` : ''} · ${ago(c.updated)}${c.files ? ` · ${c.files} file` : ''}</div>
+          <div class="small muted bmeta">${esc(c.agentLabel)}${c.model ? ` · <span class="mono bmodel" title="${MODEL_T.model}">${esc(c.model)}</span>` : ''} · ${ago(c.updated)}${c.files ? ` · ${__("{0} tệp", [c.files])}` : ''}</div>
           ${k === 'error' && c.error ? `<div class="small errtext clamp2 bdesc">${esc(trServer(c.error))}</div>` : c.answer ? `<div class="small clamp2 bdesc">${esc(c.answer.replace(/[*#`>]/g, ''))}</div>` : ''}
         </a>`).join('') || __("<p class=\"small muted\">Trống</p>")}${items.length > (ui.more[k] || TASKS_PAGE) ? `<button type="button" class="small ghost actmore" data-bmore="${k}">${__("Xem thêm {0} việc", [Math.min(TASKS_PAGE, items.length - (ui.more[k] || TASKS_PAGE))])}</button>` : ''}</div>
       </section>`;
@@ -1405,7 +1405,7 @@ async function renderGpu() {
     view.innerHTML = `<div class="pagehead"><h1>GPU</h1><p class="muted small">${__("Máy nào có GPU rảnh (tải &lt; 10% và VRAM &lt; 10%), VRAM, job đang chạy. Chỉ đọc, tự làm mới mỗi 15 giây.")}</p></div>
       <div class="kpis gpukpis">
         <div class="tile kpi" id="gpuFree"><div class="kh">${icon('chip')}${__("GPU rảnh")}</div><b>${d.summary.free} / ${d.summary.total}</b>${bar(pct(d.summary.free, d.summary.total), 101)}</div>
-        <div class="tile kpi"><div class="kh">${icon('pulse')}Job</div>${__("<b>{0}</b><small>đang dùng GPU</small>", [d.summary.jobs])}</div>
+        <div class="tile kpi"><div class="kh">${icon('pulse')}${__("Tác vụ")}</div>${__("<b>{0}</b><small>đang dùng GPU</small>", [d.summary.jobs])}</div>
         <div class="tile kpi"><div class="kh">${icon('grid')}${__("Máy")}</div>${__("<b>{0} / {1}</b><small>{2} máy SSH</small>", [ok, d.hosts.length, remote])}</div>
       </div>
       ${c.error ? `<p class="warnline small">${esc(c.path)}: ${esc(c.error)}</p>` : ''}
@@ -1447,7 +1447,7 @@ async function renderRoutines() {
       <div class="small muted">${icon('clock')} ${esc(r.time)} · ${days(r)}${r.enabled && r.next ? ` · ${__("lần tới")} ${esc(fmtTime(r.next))}` : ''}${r.agent ? ` · ${esc(status.agents?.[r.agent]?.label || r.agent)}` : ''}</div>
       <div class="small rwhat">${what(r)}</div>
       <div class="rlast">${last(r)}</div>
-      ${(r.history || []).length > 1 ? `<details class="small"><summary class="muted">${__("{0} lần gần đây", [r.history.length])}</summary>${r.history.map((h) => `<div class="small">${(RT_ST()[h.state] || [h.state])[0]} · ${esc(fmtTime(h.at))}${h.chat ? ` · <a href="#/chat/${esc(h.chat)}">chat</a>` : ''}${h.error ? ` · <span class="errtext">${esc(trServer(h.error).slice(0, 120))}</span>` : ''}</div>`).join('')}</details>` : ''}
+      ${(r.history || []).length > 1 ? `<details class="small"><summary class="muted">${__("{0} lần gần đây", [r.history.length])}</summary>${r.history.map((h) => `<div class="small">${(RT_ST()[h.state] || [h.state])[0]} · ${esc(fmtTime(h.at))}${h.chat ? ` · <a href="#/chat/${esc(h.chat)}">${__("Chat")}</a>` : ''}${h.error ? ` · <span class="errtext">${esc(trServer(h.error).slice(0, 120))}</span>` : ''}</div>`).join('')}</details>` : ''}
       ${own ? `<div class="row small" style="margin-top:6px"><span class="grow"></span><button class="small" data-rrun>${__("Chạy ngay")}</button><button class="small ghost" data-redit>${__("Sửa")}</button><button class="small ghost errtext" data-rrm>${__("Bỏ")}</button></div>` : ''}
     </article>`;
   const form = (r = {}) => `<form class="card cform" id="rform">
@@ -1456,7 +1456,7 @@ async function renderRoutines() {
         <label class="afield"><span>${__("Tên")}</span><input name="name" required maxlength="80" value="${esc(r.name || '')}" placeholder="${esc(__("vd. Điểm tin AI buổi sáng"))}"></label>
         <label class="afield"><span>${__("Loại việc")}</span><select name="kind">${Object.entries(RT_KIND()).map(([k, t]) => `<option value="${k}" ${r.kind === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="afield"><span>${__("Giờ chạy")}</span><input name="time" type="time" required value="${esc(r.time || '07:00')}"></label>
-        <label class="afield" data-for="agent inbox news"><span>Agent</span><select name="agent"><option value="">${__("Tự chọn")}</option>${agents.map(([k, a]) => `<option value="${esc(k)}" ${r.agent === k ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
+        <label class="afield" data-for="agent inbox news"><span>${__("Agent")}</span><select name="agent"><option value="">${__("Tự chọn")}</option>${agents.map(([k, a]) => `<option value="${esc(k)}" ${r.agent === k ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
         <label class="afield" data-for="plugin"><span>${__("Tiện ích")}</span><select name="plugin">${d.plugins.map((p) => `<option value="${esc(p.id)}" ${r.plugin === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('') || `<option value="">${__("chưa bật tiện ích nào")}</option>`}</select></label>
         <label class="afield" data-for="plugin"><span>${__("Lệnh và tham số")}</span><input name="cmd" value="${esc([r.command, ...(r.args || [])].filter(Boolean).join(' '))}" placeholder="fetch day" autocomplete="off" spellcheck="false"></label>
       </div>
@@ -1536,7 +1536,7 @@ async function renderTaskDetail(id) {
           ${r.overlap ? __("<p class=\"warnline small\">Lúc này có việc khác cùng chạy, diff có thể lẫn thay đổi của việc đó.</p>") : ''}
           <div class="tfiles">${r.files.map((f) => `<div class="tfile ${rev.has(f.path) ? 'reverted' : ''}" data-path="${esc(f.path)}">
             <div class="row"><span class="pill ${ST[f.status]?.[1] || ''}">${ST[f.status]?.[0] || f.status}</span>
-              <button class="linkbtn grow ellipsis" data-show title="Xem diff">${esc(f.path)}</button>
+              <button class="linkbtn grow ellipsis" data-show title="${__("Xem diff")}">${esc(f.path)}</button>
               <span class="small">${f.binary ? __("<span class=\"muted\">nhị phân</span>") : `<span class="oktext">+${f.add}</span> <span class="errtext">−${f.del}</span>`}</span>
               ${rev.has(f.path) ? __("<span class=\"small muted\">đã hoàn tác</span>") : `<button class="small" data-undo title="${esc(__("Đưa file về như trước lần chạy; bản hiện tại vào .trash/agent-undo/"))}">${icon('undo')}</button>`}
               ${f.status !== 'D' && !rev.has(f.path) ? `<a class="small" href="#/files/${f.path.split('/').map(encodeURIComponent).join('/')}" title="${esc(__("Mở trong Tệp"))}">${__("Mở")}</a>` : ''}</div>
@@ -1594,7 +1594,6 @@ async function renderTaskDetail(id) {
 }
 
 // ---------------- Thư viện ----------------
-const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 
 async function renderLibrary() {
   const live = alive();
@@ -1675,7 +1674,7 @@ async function renderLibrary() {
     const TAGS_MAX = 10;
     const showTags = allTags || tags.length <= TAGS_MAX + 2 ? tags : tags.filter((t, i) => i < TAGS_MAX || st.f === 'tag:' + t);
     $('#chips').innerHTML = FILTERS.map(([k, l]) => `<button class="chip ${st.f === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')
-      + showTags.map((t) => `<button class="chip ${st.f === 'tag:' + t ? 'on' : ''}" data-f="tag:${esc(t)}" title="${tagN[t]} paper">#${esc(t)}</button>`).join('')
+      + showTags.map((t) => `<button class="chip ${st.f === 'tag:' + t ? 'on' : ''}" data-f="tag:${esc(t)}" title="${__("{0} bài báo", [tagN[t]])}">#${esc(t)}</button>`).join('')
       + (tags.length > showTags.length ? `<button class="chip ghost" data-alltags="1">${__("+{0} thẻ", [tags.length - showTags.length])}</button>` : allTags && tags.length > TAGS_MAX + 2 ? `<button class="chip ghost" data-alltags="0">${__("Bớt thẻ")}</button>` : '');
     const q = fold(st.q);
     let L = papers.filter((p) => {
@@ -1700,7 +1699,7 @@ async function renderLibrary() {
         <button class="star ${p.star ? 'on' : ''}" data-star="${esc(p.slug)}" aria-pressed="${!!p.star}" aria-label="${esc(__("Đánh dấu: {0}", [p.title]))}">${p.star ? '★' : '☆'}</button>
         <div style="min-width:0">
           <a class="ptitle" href="#/p/${encodeURIComponent(p.slug)}">${esc(p.title)}</a>
-          <div class="pmeta">${esc(p.authors.slice(0, 3).join(', '))}${p.authors.length > 3 ? ' et al.' : ''}${p.venue || p.year ? ' · ' : ''}${esc(p.venue)} ${esc(p.year ?? '')}
+          <div class="pmeta">${esc(p.authors.slice(0, 3).join(', '))}${p.authors.length > 3 ? ' ' + __("và cộng sự") : ''}${p.venue || p.year ? ' · ' : ''}${esc(p.venue)} ${esc(p.year ?? '')}
             ${p.progress?.page ? ` · ${p.progress.total ? __("tr. {0}/{1}", [p.progress.page, p.progress.total]) : __("tr. {0}", [p.progress.page])}` : ''}
             ${p.tags.length ? '<br>' + p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('') : ''}</div>
         </div>
@@ -1747,7 +1746,7 @@ async function renderLibrary() {
     if (r && !e.target.closest('a')) location.hash = `#/p/${r.dataset.slug}`;
   };
   $('#list').onkeydown = (e) => { const rows = [...$('#list').querySelectorAll('.prow')], cur = document.activeElement?.closest('.prow'), i = rows.indexOf(cur); if (e.key === 'j' || e.key === 'k') { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'j' ? 1 : -1)))]?.focus(); } if (e.key === 'Enter' && e.target === cur) location.hash = `#/p/${cur.dataset.slug}`; if (e.key === 'x' && cur) { e.preventDefault(); cur.querySelector('[data-check]').click(); } };
-  $('#bulkApply').onclick = async () => { const next = $('#bulkStatus').value, tag = $('#bulkTag').value.trim(); if (!next && !tag) return; try { await Promise.all([...selectedSlugs].map((slug) => { const p = papers.find((x) => x.slug === slug); return api(`/api/papers/${slug}`, { method: 'PATCH', json: { ...(next ? { status: next } : {}), ...(tag ? { tags: [...new Set([...(p?.tags || []), tag])] } : {}) } }); })); toast(__("Đã cập nhật")); selectedSlugs.clear(); $('#bulk').hidden = true; await load(); } catch (e) { toast(e.message); } };
+  $('#bulkApply').onclick = async () => { const next = $('#bulkStatus').value, tag = $('#bulkTag').value.trim(); if (!next && !tag) return; try { await Promise.all(papers.filter(p => selectedSlugs.has(p.slug)).map(p => { return api(`/api/papers/${p.slug}`, { method: 'PATCH', json: { ...(next ? { status: next } : {}), ...(tag ? { tags: [...new Set([...(p?.tags || []), tag])] } : {}) } }); })); toast(__("Đã cập nhật")); selectedSlugs.clear(); $('#bulk').hidden = true; await load(); } catch (e) { toast(e.message); } };
   const err = (m) => { $('#addErr').textContent = m; };
   const libPick = bindModelPicker($('#libModel'), $('#libEffort'));
   const initLibAgent = preferredAgent(libAgents);
@@ -1881,7 +1880,7 @@ async function renderPaper(slug) {
           </div>
           <div class="row" style="margin-top:10px">
             ${p.hasPdf ? `<a href="${base}paper.pdf" target="_blank" rel="noopener"><button>${__("Mở PDF")}</button></a>` : ''}
-            <label><button type="button" id="pdfBtn">${p.hasPdf ? 'Thay PDF' : __("Tải PDF lên")}</button><input type="file" id="pdfFile" accept="application/pdf" hidden></label>
+            <label><button type="button" id="pdfBtn">${p.hasPdf ? __("Thay PDF") : __("Tải PDF lên")}</button><input type="file" id="pdfFile" accept="application/pdf" hidden></label>
             ${paperSourceLink(p.url)}
             <button type="button" class="small" id="copyBib">${__("Copy BibTeX")}</button>
           </div>
@@ -1892,7 +1891,7 @@ async function renderPaper(slug) {
           <div class="timeline" id="timeline"></div>
           <div class="addnote">
             <div class="row">
-              <input id="notePage" placeholder="Trang" style="width:80px" inputmode="numeric" value="${esc(p.progress?.page ?? '')}">
+              <input id="notePage" placeholder="${__("Trang")}" style="width:80px" inputmode="numeric" value="${esc(p.progress?.page ?? '')}">
               <span class="small muted grow">${__("Ghi chú cho đoạn vừa đọc, hoặc kèm ảnh chụp vở")}</span>
             </div>
             <textarea id="noteText" rows="3" placeholder="${esc(__("Ý chính, câu hỏi, liên hệ với paper khác…"))}"></textarea>
@@ -1980,7 +1979,7 @@ async function renderPaper(slug) {
 
 // ---------------- Chọn model (chat, việc mới, bàn giao). Mọi chuỗi giao diện của tính năng này nằm ở đây. ----------------
 const MODEL_T = {
-  model: 'Model', effort: 'Effort', def: __("Model mặc định"), defOf: (m) => `${__("Mặc định ({0})", [m])}`, effortDef: __("Effort mặc định"), other: __("Khác…"),
+  model: __("Mô hình"), effort: __("Mức suy luận"), def: __("Model mặc định"), defOf: (m) => `${__("Mặc định ({0})", [m])}`, effortDef: __("Effort mặc định"), other: __("Khác…"),
   ask: __("Tên model (chữ, số, . _ : / @ -; tối đa 80 ký tự)"), bad: __("Tên model không hợp lệ"),
   applied: __("Model mới áp dụng từ tin nhắn tiếp theo"), defaultLabel: __("model mặc định"),
   handoffTo: __("Tiếp tục bằng"), handoffGo: __("Bàn giao"), back: __("← Chọn agent khác"),
@@ -2079,7 +2078,7 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
     <h3>${esc(title)}</h3>
     ${subtitle ? `<p class="small muted dlgsub">${esc(subtitle)}</p>` : ''}
     ${prompt ? `<details class="small" open><summary>${__("Nội dung sẽ gửi cho agent")}</summary><pre class="code dlgprompt">${esc(prompt)}</pre></details>` : ''}
-    <label class="afield"><span>Agent</span><select id="dlgAgent">${avail.map(([k, a]) => `<option value="${esc(k)}">${esc(a.label)}</option>`).join('')}</select></label>
+    <label class="afield"><span>${__("Agent")}</span><select id="dlgAgent">${avail.map(([k, a]) => `<option value="${esc(k)}">${esc(a.label)}</option>`).join('')}</select></label>
     <label class="afield" id="dlgModelWrap"><span>${MODEL_T.model}</span><select id="dlgModel"></select></label>
     <label class="afield" id="dlgEffortWrap" hidden><span>${MODEL_T.effort}</span><select id="dlgEffort"></select></label>
     <div class="row" style="justify-content:flex-end"><button type="button" class="ghost" id="dlgNo">${__("Hủy")}</button><button class="primary" id="dlgOk" type="submit">${esc(okLabel)}</button></div>
@@ -2126,7 +2125,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     <div class="chathead">
       <span class="avatar">${icon('bot')}</span>
       <div class="grow" style="min-width:0">
-        <div class="agentpick"><select id="agentSel" class="agentsel" aria-label="Agent">${agents.map(([k, a]) => `<option value="${esc(k)}" ${a.available ? '' : 'disabled'}>${esc(a.label)}${a.available ? '' : a.api ? __(" (thiếu khóa)") : __(" (chưa cài)")}</option>`).join('')}</select>
+        <div class="agentpick"><select id="agentSel" class="agentsel" aria-label="${__("Agent")}">${agents.map(([k, a]) => `<option value="${esc(k)}" ${a.available ? '' : 'disabled'}>${esc(a.label)}${a.available ? '' : a.api ? __(" (thiếu khóa)") : __(" (chưa cài)")}</option>`).join('')}</select>
           <select id="modelSel" class="modelsel" aria-label="${MODEL_T.model}"></select><select id="effortSel" class="modelsel" aria-label="${MODEL_T.effort}" hidden></select></div>
         <div class="small muted chatsub"><span class="dot" id="dot"></span><span id="state">${__("Sẵn sàng")}</span><span class="ctok" id="ctok" hidden></span><span class="ctx ellipsis">${__("Ngữ cảnh:")} ${esc(context ? contextLabel || context : __("toàn bộ Wishbench"))}</span></div>
       </div>
@@ -2159,13 +2158,12 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
   // Đính kèm chờ gửi: {kind: 'img'|'file', file?, url?, ref?} — ref là tên đã có trên server (nhánh mới điền sẵn).
   mountTemplates(inp, $('#promptmenu', el), { __, api, esc });
   let pending = [];
-  const fmtSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
   const drawAtts = () => {
     const a = $('#atts', el);
     a.hidden = !pending.length;
     a.innerHTML = pending.map((p, i) => p.kind === 'img'
       ? `<span class="att"><img src="${p.url}" alt=""><button type="button" data-rm="${i}" aria-label="${esc(__("Bỏ ảnh"))}">×</button></span>`
-      : `<span class="att attf" title="${esc(p.file?.name || fileOrig(p.ref))}">${icon('file')}<span class="attname">${esc(p.file?.name || fileOrig(p.ref))}</span>${p.file ? `<span class="faint">${fmtSize(p.file.size)}</span>` : ''}<button type="button" data-rm="${i}" aria-label="${esc(__("Bỏ file"))}">×</button></span>`).join('');
+      : `<span class="att attf" title="${esc(p.file?.name || fileOrig(p.ref))}">${icon('file')}<span class="attname">${esc(p.file?.name || fileOrig(p.ref))}</span>${p.file ? `<span class="faint">${fsize(p.file.size)}</span>` : ''}<button type="button" data-rm="${i}" aria-label="${esc(__("Bỏ file"))}">×</button></span>`).join('');
   };
   const IMG_OK = /^image\/(png|jpeg|gif|webp)$/;
   // asFile: chọn từ nút ghim (ảnh cũng gửi như file, không xem trước).
@@ -2201,7 +2199,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
     const t = $('#ctok', el); if (!t) return;
     t.hidden = !tot.turns;
     if (!tot.turns) return;
-    t.textContent = tot.unreported && !(tot.input || tot.output || tot.usd) ? __("Nhà cung cấp không báo mức sử dụng") : `Σ ${ktok(tot.input + tot.cacheWrite + tot.output)} token${tot.usd ? ` · ${tot.est ? '≈' : ''}${usd(tot.usd)}` : ''}`;
+    t.textContent = tot.unreported && !(tot.input || tot.output || tot.usd) ? __("Nhà cung cấp không báo mức sử dụng") : `Σ ${__("{0} token", [ktok(tot.input + tot.cacheWrite + tot.output)])}${tot.usd ? ` · ${tot.est ? '≈' : ''}${usd(tot.usd)}` : ''}`;
     t.title = [__("Cả cuộc chat ({0} lượt)", [tot.turns]), __("Token vào {0}, ra {1}", [tot.input + tot.cacheWrite, tot.output]), tot.cacheRead ? __("đọc cache {0}", [tot.cacheRead]) : '', tot.est ? __("Chi phí tương đương giá API; với gói Pro/Max không bị trừ tiền") : ''].filter(Boolean).join(' · ');
   };
   const firstAvail = preferredAgent(agents.filter(([, a]) => a.available));
@@ -2317,7 +2315,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       if (ev.delta && last?.classList.contains('ai')) { last.dataset.raw += ev.text; renderMsgBody(last); }
       else {
         const d = document.createElement('div'); d.className = 'msg ai'; d.dataset.raw = ev.text; d.dataset.view = 'md';
-        d.innerHTML = `<div class="mbody">${md(ev.text)}</div><div class="mact"><span class="mmodel" title="${MODEL_T.model}">${esc(modelLabel())}</span><button type="button" class="ghost small" data-viewmsg title="${esc(__("Mở rộng để đọc Markdown"))}">${__("Đọc")}</button><button type="button" class="ghost small" data-rawmsg aria-pressed="false" title="${esc(__("Xem dạng văn bản thô (raw)"))}">Raw</button><button type="button" class="ghost small" data-copymsg title="${esc(__("Chép câu trả lời"))}">${__("Chép")}</button></div>`;
+        d.innerHTML = `<div class="mbody">${md(ev.text)}</div><div class="mact"><span class="mmodel" title="${MODEL_T.model}">${esc(modelLabel())}</span><button type="button" class="ghost small" data-viewmsg title="${esc(__("Mở rộng để đọc Markdown"))}">${__("Đọc")}</button><button type="button" class="ghost small" data-rawmsg aria-pressed="false" title="${esc(__("Xem dạng văn bản thô (raw)"))}">${__("Văn bản thô")}</button><button type="button" class="ghost small" data-copymsg title="${esc(__("Chép câu trả lời"))}">${__("Chép")}</button></div>`;
         msgs.append(d);
       }
     } else if (ev.t === 'tool') {
@@ -2563,7 +2561,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
       const raw = m.dataset.view !== 'raw';
       m.dataset.view = raw ? 'raw' : 'md';
       r.setAttribute('aria-pressed', String(raw));
-      r.textContent = raw ? 'MD' : 'Raw';
+      r.textContent = raw ? 'MD' : __("Văn bản thô");
       renderMsgBody(m);
       return;
     }
@@ -2607,7 +2605,7 @@ function mountChat(el, { chatId = null, context = '', contextLabel = '', title =
 }
 
 // ---------------- Trang Chat ----------------
-const CHAT_KIND = [['all', __("Tất cả")], ['paper', 'Paper'], ['lab', 'Pipeline'], ['free', __("Chung")], ['archived', __("Lưu trữ")]];
+const CHAT_KIND = [['all', __("Tất cả")], ['paper', __("Bài báo")], ['lab', __("Quy trình")], ['free', __("Chung")], ['archived', __("Lưu trữ")]];
 const CHAT_GROUPS = [['pinned', __("Đã ghim")], ['today', __("Hôm nay")], ['yesterday', __("Hôm qua")], ['week', __("7 ngày qua")], ['month', __("30 ngày qua")], ['older', __("Cũ hơn")]];
 function chatGroup(c) {
   if (c.pinned) return 'pinned';
@@ -2640,14 +2638,14 @@ async function renderChat(id) {
     </div>`;
   const switcher = view.querySelector('.chat-switch');
   switcher.onclick = () => switcher.setAttribute('aria-expanded', String(switcher.getAttribute('aria-expanded') !== 'true'));
-  let papers = [], chats = [];
+  let titles = new Map(), chats = [];
   const kindOf = (c) => (/^research:/.test(c.context || '') ? 'lab' : c.context ? 'paper' : 'free');
-  const ctxName = (c) => (c.context ? papers.find((p) => p.slug === c.context)?.title || c.context.replace(/^research:/, 'Pipeline ') : '');
+  const contextName = context => titles.get(context) || (context || '').replace(/^research:/, () => __("Quy trình") + ' ');
   function draw() {
     const cur = location.hash.split('/')[2];
     const q = st.q.toLowerCase();
     const rows = chats.filter((c) => (st.kind === 'archived' ? c.archived : !c.archived && (st.kind === 'all' || kindOf(c) === st.kind))
-      && (!q || `${c.title} ${ctxName(c)}`.toLowerCase().includes(q)));
+      && (!q || `${c.title} ${contextName(c.context)}`.toLowerCase().includes(q)));
     const groups = {};
     for (const c of rows) (groups[chatGroup(c)] ||= []).push(c);
     // Nhóm cũ (30 ngày qua, Cũ hơn) thu gọn mặc định; đang tìm hoặc cuộc đang mở nằm trong nhóm thì luôn mở.
@@ -2655,14 +2653,16 @@ async function renderChat(id) {
     $('#chatlist').innerHTML = rows.length ? CHAT_GROUPS.filter(([g]) => groups[g]).map(([g, label]) => `<button type="button" class="cgroup" data-cgroup="${g}" aria-expanded="${!closed(g)}"><span class="bchev" aria-hidden="true">${closed(g) ? '▸' : '▾'}</span>${label}<span class="cgcount">${groups[g].length}</span></button>${closed(g) ? '' : groups[g].map((c) => `
       <div class="citem ${c.id === cur ? 'on' : ''}" data-id="${c.id}">
         <a href="#/chat/${c.id}" title="${esc(c.title)}"><span class="ctitle"><span class="dot ${c.running ? 'run' : ''}"></span>${c.pinned ? '📌 ' : ''}${esc(c.title)}</span>
-          <span class="small muted ellipsis">${esc(status.agents[c.agent]?.label || c.agent)}${c.kind === 'task' ? __(" · việc tự động") : ''}${ctxName(c) ? ' · ' + esc(ctxName(c)) : ''} · ${ago(c.updated)}</span></a>
+          <span class="small muted ellipsis">${esc(status.agents[c.agent]?.label || c.agent)}${c.kind === 'task' ? __(" · việc tự động") : ''}${contextName(c.context) ? ' · ' + esc(contextName(c.context)) : ''} · ${ago(c.updated)}</span></a>
         <button type="button" class="ghost cmenu" data-menu="${c.id}" aria-label="${esc(__("Tùy chọn"))}">⋯</button>
       </div>`).join('')}`).join('') : `<div class="muted small" style="padding:8px">${q ? __("Không có cuộc nào khớp.") : st.kind === 'archived' ? __("Chưa lưu trữ cuộc nào.") : __("Chưa có cuộc trò chuyện nào.")}</div>`;
   }
   async function list(pre) {
     try {
-      const [cs, ps] = await (pre || Promise.all([api('/api/chats'), papers.length ? papers : api('/api/papers')]));
-      chats = cs; papers = ps;
+      const [cs, ps] = await (pre || Promise.all([api('/api/chats'), titles.size ? null : api('/api/papers')]));
+      if (!live()) return;
+      chats = cs;
+      if (ps) titles = new Map(ps.map(p => [p.slug, p.title]));
       if (!view.querySelector('.cpop')) draw();
     } catch {}
   }
@@ -2732,7 +2732,7 @@ async function renderChat(id) {
     }
   }
   await list(listP);
-  if (ctx) label = papers.find((p) => p.slug === ctx)?.title || ctx.replace(/^research:/, 'Pipeline ');
+  if (ctx) label = contextName(ctx);
   if (!live() || !$('#chatBox')) return; // đã chuyển trang trong lúc tải danh sách chat
   mountChat($('#chatBox'), {
     chatId: id || null, context: ctx, contextLabel: label, title: initTitle, preload: id ? { id, p: chatP } : null,
@@ -2832,23 +2832,6 @@ async function renderActivity() {
 // ---------------- Chia sẻ artifact ----------------
 const LINK_STATE = { active: __("Đang mở"), expired: __("Hết hạn"), revoked: __("Đã thu hồi"), 'used-up': __("Hết lượt xem") };
 // So sánh từng dòng (LCS), hiện kiểu unified diff: chỉ giữ 3 dòng ngữ cảnh quanh chỗ đổi.
-function lineDiff(a, b) {
-  const A = a.split(/\r?\n/), B = b.split(/\r?\n/);
-  let s = 0; while (s < A.length && s < B.length && A[s] === B[s]) s++;
-  let e = 0; while (e < A.length - s && e < B.length - s && A[A.length - 1 - e] === B[B.length - 1 - e]) e++;
-  const a2 = A.slice(s, A.length - e), b2 = B.slice(s, B.length - e);
-  const out = A.slice(0, s).map((t) => [' ', t]);
-  if (a2.length * b2.length > 4e6) { out.push(...a2.map((t) => ['-', t]), ...b2.map((t) => ['+', t])); }
-  else {
-    const n = a2.length, m = b2.length, L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a2[i] === b2[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-    let i = 0, j = 0;
-    while (i < n && j < m) { if (a2[i] === b2[j]) { out.push([' ', a2[i]]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push(['-', a2[i++]]); else out.push(['+', b2[j++]]); }
-    while (i < n) out.push(['-', a2[i++]]); while (j < m) out.push(['+', b2[j++]]);
-  }
-  out.push(...A.slice(A.length - e).map((t) => [' ', t]));
-  return out;
-}
 function diffHtml(a, b) {
   const d = lineDiff(a, b);
   const add = d.filter((x) => x[0] === '+').length, del = d.filter((x) => x[0] === '-').length;
@@ -2898,7 +2881,7 @@ async function renderShares() {
     </div>
     <div class="card" style="margin-bottom:12px"><div class="row"><b class="grow">${__("Link đã tạo")}</b><span class="small muted" id="linkCount"></span></div><div id="links" style="margin-top:8px"></div></div>
     <div class="card" style="margin-bottom:12px" id="verCard">
-      <div class="row verhead"><b class="grow">${__("Phiên bản")}</b><select id="verArt" aria-label="Artifact"></select></div>
+      <div class="row verhead"><b class="grow">${__("Phiên bản")}</b><select id="verArt" aria-label="${__("Tệp chia sẻ")}"></select></div>
       <p class="small muted" style="margin:4px 0 8px">${__("Khi người xem sửa qua link cho phép sửa, mỗi lần lưu thành một bản. Chọn hai bản để xem khác biệt, hoặc khôi phục một bản cũ (bản hiện tại vẫn được giữ).")}</p>
       <div id="verList"></div><div id="verDiff"></div>
     </div>
@@ -3024,7 +3007,7 @@ async function renderShares() {
   const listLocal = async () => {
     try {
       const r = await api(`/api/shares/local?q=${encodeURIComponent($('#locQ').value.trim())}`);
-      $('#locInfo').textContent = `${r.items.length < r.total ? `${r.items.length} / ` : ''}${r.total} file .md, .html, .pdf trong notes, papers, views, blog, cv, research, inbox`;
+      $('#locInfo').textContent = `${r.items.length < r.total ? `${r.items.length} / ` : ''}${__("{0} tệp .md, .html, .pdf trong {1}", [r.total, "notes, papers, views, blog, cv, research, inbox"])}`;
       $('#locList').innerHTML = r.items.map((f) => `<button type="button" class="locitem" data-local="${esc(f.path)}"><span class="pill">${esc(f.path.split('.').pop().toUpperCase())}</span><span class="grow ellipsis">${esc(f.path)}</span><span class="small muted">${fsize(f.size)} · ${ago(f.mtime)}</span></button>`).join('') || __("<div class=\"muted small\">Không có file khớp.</div>");
     } catch (e) { $('#locInfo').textContent = e.message; }
   };
@@ -3126,16 +3109,16 @@ ${__("git remote add origin https://github.com/&lt;tên-github&gt;/&lt;tên-gith
 }
 
 // ---------------- Nghiên cứu (kết quả pipeline đẩy sang research/<id>/) ----------------
-const RS = { run: __("Đang chạy"), pos: __("Dương tính"), kill: 'KILL', stop: 'STOP', hold: __("Chặn / tạm dừng") };
-const STAGES = ['Seed', 'B0', 'Prereg', 'Confirm', 'Final', __("Kết luận")];
-const WHO = { me: __("Bạn"), user: __("Bạn"), gpu: 'GPU', codex: 'Codex', claude: 'Claude', lab: 'Lab', nas: 'NAS' };
+const RS = { run: __("Đang chạy"), pos: __("Dương tính"), kill: __("Chấm dứt"), stop: __("Dừng"), hold: __("Chặn / tạm dừng") };
+const STAGES = [__("Khởi đầu"), 'B0', __("Đăng ký trước"), __("Xác nhận"), __("Cuối cùng"), __("Kết luận")];
+const WHO = { me: __("Bạn"), user: __("Bạn"), gpu: 'GPU', codex: 'Codex', claude: 'Claude', lab: __("Phòng thí nghiệm"), nas: 'NAS' };
 
 function countdown(at) {
   const t = Date.parse(at) - Date.now();
   if (!isFinite(t)) return '';
   if (t <= 0) return __("đã tới");
   const d = Math.floor(t / 864e5), h = Math.floor((t % 864e5) / 36e5), m = Math.floor((t % 36e5) / 6e4);
-  return `${d ? `${d}n ` : ''}${h}g ${String(m).padStart(2, '0')}p`;
+  return [d && __("{0} ngày", [d]), __("{0} giờ {1} phút", [h, m])].filter(Boolean).join(' ');
 }
 
 const progress = (stage) => `<div class="prog" title="${esc(__("Bước {0}/6: {1}", [stage + 1, STAGES[stage]]))}">${STAGES.map((x, i) => `<i class="${i < stage ? 'on' : i === stage ? 'cur' : ''}"></i>`).join('')}</div>`;
@@ -3231,7 +3214,7 @@ async function paperGraph(el, id, openPaper) {
       <button id="gfit" class="small">${__("Vừa khung")}</button><span class="small muted">${g.ideas.length} ${__("idea · {0} paper · {1} liên kết · kéo để di chuyển, cuộn để phóng to", [g.papers.length, links.length])}</span></div>
     <div class="gbox"><canvas id="gcv" aria-label="${esc(__("Đồ thị liên kết paper và idea"))}"></canvas><div class="gtip" id="gtip" hidden></div>
       <aside class="ginfo" id="ginfo"><p class="small muted">${__("Bấm vào một nút để xem chi tiết. Nút lớn là idea, nút nhỏ là paper.")}</p></aside></div>
-    <div class="legend small">${Object.entries({ pos: __("Idea dương tính"), run: __("Đang chạy"), kill: 'KILL', stop: __("Dừng"), hold: __("Chờ") }).map(([k, t]) => `<span><i style="background:var(${IDEA_COLOR[k]});border-radius:50%"></i>${t}</span>`).join('')}
+    <div class="legend small">${Object.entries({ pos: __("Idea dương tính"), run: __("Đang chạy"), kill: __("Chấm dứt"), stop: __("Dừng"), hold: __("Chờ") }).map(([k, t]) => `<span><i style="background:var(${IDEA_COLOR[k]});border-radius:50%"></i>${t}</span>`).join('')}
       <span class="muted">·</span>${topAreas.map((a) => `<span><i style="background:${areaColor(a)};width:8px;height:8px;border-radius:50%"></i>${esc(a)}</span>`).join('')}<span>${__("<i style=\"background:#8a94a3;width:8px;height:8px;border-radius:50%\"></i>Khác")}</span></div>
   </div>`;
   const cv = $('#gcv', el), ctx = cv.getContext('2d'), tip = $('#gtip', el), info = $('#ginfo', el);
@@ -3393,8 +3376,8 @@ async function renderResearch(id) {
     const answered = {}, doneB = {};
     for (const m of r.messages) { if (m.kind === 'answer' && m.ref?.question) answered[m.ref.question] = m; if (m.kind === 'done' && m.ref?.blocker) doneB[m.ref.blocker] = m; }
     const openQ = d ? d.questions.filter((q) => !answered[q.id]) : [];
-    const tabs = [['ideas', `Idea${d ? ` <small>${d.ideas.length}</small>` : ''}`], ['timeline', __("Dòng thời gian")],
-      ...(r.docs.length || r.pdfs.length ? [['docs', `${__("Tài liệu <small>{0}</small>", [r.docs.length + r.pdfs.length])}`]] : []), ...(r.papers ? [['papers', 'Paper'], ['graph', __("Đồ thị liên kết")]] : []),
+    const tabs = [['ideas', `${__("Ý tưởng")}${d ? ` <small>${d.ideas.length}</small>` : ''}`], ['timeline', __("Dòng thời gian")],
+      ...(r.docs.length || r.pdfs.length ? [['docs', `${__("Tài liệu <small>{0}</small>", [r.docs.length + r.pdfs.length])}`]] : []), ...(r.papers ? [['papers', __("Bài báo")], ['graph', __("Đồ thị liên kết")]] : []),
       ['talk', `${__("Góp ý cho researcher")}${r.messages.length ? ` <small>${r.messages.length}</small>` : ''}`]];
     if (!tabs.some(([k]) => k === ui.tab)) ui.tab = 'ideas';
     view.innerHTML = `
@@ -3404,7 +3387,7 @@ async function renderResearch(id) {
           <h1>${esc(d?.name || id)}</h1>
           <p class="muted small">${__("Pipeline cập nhật {0} ·", [d?.updated ? esc(fmtTime(d.updated)) : '?'])} <span id="rcv">${__("nhận")} ${r.received ? ago(r.received) : __("chưa có")}</span> ${__("· thư mục <code>research/{0}/</code>", [esc(id)])}</p>
         </div>
-        <a class="small" href="#/chat?context=${encodeURIComponent(`research:${id}`)}&title=${encodeURIComponent(`Pipeline ${d?.name || id}`)}" id="askLab">${icon('bot')} ${__("Hỏi agent về pipeline này")}</a>
+        <a class="small" href="#/chat?context=${encodeURIComponent(`research:${id}`)}&title=${encodeURIComponent(`${__("Quy trình")} ${d?.name || id}`)}" id="askLab">${icon('bot')} ${__("Hỏi agent về pipeline này")}</a>
       </section>
       ${r.error ? `<p class="warnline">${esc(r.error)}</p>` : ''}
       ${r.stale && !r.error ? __("<p class=\"warnline\">Hơn 2 giờ chưa nhận bản mới. Có thể cron đẩy trên server đã dừng hoặc mất kết nối.</p>") : ''}
@@ -3431,8 +3414,8 @@ async function renderResearch(id) {
           ${d.stats.length ? `<div class="rstats">${d.stats.map((x) => `<div><b>${esc(x.value)}</b><span>${esc(x.label)}</span></div>`).join('')}</div>` : ''}
         </div>
       </section>
-      ${d.lanes.length ? `<h2 class="rh">Lane</h2><section class="lanes">${d.lanes.map((l) => `<div class="tile lane">
-        <div class="row"><span class="ln">lane ${esc(l.lane)}</span><span class="small muted grow ellipsis">${esc(l.account)}</span><b class="small">${esc(l.idea)}</b></div>
+      ${d.lanes.length ? `<h2 class="rh">${__("Luồng")}</h2><section class="lanes">${d.lanes.map((l) => `<div class="tile lane">
+        <div class="row"><span class="ln">${__("Luồng {0}", [esc(l.lane)])}</span><span class="small muted grow ellipsis">${esc(l.account)}</span><b class="small">${esc(l.idea)}</b></div>
         <div class="ttl">${esc(l.title)}</div>
         ${progress(l.stage)}<div class="prog-l">${STAGES.map((x) => `<span>${x}</span>`).join('')}</div>
         ${l.now ? `<p class="small">${esc(l.now)}</p>` : ''}${l.next ? `<p class="small muted">${__("Tiếp:")} ${esc(l.next)}</p>` : ''}
@@ -3571,14 +3554,14 @@ async function renderResearch(id) {
             <div class="areas">${p.areas.slice(0, 20).map(([a, n, v]) => `<button class="arow ${ui.parea === a ? 'on' : ''}" data-area="${esc(a)}" title="${esc(__("{0}: {1} paper, {2} đã kiểm", [a || __("Khác"), n, v]))}">
               <span class="ellipsis">${esc(a || __("Khác"))}</span><span class="tr"><i class="tot" style="width:${n / amax * 100}%"></i><i class="ver" style="width:${v / amax * 100}%"></i></span><span class="n">${n}</span></button>`).join('')}</div>`;
           $('#pareas').querySelectorAll('[data-area]').forEach((b) => (b.onclick = () => { ui.parea = ui.parea === b.dataset.area ? '' : b.dataset.area; $('#parea').value = ui.parea; ui.poff = 0; loadPapers(); }));
-          $('#pcount').textContent = `${p.matched.toLocaleString(LOCALE)} / ${p.total.toLocaleString(LOCALE)} paper`;
+          $('#pcount').textContent = `${p.matched.toLocaleString(LOCALE)} / ${__("{0} bài báo", [p.total.toLocaleString(LOCALE)])}`;
           const html = p.items.map((x) => `<details class="idea paper-r ${x.ideas.length ? 'used' : ''}"><summary>
             <div class="row"><span class="small muted mono">${esc(x.id)}</span>${x.ideas.map((i) => `<span class="pill pos">${esc(i)}</span>`).join('')}<span class="grow"></span><span class="small muted">${esc(x.year)}</span></div>
             <div class="ttl">${esc(x.title)}</div><div class="small muted">${esc(x.authors)}${x.area ? ` · ${esc(x.area)}` : ''}${x.verified ? __(" · <span class=\"oktext\">đã kiểm số</span>") : ''}</div></summary>
-            ${x.venue ? `<p class="small"><span class="muted">Venue · </span>${esc(x.venue)}</p>` : ''}
+            ${x.venue ? `<p class="small"><span class="muted">${__("Nơi xuất bản")} · </span>${esc(x.venue)}</p>` : ''}
             ${x.summary ? `<p class="small">${esc(x.summary)}</p>` : ''}
             ${x.limits ? `<p class="small"><span class="muted">${__("Hạn chế ·")} </span>${esc(x.limits)}</p>` : ''}
-            ${x.code ? `<p class="small"><span class="muted">Code/data · </span>${esc(x.code)}</p>` : ''}
+            ${x.code ? `<p class="small"><span class="muted">${__("Mã và dữ liệu")} · </span>${esc(x.code)}</p>` : ''}
             <div class="row small">${paperSourceLink(x.url, __("Mở paper"))}
               ${x.note ? `<a href="#" data-note="${esc(x.id)}">${__("Xem note đầy đủ")}</a>` : ''}
               <span class="grow"></span><a href="#" data-seed="${esc(x.id)}">${__("Gợi ý idea từ bài này")}</a></div>
@@ -3608,7 +3591,7 @@ async function renderResearch(id) {
             <div class="row"><select id="tkind" aria-label="${esc(__("Loại"))}">${Object.entries(KIND_LABEL).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
               <select id="tidea" aria-label="${esc(__("Idea liên quan"))}"><option value="">${__("Không gắn idea")}</option>${d.ideas.map((i) => `<option ${ui.talkIdea === i.id ? 'selected' : ''}>${esc(i.id)}</option>`).join('')}</select>
               ${r.pdfs.length ? `<select id="tpdf" aria-label="${esc(__("Bản thảo PDF"))}"><option value="">${__("Không gắn PDF")}</option>${r.pdfs.map((x) => `<option>${esc(x.name)}</option>`).join('')}</select>
-              <input id="tpage" type="number" min="1" max="9999" placeholder="Trang" style="width:6em" aria-label="Trang PDF">` : ''}</div>
+              <input id="tpage" type="number" min="1" max="9999" placeholder="${__("Trang")}" style="width:6em" aria-label="${__("Trang PDF")}">` : ''}</div>
             <textarea id="ttext" rows="4" placeholder="${esc(__("Ví dụ: thử thêm baseline S4D cho I11; paper 2206.11893 có số liệu Long Range Arena đáng xem…"))}">${esc(ui.talkDraft || '')}</textarea>
             <div class="row"><span class="grow err" id="terr"></span><button class="primary">${__("Gửi cho researcher")}</button></div>
           </form>
@@ -3616,7 +3599,7 @@ async function renderResearch(id) {
             <div class="row"><span class="pill">${KIND_ALL[m.kind] || esc(m.kind)}</span>${m.idea ? `<b class="mono">${esc(m.idea)}</b>` : ''}${m.ref?.pdf ? `<span class="small muted">📄 ${esc(m.ref.pdf)}${m.ref.page ? ` tr. ${m.ref.page}` : ''}</span>` : ''}<span class="grow"></span>
               <span class="small ${replies[m.id] ? 'oktext' : m.received ? 'muted' : 'errtext'}">${replies[m.id] ? __("đã trả lời") : m.received ? __("server đã nhận") : __("chờ server lấy")}</span><span class="small muted">${esc(fmtTime(m.at))}</span></div>
             <p class="small">${esc(m.text)}</p>
-            ${replies[m.id] ? `<div class="reply small"><b>Researcher</b> · ${esc(fmtTime(replies[m.id].at))}<br>${esc(replies[m.id].text)}</div>` : ''}
+            ${replies[m.id] ? `<div class="reply small"><b>${__("Nhà nghiên cứu")}</b> · ${esc(fmtTime(replies[m.id].at))}<br>${esc(replies[m.id].text)}</div>` : ''}
           </article>`).join('') || __("<div class=\"empty\">Chưa gửi góp ý nào.</div>")}</div>`;
         $('#ttext').oninput = (e) => { ui.talkDraft = e.target.value; };
         $('#talkForm').onsubmit = async (e) => {
@@ -3757,10 +3740,10 @@ async function renderFiles(rel) {
       main.innerHTML = `<div class="fgrid">${es.map((e) => `<button type="button" class="fitem ${join(e.name) === selected ? 'sel' : ''}" data-path="${esc(join(e.name))}" data-dir="${e.dir ? 1 : ''}" title="${esc(e.name)}">${ficon(e)}<span class="fname">${esc(e.label || e.name)}</span></button>`).join('')}</div>`;
     } else {
       main.innerHTML = `<table class="ftable"><thead><tr><th>${__("Tên")}</th><th>${__("Ngày sửa")}</th><th>${__("Loại")}</th><th class="num">${__("Kích thước")}</th></tr></thead><tbody>${es.map((e) => `<tr class="fitem ${join(e.name) === selected ? 'sel' : ''}" data-path="${esc(join(e.name))}" data-dir="${e.dir ? 1 : ''}" tabindex="0">
-        <td><span class="fcell">${ficon(e, false)}<span class="ellipsis">${esc(e.label || e.name)}</span></span></td><td class="muted">${esc(fmtTime(e.mtime))}</td><td class="muted">${e.dir ? __("Thư mục") : (FT[extOf(e.name)]?.[1] || extOf(e.name).toUpperCase() || 'File')}</td><td class="num muted">${e.dir ? '' : fbytes(e.size)}</td></tr>`).join('')}</tbody></table>`;
+        <td><span class="fcell">${ficon(e, false)}<span class="ellipsis">${esc(e.label || e.name)}</span></span></td><td class="muted">${esc(fmtTime(e.mtime))}</td><td class="muted">${e.dir ? __("Thư mục") : (FT[extOf(e.name)]?.[1] || extOf(e.name).toUpperCase() || __("Tệp tin"))}</td><td class="num muted">${e.dir ? '' : fbytes(e.size)}</td></tr>`).join('')}</tbody></table>`;
     }
     const nd = es.filter((e) => e.dir).length;
-    $('#wstatus').textContent = `${es.length} ${__("mục")}${nd ? ` ${__("· {0} thư mục", [nd])}` : ''}${es.length - nd ? ` · ${es.length - nd} file` : ''}${ui.q ? __(" (đang lọc)") : ''}`;
+    $('#wstatus').textContent = `${es.length} ${__("mục")}${nd ? ` ${__("· {0} thư mục", [nd])}` : ''}${es.length - nd ? ` · ${__("{0} tệp", [es.length - nd])}` : ''}${ui.q ? __(" (đang lọc)") : ''}`;
   }
   list();
 
@@ -4090,7 +4073,7 @@ async function renderMemory() {
         : `<button class="ghost small" data-act="edit">${__("Sửa")}</button><button class="ghost small" data-act="remove">${__("Bỏ")}</button><button class="ghost small" data-act="hist">${__("Lịch sử")}</button>`}</div>
     </article>`;
   view.innerHTML = `
-    <section class="rhead"><div class="grow"><h1>Memory</h1>
+    <section class="rhead"><div class="grow"><h1>${__("Bộ nhớ")}</h1>
       <p class="muted small">${__("Những điều mọi agent (Claude, Codex, Antigravity) cần biết về bạn và công việc. Agent chỉ được đề xuất; chỉ bản bạn duyệt mới được đưa vào đầu mỗi cuộc chat. Bỏ thì chuyển vào <code>.trash/memory/</code>.")}</p></div>
       <button class="primary" id="mnew">${icon('plus')} ${__("Thêm ghi nhớ")}</button></section>
     <div id="mnewbox"></div>
@@ -4190,7 +4173,7 @@ async function refreshStatus() {
     status = await api('/api/status');
     runAlerts ||= runNotifications({ __, user: auth.user?.name || 'local' });
     runAlerts.update(status.notices || []);
-    $('#agentStatus').textContent = `PC lab · ${status.running ? `${status.running} ${__("việc đang chạy")}` : __("rảnh")}`;
+    $('#agentStatus').textContent = `${__("Máy tính phòng thí nghiệm")} · ${status.running ? `${status.running} ${__("việc đang chạy")}` : __("rảnh")}`;
     const ta = document.querySelector('.top nav [data-nav="tasks"]');
     if (ta) { ta.querySelector('.nbadge')?.remove(); if (status.review) ta.insertAdjacentHTML('beforeend', `<span class="nbadge" title="${esc(__("Việc chờ bạn xem"))}">${status.review}</span>`); }
     devBadge();
@@ -4417,8 +4400,9 @@ async function renderPluginPage(id) {
   if (!live()) return;
   const p = pluginCache?.installed.find((x) => x.id === id);
   if (!p || p.status !== 'ok' || !p.ui) { view.innerHTML = `<div class="empty">${__("Plugin \"{0}\" chưa bật. <a href=\"#/plugins\">Xem Tiện ích</a>", [esc(id)])}</div>`; return; }
+  const params = new URLSearchParams({ lang: LANG, timeout: __("Hub không phản hồi"), error: __("Lỗi") });
   view.innerHTML = `<div class="row" style="margin-bottom:10px">${__("<b class=\"grow\">{0}</b><a href=\"#/plugins\" class=\"small muted\">Quản lý tiện ích</a>", [esc(p.name)])}</div>
-    <iframe class="pframe" id="pframe" sandbox="allow-scripts allow-forms allow-popups allow-downloads" src="/plugins/${encodeURIComponent(id)}/ui/?lang=${encodeURIComponent(LANG)}" title="${esc(p.name)}"></iframe>`;
+    <iframe class="pframe" id="pframe" sandbox="allow-scripts allow-forms allow-popups allow-downloads" src="/plugins/${encodeURIComponent(id)}/ui/?${esc(params.toString())}" title="${esc(p.name)}"></iframe>`;
   const fr = $('#pframe');
   const theme = () => {
     const cs = getComputedStyle(document.documentElement);
@@ -4502,7 +4486,7 @@ async function renderPluginPage(id) {
 }
 
 // ---------------- Bảng lệnh (Ctrl+K) ----------------
-const pages = () => [['#/', __("Tổng quan")], ['#/changelog', __("Nhật ký thay đổi")], ['#/library', __("Thư viện")], ['#/research', __("Nghiên cứu")], ['#/chat', __("Chat mới")], ['#/tasks', __("Việc agent: xem thay đổi, hoàn tác")], ['#/gpu', __("GPU: máy rảnh, VRAM, job đang chạy")],['#/files', __("Tệp")], ['#/files/notes', __("Ghi chú")], ['#/memory', 'Memory'], ['#/shares', __("Chia sẻ")], ...(status.publish ? [['#/publish', __("Xuất bản web")]] : []), ['#/activity', __("Nhật ký")], ['#/plugins', __("Tiện ích: quản lý, thêm tính năng bằng agent")], ['#/connections', __("Kết nối: Claude Code, Codex, Antigravity, khóa API")], ['#/settings', __("Cài đặt: tài khoản, người dùng, đổi mật khẩu")]];
+const pages = () => [['#/', __("Tổng quan")], ['#/changelog', __("Nhật ký thay đổi")], ['#/library', __("Thư viện")], ['#/research', __("Nghiên cứu")], ['#/chat', __("Chat mới")], ['#/tasks', __("Việc agent: xem thay đổi, hoàn tác")], ['#/gpu', __("GPU: máy rảnh, VRAM, job đang chạy")],['#/files', __("Tệp")], ['#/files/notes', __("Ghi chú")], ['#/memory', __("Bộ nhớ")], ['#/shares', __("Chia sẻ")], ...(status.publish ? [['#/publish', __("Xuất bản web")]] : []), ['#/activity', __("Nhật ký")], ['#/plugins', __("Tiện ích: quản lý, thêm tính năng bằng agent")], ['#/connections', __("Kết nối: Claude Code, Codex, Antigravity, khóa API")], ['#/settings', __("Cài đặt: tài khoản, người dùng, đổi mật khẩu")]];
 async function openPalette() {
   if ($('#pal')) return;
   const dialog = document.createElement('dialog');
@@ -4535,8 +4519,8 @@ async function openPalette() {
     const plugs = (pluginCache?.installed || []).filter((p) => p.status === 'ok' && p.ui).map((p) => ({ kind: __("Tiện ích"), title: p.name, href: `#/plugins/${p.id}` }));
     return [
       ...[...pages().map(([href, title]) => ({ kind: __("Trang"), title, href, sub: shortcutFor[href] })), { kind: __("Trợ giúp"), title: __("Phím tắt"), sub: '?', help: true }, ...plugs].filter((x) => !f.length || has(x.title + ' ' + (x.sub || ''))),
-      ...papers.filter((p) => f.length && has(`${p.title} ${p.slug} ${(p.tags || []).join(' ')}`)).slice(0, 8).map((p) => ({ kind: 'Paper', title: p.title, sub: `${p.year || ''} · ${p.status}`, href: `#/p/${p.slug}` })),
-      ...chats.filter((c) => f.length && has(c.title)).slice(0, 6).map((c) => ({ kind: 'Chat', title: c.title, sub: ago(c.updated), href: `#/chat/${c.id}` })),
+      ...papers.filter((p) => f.length && has(`${p.title} ${p.slug} ${(p.tags || []).join(' ')}`)).slice(0, 8).map((p) => ({ kind: __("Bài báo"), title: p.title, sub: `${p.year || ''} · ${STATUS[p.status] || p.status}`, href: `#/p/${p.slug}` })),
+      ...chats.filter((c) => f.length && has(c.title)).slice(0, 6).map((c) => ({ kind: __("Chat"), title: c.title, sub: ago(c.updated), href: `#/chat/${c.id}` })),
     ];
   };
   const run = async () => {
@@ -4998,7 +4982,7 @@ const ACC_T = {
   importHint: __("Hub nhận loại theo nội dung: có <code>claudeAiOauth</code> → Claude Code; có <code>tokens</code> hoặc <code>OPENAI_API_KEY</code> → Codex. Tên gợi ý lấy từ tên file, sửa được trước khi nhập."),
   drop: __("Kéo thả file .json vào đây, hoặc bấm để chọn"),
   checking: __("Đang kiểm tra…"), importing: __("Đang nhập…"),
-  col: { file: 'File', type: __("Loại"), name: __("Tên tài khoản"), status: __("Trạng thái") },
+  col: { file: __("Tệp tin"), type: __("Loại"), name: __("Tên tài khoản"), status: __("Trạng thái") },
   st: { ready: __("Sẵn sàng"), added: __("Đã thêm"), rejected: __("Bị từ chối") },
   doImport: (n) => `${__("Nhập {0} tài khoản", [n])}`, cancel: __("Hủy"), none: __("Không có file nào nhập được."),
   done: (n) => `${__("Đã thêm {0} tài khoản", [n])}`,
@@ -5100,11 +5084,11 @@ async function renderConnections() {
     <p class="small faint" style="margin:8px 0 0"><a href="${esc(c.docs)}" target="_blank" rel="noopener noreferrer">${__("Tài liệu")}</a> ${__("· Hub không cài hay đăng nhập thay bạn; chỉ kiểm tra file đăng nhập có tồn tại.")}</p>
   </div>`;
   const A = ACC_T;
-  const accRows = d.accounts.map((a) => `<div class="crow2" data-acc="${esc(a.name)}" data-acctype="${esc(a.type)}"><span class="grow"><b>${A.typeLabel[a.type] || esc(a.type)} (${esc(a.name)})</b><br><span class="small muted">${a.kind ? `${A.via} ${esc(a.kind)}` : A.noCred} · agent <code>${esc(a.agent)}</code></span>${quota(a.agent)}</span>${own ? `<button class="small ghost errtext" data-accrm="${esc(a.name)}" data-acctype="${esc(a.type)}">${A.remove}</button>` : ''}</div>`).join('');
+  const accRows = d.accounts.map((a) => `<div class="crow2" data-acc="${esc(a.name)}" data-acctype="${esc(a.type)}"><span class="grow"><b>${A.typeLabel[a.type] || esc(a.type)} (${esc(a.name)})</b><br><span class="small muted">${a.kind ? `${A.via} ${esc(a.kind)}` : A.noCred} · ${__("Agent")} <code>${esc(a.agent)}</code></span>${quota(a.agent)}</span>${own ? `<button class="small ghost errtext" data-accrm="${esc(a.name)}" data-acctype="${esc(a.type)}">${A.remove}</button>` : ''}</div>`).join('');
   const kinds = d.kinds;
   const provRows = d.providers.map((p) => `<div class="crow2" data-prov="${esc(p.id)}"><span class="grow"><b>${esc(p.label)}</b> <span class="small muted mono">api:${esc(p.id)}</span><br>
       <span class="small muted">${esc(kinds[p.kind]?.label || p.kind)} · ${esc(p.model)}${p.baseURL ? ` · <span class="mono">${esc(p.baseURL)}</span>` : ''} · ${p.hasKey ? `${__("khóa")} ${esc(p.keyHint)}` : __("không có khóa")}</span>
-      <br><span class="small ${p.capMonth && p.month.usd >= 0.8 * p.capMonth ? 'errtext' : 'muted'}" data-pspend="${esc(p.id)}">${__("Tháng này:")} ${p.month.unreported && !p.month.usd && !p.month.input && !p.month.output ? __("Nhà cung cấp không báo mức sử dụng") : p.priceIn != null || p.priceOut != null ? usd(p.month.usd) : `${ktok(p.month.input + p.month.output)} token`}${p.capMonth ? ` / ${usd(p.capMonth)}` : ''} · ${__("{0} lượt", [p.month.runs])}${p.month.unreported && (p.month.input || p.month.output || p.month.usd) ? ' · ' + __("Nhà cung cấp không báo mức sử dụng") : ''}${p.priceIn == null && p.priceOut == null ? ` · ${__("chưa đặt giá")}` : ''}</span>
+      <br><span class="small ${p.capMonth && p.month.usd >= 0.8 * p.capMonth ? 'errtext' : 'muted'}" data-pspend="${esc(p.id)}">${__("Tháng này:")} ${p.month.unreported && !p.month.usd && !p.month.input && !p.month.output ? __("Nhà cung cấp không báo mức sử dụng") : p.priceIn != null || p.priceOut != null ? usd(p.month.usd) : __("{0} token", [ktok(p.month.input + p.month.output)])}${p.capMonth ? ` / ${usd(p.capMonth)}` : ''} · ${__("{0} lượt", [p.month.runs])}${p.month.unreported && (p.month.input || p.month.output || p.month.usd) ? ' · ' + __("Nhà cung cấp không báo mức sử dụng") : ''}${p.priceIn == null && p.priceOut == null ? ` · ${__("chưa đặt giá")}` : ''}</span>
       <span class="small ptest" data-ptest-out="${esc(p.id)}"></span></span>
       ${p.available ? __("<span class=\"pill ok\">Sẵn sàng</span>") : __("<span class=\"pill warn\">Thiếu khóa</span>")}
       ${own ? `<button class="small" data-ptest="${esc(p.id)}">${__("Kiểm tra")}</button><button class="small" data-pedit="${esc(p.id)}">${__("Sửa")}</button><button class="small ghost errtext" data-prm="${esc(p.id)}">${__("Gỡ")}</button>` : ''}</div>`).join('');
@@ -5127,7 +5111,7 @@ async function renderConnections() {
         <form id="accForm" class="cform"><b class="small">${A.tokenTitle}</b>
         <p class="small muted" style="margin:2px 0 6px">${A.tokenHint}</p>${copyRow('claude setup-token')}
         <div class="formgrid"><label class="afield"><span>${A.name}</span><input id="accName" placeholder="acc2" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="21"></label>
-        <label class="afield"><span>Token</span><input id="accToken" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label></div>
+        <label class="afield"><span>${__("Token truy cập")}</span><input id="accToken" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label></div>
         <div class="row"><span class="err grow" id="accErr"></span><button class="primary" id="accGo">${A.addToken}</button></div></form>` : ''}
     </div>
     <h3 class="sech">${__("Kết nối API")}</h3>
@@ -5139,8 +5123,8 @@ async function renderConnections() {
           <label class="afield"><span>${__("Loại")}</span><select id="pfKind">${Object.entries(kinds).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select></label>
           <label class="afield"><span>${__("Tên hiển thị")}</span><input id="pfLabel" placeholder="Claude API" autocomplete="off"></label>
           <label class="afield"><span>${__("Mã (tùy chọn)")}</span><input id="pfId" placeholder="${esc(__("tự tạo từ tên"))}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="21"></label>
-          <label class="afield"><span>Model</span><input id="pfModel" list="pfModels" autocomplete="off" spellcheck="false"><datalist id="pfModels"></datalist></label>
-          <label class="afield"><span>Base URL</span><input id="pfBase" autocomplete="off" spellcheck="false" inputmode="url"></label>
+          <label class="afield"><span>${__("Mô hình")}</span><input id="pfModel" list="pfModels" autocomplete="off" spellcheck="false"><datalist id="pfModels"></datalist></label>
+          <label class="afield"><span>${__("URL cơ sở")}</span><input id="pfBase" autocomplete="off" spellcheck="false" inputmode="url"></label>
           <label class="afield"><span>${__("Khóa API")}</span><input id="pfKey" type="password" autocomplete="off" spellcheck="false"></label>
           <label class="afield"><span>${__("Giá vào ($/1M token)")}</span><input id="pfPin" type="number" min="0" step="0.01" inputmode="decimal"></label>
           <label class="afield"><span>${__("Giá ra ($/1M token)")}</span><input id="pfPout" type="number" min="0" step="0.01" inputmode="decimal"></label>
@@ -5158,7 +5142,7 @@ async function renderConnections() {
       if (!node.isConnected) continue;
       const agent = use?.agents?.find((a) => a.id === node.dataset.quota);
       const hint = agent && usageHint(agent);
-      if (hint) { node.textContent = 'Quota: ' + hint.text; node.classList.toggle('errtext', !!hint.warn); }
+      if (hint) { node.textContent = __("Hạn mức: {0}", [hint.text]); node.classList.toggle('errtext', !!hint.warn); }
     }
   });
   $('#jumpProvider')?.addEventListener('click', () => $('#pfKind').focus());
@@ -5199,7 +5183,7 @@ async function renderConnections() {
     const k = $('#pfKind').value, info = kinds[k];
     $('#pfModels').innerHTML = info.models.map((m) => `<option value="${esc(m)}">`).join('');
     if (!editing) { $('#pfModel').value = info.model; $('#pfBase').value = info.baseURL; }
-    $('#pfModel').placeholder = k === 'openai' ? 'vd. gpt-5, deepseek-chat, llama3.1' : info.model;
+    $('#pfModel').placeholder = k === 'openai' ? __("vd. gpt-5, deepseek-chat, llama3.1") : info.model;
     $('#pfBase').placeholder = k === 'anthropic' ? __("để trống = api.anthropic.com") : 'https://api.openai.com/v1';
     $('#pfHint').textContent = k === 'anthropic'
       ? __("Dùng SDK chính thức của Anthropic. Gợi ý model: claude-opus-5-5 (mạnh nhất), claude-sonnet-5-5, claude-haiku-5-5 (rẻ, nhanh).")

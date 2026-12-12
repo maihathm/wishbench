@@ -40,6 +40,9 @@ jobs:
           bash -n install.sh
           shellcheck -S warning install.sh
           MYNAS_WORKSPACE=/tmp docker compose -f docker/compose.yaml config --quiet
+          docker build -f docker/Dockerfile --build-arg INSTALL_AGENTS=0 --build-arg INSTALL_POPPLER=0 -t wishbench-cli-check .
+          docker run --rm wishbench-cli-check wishbench help | grep -F 'wishbench demo | doctor'
+          docker run --rm wishbench-cli-check mynas help
 
       - name: i18n check
         run: node research-hub/tools/i18n-check.mjs

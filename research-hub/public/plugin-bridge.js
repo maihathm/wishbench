@@ -8,13 +8,18 @@
 (() => {
   const pending = new Map();
   let seq = 0;
+  const params = new URLSearchParams(location.search);
   const call = (msg, { timeoutMs = 30000 } = {}) => new Promise((ok, no) => {
     const id = ++seq;
-    pending.set(id, { ok, no });
+
     parent.postMessage({ mynas: 1, id, ...msg }, '*');
-    if (timeoutMs > 0) setTimeout(() => { if (pending.has(id)) { pending.delete(id); no(new Error('Hub did not respond')); } }, timeoutMs);
+    const timer = timeoutMs > 0 && setTimeout(() => {
+      pending.delete(id);
+      no(new Error(params.get('timeout') || 'ETIMEDOUT'));
+    }, timeoutMs);
+    pending.set(id, { ok, no, timer });
   });
-  let lang = new URLSearchParams(location.search).get('lang') || navigator.language.split('-')[0] || 'en';
+  let lang = params.get('lang') || navigator.language.split('-')[0] || 'en';
   let theme = null;
   const listeners = new Set();
   window.mynas = {
@@ -50,8 +55,9 @@
     }
     const w = pending.get(d.id);
     if (!w || !d.mynasReply) return;
+    clearTimeout(w.timer);
     pending.delete(d.id);
-    d.ok ? w.ok(d.data) : w.no(new Error(d.error || 'Error'));
+    d.ok ? w.ok(d.data) : w.no(new Error(d.error || params.get('error') || 'EIO'));
   });
   const report = () => parent.postMessage({ mynas: 1, op: 'height', h: document.documentElement.scrollHeight }, '*');
   addEventListener('load', () => { report(); new ResizeObserver(report).observe(document.body); });

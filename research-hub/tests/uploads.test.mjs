@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import net from 'node:net';
+import { listeningUrl } from './fixtures/listening-url.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -15,20 +15,13 @@ test('upload routes in an isolated Hub', async t => {
   const root = path.join(dir, 'workspace'), staging = path.join(root, '.tmp/uploads');
   const notes = path.join(root, 'notes');
   await fs.mkdir(notes, { recursive: true });
-  const socket = net.createServer().listen(0, '127.0.0.1');
-  await once(socket, 'listening');
-  const port = socket.address().port;
-  await new Promise(resolve => socket.close(resolve));
-  const base = 'http://127.0.0.1:' + port;
-  const server = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname, '..'), stdio: 'ignore',
-    env: { ...process.env, HOME: dir, USERPROFILE: dir, HUB_ROOT: root, HUB_AUTH: 'none', HOST: '127.0.0.1', PORT: String(port), HUB_PLUGIN_MARKETS: 'off' } });
+  const server = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname, '..'), stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, HOME: dir, USERPROFILE: dir, HUB_ROOT: root, HUB_AUTH: 'none', HOST: '127.0.0.1', PORT: '0', HUB_PLUGIN_MARKETS: 'off' } });
   t.after(async () => {
     if (server.exitCode === null && server.signalCode === null) { const done = once(server, 'exit'); server.kill(); await done; }
     await fs.rm(dir, { recursive: true, force: true });
   });
-  for (let i = 0; i < 100; i++) {
-    try { await fetch(base + '/api/auth/me'); break; } catch { if (server.exitCode !== null) throw Error('Hub exited'); await delay(50); }
-  }
+  const base = await listeningUrl(server);
   const upload = (route, field, name, data, fields = {}) => {
     const form = new FormData();
     for (const [k, v] of Object.entries(fields)) form.set(k, v);

@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.3.0] - 2026-12-13
 
 ### Added
+- The Overview now has a first-run checklist and a What's new panel. Background activity shows work in progress and recent outcomes.
+- The demo starts a local share service so you can open shared artifacts from the sample workspace.
 - Import citations from BibTeX, arXiv and DOI with duplicate previews, export BibTeX, full-text search across files and chats, wiki links, editor drafts and a trash browser.
 - Add the `wishbench` CLI with `demo`, `doctor`, `backup` and `restore`, while forwarding workspace commands supported by `mynas`.
 - Add chat file attachments, persistent attachment handling through queues, branches and handovers, and inline text for API agents.
@@ -19,6 +21,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Add CI coverage for unit, smoke, localization and native installer checks on Linux, macOS and Windows.
 
 ### Changed
+- Search and backlinks share an index built in the background. Edits, moves and deletions update results without a Hub restart.
+- Chat folds routine Codex CLI notices. Rehearse explains what it will do before you start. Chat fits narrower screens and the Hand over menu stays within reach on phones.
+- The READMEs show current screenshots in each supported language. Keyboard users can skip to the main content, and screen readers announce status messages.
+- Large BibTeX imports and exports reuse duplicate and citation-key lookups across the library.
 - Load Overview, chat, activity and memory data progressively, refresh quota data in the background, and keep the interface responsive while switching pages.
 - Cache and batch paper, file and search reads for large workspaces, and replay long chats without repeated scrolling.
 - Show quota as the amount remaining, add Claude status-line and Antigravity usage meters, and keep cost and monthly API caps visible between provider calls.
@@ -29,6 +35,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Compress localization dictionaries and version static asset URLs for faster repeat visits.
 
 ### Fixed
+- The file browser offers a way back when a folder is missing. Edit and retry, Memory, quota and reader controls follow the selected language.
+- Simultaneous paper creation and edits preserve separate records and notes. Search highlights match the original characters in decomposed text.
+- Citation import handles quoted fields, escaped delimiters and concatenated values. Replacing a file with one of the same size refreshes cached results.
+- Spend totals use the local billing month, and daily usage charts keep their dates across daylight-saving changes.
+- Large share-version diffs open in the Hub and on visitor pages. Plugin timeouts follow the selected language, and two-step setup keeps the manual key available when a QR code is too large.
+- The Docker image runs the same `wishbench` commands as the native installer.
 - Prevent uploads, restores, trash recovery, plugin updates and removals from overwriting existing paths, including duplicate and non-Latin names.
 - Keep citation previews and paper creation safe when a lookup fails, returns no result or contains only duplicates, and fold accents consistently in Library search.
 - Preserve member chat boundaries in search and backlinks, keep wiki targets inert until created, and make Markdown editor keyboard exit reliable.
@@ -38,6 +50,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Prevent daily digests from producing a listed-but-missing page when publication crosses a UTC date boundary.
 
 ### Security
+- Paper links accept HTTP and HTTPS web addresses on import and when opened from the library. The download tool and URL-reading hook use the same checks for private network addresses.
+- Share links preserve view limits and revocations when requests overlap. Password checks reserve their slots while verification is in progress. Starting the Hub and share service together preserves the same signing key.
 - Add two-step sign-in with one-time recovery codes, signed-in device revocation, a security log and a configuration check-up.
 - Require approval of the exact reviewed plugin bytes, disable a plugin when its files or permissions change, and require confirmation before an agent starts without the explicit plugin permission.
 - Restrict plugin network access to approved public destinations and reject private, loopback, reserved and Unix-socket destinations.

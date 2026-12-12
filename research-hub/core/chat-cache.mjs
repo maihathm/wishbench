@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
 
+import { statVersion } from './file-version.mjs';
+
 // Share disk I/O and parsing, while giving each caller its own editable result.
 export function chatFileReader(parse, missing, maxFileBytes = 1024 * 1024) {
   const cache = new Map();
@@ -11,7 +13,7 @@ export function chatFileReader(parse, missing, maxFileBytes = 1024 * 1024) {
       cache.delete(file);
       try { return parse(await fs.readFile(file, 'utf8')); } catch { return structuredClone(missing); }
     }
-    const key = `${stat.ino}:${stat.mtimeNs}:${stat.size}`;
+    const key = statVersion(stat);
     let entry = cache.get(file);
     if (entry?.key !== key) {
       entry = { key, value: fs.readFile(file, 'utf8').then(parse) };

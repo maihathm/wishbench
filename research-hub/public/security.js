@@ -58,7 +58,7 @@ export function mountSecurity(box, { __, api, esc, toast, icon, ago, fmtTime, fo
   }
   function totpSetup({ secret, uri }) {
     const el = $('#totpSetup');
-    el.innerHTML = `<form class="totp"><div class="qrbox">${qrSvg(uri, __("Mã QR để quét bằng app xác thực"))}</div>
+    el.innerHTML = `<form class="totp"><div class="qrbox">${qrSvg(uri, __("Mã QR để quét bằng app xác thực")) || __("Không thể tạo mã QR. Hãy nhập khóa bên cạnh.")}</div>
       <div class="grow"><ol class="small"><li>${__("Quét mã này bằng app xác thực. Đang dùng điện thoại? <a href=\"{0}\">Mở trong app</a>.", [esc(uri)])}</li><li>${__("Hoặc nhập tay khóa này:")} <code class="totpkey">${esc(secret.match(/.{1,4}/g).join(' '))}</code></li><li>${__("Nhập mã 6 số app đang hiện:")}</li></ol>
       <div class="row"><input id="totpCode" class="mono" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-label="${esc(__("Mã 6 số"))}" placeholder="123456"><button class="primary small">${__("Xác nhận")}</button></div><div class="err small" role="alert"></div></div></form>`;
     const form = el.querySelector('form');

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { parentPort } from 'node:worker_threads';
-import { fold, lookup, queryBits, SEARCH_ROOTS, walk } from './search-index.mjs';
+import { fold } from '../public/text.js';
+import { lookup, queryBits, SEARCH_ROOTS, walk } from './search-index.mjs';
 
 let workspace;
 const directories = new Map();
@@ -14,21 +15,23 @@ function snippet(line, terms) {
   if (!Number.isFinite(first)) return { text: source.slice(0, 80), matches: [] };
   const start = Math.max(0, first - 16), end = Math.min(flat.length, first + Math.max(...words.map(t => t.length)) + 16);
   let text = start ? '…' : '', offset = 0;
-  const indices = [];
+  const starts = [], ends = [];
   for (const ch of source) {
     const next = offset + fold(ch).length;
     if (next > start && offset < end) {
-      for (let i = Math.max(start, offset); i < Math.min(end, next); i++) indices[i - start] = text.length;
+      for (let i = Math.max(start, offset); i < Math.min(end, next); i++) {
+        starts[i - start] = text.length;
+        ends[i - start] = text.length + ch.length;
+      }
       text += ch;
     }
     offset = next;
     if (offset >= end) break;
   }
-  indices[end - start] = text.length;
   const matches = [];
   for (let i = first; i < end; i++) {
     const term = words.find(w => i + w.length <= end && flat.startsWith(w, i));
-    if (term) { matches.push([indices[i - start], indices[i + term.length - start]]); i += term.length - 1; }
+    if (term) { matches.push([starts[i - start], ends[i + term.length - 1 - start]]); i += term.length - 1; }
   }
   return { text: text + (end < flat.length ? '…' : ''), matches };
 }

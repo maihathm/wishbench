@@ -2,7 +2,7 @@
 // Không dấu, không phân biệt hoa thường: "dau" khớp "đấu". Nhiều từ = phải có đủ các từ (AND).
 // Không bao giờ đọc private/, .share/, apps/, file ẩn, symlink.
 import { Worker } from 'node:worker_threads';
-export { fold, SEARCH_ROOTS } from './search-index.mjs';
+export { fold } from '../public/text.js';
 
 let worker;
 let sequence = 0;

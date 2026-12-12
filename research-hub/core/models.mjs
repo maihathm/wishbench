@@ -1,7 +1,6 @@
 // Chọn model theo từng cuộc chat: gợi ý model cho mỗi loại agent, kiểm tra chuỗi model/effort, và cờ CLI tương ứng.
 // Model luôn được truyền thành MỘT phần tử argv riêng (spawn không qua shell), nên chỉ cần chặn ký tự lạ.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { spawnable } from './platform.mjs';
@@ -151,5 +150,3 @@ export async function modelSuggestions(agent, agentInfo, deps) {
   }
   return { kind, default: null, models: [], efforts: [], free: false };
 }
-
-export const codexDefaultHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');

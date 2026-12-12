@@ -6,6 +6,7 @@
 // Định dạng sổ đăng ký:
 // { "version": 1, "plugins": [ { "id", "name", "description", "author", "repo": "owner/name",
 //   "commit": "<40 ký tự hex>", "path": "thư-mục/trong/repo (tùy chọn)", "version", "permissions": [] } ] }
+import { writeSecureSync } from './secure-json.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -101,29 +102,28 @@ export function parseTar(buf) {
   return out;
 }
 
-export function createMarket({ proposedDir, io = fsp, installedDir, appendLog = async () => {}, fetchImpl = fetch,
+export function createMarket({ proposedDir, io = fsp, appendLog = async () => {}, fetchImpl = fetch,
   sourcesFile = process.env.PLUGIN_SOURCES || path.join(os.homedir(), '.config/mynas-hub/plugin-sources.json'),
   tarballBase = process.env.HUB_MARKET_TARBALL_BASE || 'https://codeload.github.com' } = {}) {
   const tier = e => e.market === DEFAULT_MARKET && e.repo === 'maihathm/wishbench-plugins' && tarballBase === 'https://codeload.github.com' ? 'maintainer' : 'community';
   let cache = null; // {at, data}
   const readSources = () => { try { return JSON.parse(fs.readFileSync(sourcesFile, 'utf8')); } catch { return {}; } };
-  const writeSources = (s) => {
-    fs.mkdirSync(path.dirname(sourcesFile), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(`${sourcesFile}.tmp`, JSON.stringify(s, null, 1), { mode: 0o600 });
-    fs.renameSync(`${sourcesFile}.tmp`, sourcesFile);
-  };
+  const writeSources = data => writeSecureSync(sourcesFile, data);
 
   async function list({ fresh = false } = {}) {
     if (!fresh && cache && Date.now() - cache.at < 10 * 60 * 1000) return cache.data;
     const urls = marketUrls();
     const plugins = [], errors = [];
+    const seen = new Set();
     for (const url of urls) {
       try {
         const j = JSON.parse((await fetchCapped(url, MAX_INDEX, fetchImpl)).toString('utf8'));
         const items = Array.isArray(j?.plugins) ? j.plugins : [];
         for (const raw of items) {
           const e = normalizeEntry(raw);
-          if (e && !plugins.some((p) => p.id === e.id)) plugins.push({ ...e, market: url, tier: tier({ ...e, market: url }) });
+          if (!e || seen.has(e.id)) continue;
+          seen.add(e.id);
+          plugins.push({ ...e, market: url, tier: tier({ ...e, market: url }) });
         }
       } catch (e) { errors.push({ market: url, error: e.message }); }
     }
