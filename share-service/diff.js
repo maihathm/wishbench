@@ -2,7 +2,7 @@
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function lineDiff(a, b) {
-  const A = a.split('\n'), B = b.split('\n');
+  const A = a.split(/\r?\n/), B = b.split(/\r?\n/);
   let s = 0; while (s < A.length && s < B.length && A[s] === B[s]) s++;
   let e = 0; while (e < A.length - s && e < B.length - s && A[A.length - 1 - e] === B[B.length - 1 - e]) e++;
   const a2 = A.slice(s, A.length - e), b2 = B.slice(s, B.length - e);

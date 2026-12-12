@@ -24,7 +24,7 @@ export function which(cmd, { fresh = false } = {}) {
         const st = fs.statSync(f);
         if (!st.isFile()) continue;
         if (!isWin) fs.accessSync(f, fs.constants.X_OK);
-        else if (!e && !/\.(exe|com|cmd|bat)$/i.test(f)) continue; // Windows: file không đuôi (script sh của npm) không chạy được
+        else if (!/\.(exe|com|cmd|bat)$/i.test(f)) continue; // Windows: file không đuôi (script sh của npm) không chạy được
         hit = f; break outer;
       } catch {}
     }
@@ -41,14 +41,23 @@ export function spawnable(cmd, args = []) {
   if (!/\.(cmd|bat)$/i.test(f)) return [f, args];
   let text = '';
   try { text = fs.readFileSync(f, 'utf8'); } catch {}
+  return windowsShim(f, args, text);
+}
+
+export function windowsShim(f, args, text) {
   // Shim của npm (cmd-shim): ... "%_prog%"  "%dp0%\node_modules\<gói>\<file>.js" %*
-  const m = text.match(/"%~?dp0%?\\([^"\r\n]+?\.(?:c|m)?js)"/i);
-  if (m) return [process.execPath, [path.join(path.dirname(f), m[1]), ...args]];
+  const target = text.match(/"(?:%dp0%\\|%~dp0\\?)([^"\r\n]+)"\s+%\*\s*$/im);
+  if (target) {
+    const entry = path.win32.join(path.win32.dirname(f), target[1]);
+    if (/\.exe$/i.test(entry)) return [entry, args];
+    if (/\.(?:c|m)?js$/i.test(entry)) return [process.execPath, [entry, ...args]];
+  }
   throw new Error(`${path.basename(f)}: cannot run a .cmd/.bat file safely without a shell; install the .exe build or an npm package`);
 }
 
 /** true nếu một phần đường dẫn tương đối không an toàn trên hệ điều hành này (ngoài các luật chung của từng nơi). */
-export const badSegment = (s) => s.includes('\0') || (isWin && /[\\:]/.test(s));
+export const badSegment = (s, windows = isWin) => s.includes('\0') || (windows &&
+  (/[\\:<>"|?*\x01-\x1f]|[. ]$/.test(s) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(s)));
 
 /** Biến môi trường tối thiểu để Node chạy được trên Windows (crypto, DNS cần SystemRoot). */
 export const baseEnv = () => (isWin ? { SystemRoot: process.env.SystemRoot || 'C:\\Windows', TEMP: process.env.TEMP || '', TMP: process.env.TMP || '' } : {});

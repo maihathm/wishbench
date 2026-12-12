@@ -373,7 +373,7 @@ export function pluginManager({ root, io = fsp, appendLog = async () => {}, regi
     const data = p.testRoot ? path.join(p.testRoot, 'plugin-data') : dataDir(p.id);
     await fsp.mkdir(data, { recursive: true });
     // Load the verified bytes from a private copy. Workspace edits during module loading cannot change this worker.
-    const code = await fsp.mkdtemp(path.join(os.tmpdir(), 'wishbench-code-'));
+    const code = await fsp.mkdtemp(path.join(await fsp.realpath(os.tmpdir()), 'wishbench-code-'));
     workerDirs.add(code);
     let child;
     try {

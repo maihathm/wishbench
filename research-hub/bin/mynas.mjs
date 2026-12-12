@@ -85,7 +85,7 @@ async function allPapers() {
 }
 function parseNotes(md) {
   const entries = []; let cur = null;
-  for (const line of md.split('\n')) {
+  for (const line of md.split(/\r?\n/)) {
     const h = /^##\s+(.+)$/.exec(line);
     if (h) { cur = { head: h[1].trim(), body: [] }; entries.push(cur); } else if (cur) cur.body.push(line);
   }

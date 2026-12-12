@@ -15,7 +15,7 @@ export const TYPES = { user: 'Về bạn', feedback: 'Cách làm việc', projec
 const err = (status, message) => Object.assign(new Error(message), { status });
 
 function parse(text) {
-  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
+  const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
   let fm = {};
   if (m) { try { fm = YAML.parse(m[1]) || {}; } catch {} }
   return { fm: typeof fm === 'object' ? fm : {}, body: (m ? m[2] : text).trim() };
@@ -112,6 +112,12 @@ export function memoryStore({ root, io = fsp, appendLog, today, registry = proce
 
   function file(slug, proposed = false) {
     if (!SLUG_RE.test(slug || '')) throw err(400, 'Tên ghi nhớ không hợp lệ');
+    if (!proposed && slug === 'memory') {
+      // _proposed already exists here, even before the first index has been written.
+      const alias = fs.statSync(path.join(DIR, '_PROPOSED'), { throwIfNoEntry: false, bigint: true });
+      const actual = fs.statSync(PROP, { bigint: true });
+      if (alias && alias.dev === actual.dev && alias.ino === actual.ino) throw err(400, 'Tên ghi nhớ không hợp lệ');
+    }
     return path.join(proposed ? PROP : DIR, `${slug}.md`);
   }
 
@@ -164,8 +170,9 @@ export function memoryStore({ root, io = fsp, appendLog, today, registry = proce
   }
 
   async function reject(slug) {
-    const p = fs.existsSync(file(slug, true)) ? file(slug, true) : file(slug);
-    if (p === file(slug) && readReg()[slug]) throw err(400, 'Ghi nhớ này đã duyệt; dùng Bỏ');
+    const proposed = fs.existsSync(file(slug, true));
+    const p = file(slug, proposed);
+    if (!proposed && readReg()[slug]) throw err(400, 'Ghi nhớ này đã duyệt; dùng Bỏ');
     await toTrash(p, 'rejected');
     await appendLog('hub', `Bỏ đề xuất memory ${slug}`);
   }

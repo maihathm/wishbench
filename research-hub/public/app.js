@@ -2684,7 +2684,7 @@ async function renderActivity() {
 const LINK_STATE = { active: __("Đang mở"), expired: __("Hết hạn"), revoked: __("Đã thu hồi"), 'used-up': __("Hết lượt xem") };
 // So sánh từng dòng (LCS), hiện kiểu unified diff: chỉ giữ 3 dòng ngữ cảnh quanh chỗ đổi.
 function lineDiff(a, b) {
-  const A = a.split('\n'), B = b.split('\n');
+  const A = a.split(/\r?\n/), B = b.split(/\r?\n/);
   let s = 0; while (s < A.length && s < B.length && A[s] === B[s]) s++;
   let e = 0; while (e < A.length - s && e < B.length - s && A[A.length - 1 - e] === B[B.length - 1 - e]) e++;
   const a2 = A.slice(s, A.length - e), b2 = B.slice(s, B.length - e);
@@ -3740,7 +3740,7 @@ async function renderFiles(rel) {
     if (isText) {
       try {
         const r = await fetch(rawUrl(p)); const t = (await r.text()).slice(0, 60000);
-        const cleanMd = t.replace(/^---\n[\s\S]*?\n---\n/, '');
+        const cleanMd = t.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
         if ($('#preader')) $('#preader').onclick = () => openMdReader(cleanMd, p);
         if (!pane.hidden) $('#pbody').innerHTML = /^(md|markdown)$/.test(ext) ? `<div class="doc">${mdDoc(cleanMd)}</div>` : `<pre class="codeprev"><code>${highlightCode(t, ext)}</code></pre>`;
         if (/^notes\/[^/]+\.md$/i.test(p) && validWikiTarget(p.slice(6, -3))) {
@@ -3812,7 +3812,7 @@ async function renderFiles(rel) {
     let rt;
     const render = () => {
       if (mode === 'edit') return;
-      if (isMd) fv.innerHTML = mdDoc(ta.value.replace(/^---\n[\s\S]*?\n---\n/, ''));
+      if (isMd) fv.innerHTML = mdDoc(ta.value.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, ''));
       // HTML: xem trong iframe sandbox, không chạy script, không chung origin với Hub.
       else fv.innerHTML = `<iframe sandbox="" title="${esc(__("Xem trước"))}" srcdoc="${esc(ta.value)}"></iframe>`;
     };

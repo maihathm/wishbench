@@ -36,7 +36,7 @@ test('rehearsal needs an empty workspace and excludes every new run', () => {
 });
 
 test('a torn final record preserves legacy events and the next contiguous cursor', () => {
-  const raw = '{"t":"user"}\n{"t":"text","n":1}\n{"t":';
+  const raw = '{"t":"user"}\r\n{"t":"text","n":1}\r\n{"t":';
   assert.deepEqual(parseEvents(raw), [{ t: 'user', n: 0 }, { t: 'text', n: 1 }]);
   assert.equal(parseEvents(raw + '\n{"t":"state"}\n').at(-1).n, 2);
 });

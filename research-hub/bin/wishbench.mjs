@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,9 +16,10 @@ const flag = (name) => args.includes(`--${name}`);
 const value = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : null; };
 const say = (s) => process.stdout.write(`${s}\n`);
 const die = (s) => { process.stderr.write(`wishbench: ${s}\n`); process.exitCode = 1; };
-const run = (bin, a, opts = {}) => new Promise((resolve) => {
+const run = (bin, a, opts = {}) => new Promise((resolve, reject) => {
   const p = spawn(bin, a, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, ...opts }); let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
+  p.once('error', reject);
   p.on('close', (code) => resolve({ code, out, err }));
 });
 const checkTarNames = (text) => text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).every((n) => !path.isAbsolute(n) && !/^[A-Za-z]:[\\/]/.test(n) && !n.split(/[\\/]/).includes('..') && !n.includes('\0'));
@@ -27,7 +29,7 @@ async function backup(file = path.join(process.cwd(), `wishbench-${new Date().to
   const entries = [path.basename(root)];
   if (flag('with-config')) {
     const cfg = path.join(os.homedir(), '.config', 'mynas-hub');
-    if (fs.existsSync(cfg)) entries.push(path.relative(path.dirname(root), cfg));
+    if (fs.existsSync(cfg)) entries.push('-C', os.homedir(), '.config/mynas-hub');
     say('Warning: --with-config includes login sessions, API keys, and agent credentials. Treat the archive as a secret.');
   }
   const r = await run('tar', ['-czf', out, '--exclude=.tmp', '-C', path.dirname(root), ...entries]);
@@ -65,15 +67,23 @@ async function doctor() {
 async function demo() {
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'wishbench-demo-')); const ws = path.join(tmp, 'workspace');
   await fsp.cp(path.join(REPO, 'examples/workspace'), ws, { recursive: true });
-  const demo = await import(path.join(REPO, 'docs/screenshots/demo/data.mjs'));
+  const demo = await import('../../docs/screenshots/demo/data.mjs');
   for (const p of demo.PAPERS) { const d = path.join(ws, 'papers', p.slug); await fsp.mkdir(d, { recursive: true }); await fsp.writeFile(path.join(d, 'meta.yaml'), demo.metaYaml(p)); await fsp.writeFile(path.join(d, 'notes.md'), demo.notesMd(p)); }
   for (const [rel, body] of Object.entries(demo.FILES)) { const f = path.join(ws, rel); await fsp.mkdir(path.dirname(f), { recursive: true }); await fsp.writeFile(f, body); }
   await fsp.writeFile(path.join(ws, 'activity.log'), demo.ACTIVITY.map((x) => x.join(' | ')).join('\n') + '\n');
   const home = path.join(tmp, 'home'); await fsp.mkdir(path.join(home, '.config'), { recursive: true });
   const port = Number(value('port') || process.env.PORT || 8787); const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), HUB_ROOT: ws, HUB_AUTH: 'none', HOST: '127.0.0.1', PORT: String(port), SHADOW_GIT: path.join(home, '.config', 'mynas-hub', 'shadow.git') };
   const child = spawn(process.execPath, ['server.js'], { cwd: APP, env, stdio: 'inherit' });
-  const stop = async () => { child.kill('SIGTERM'); await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); process.exit(0); };
-  process.on('SIGINT', stop); process.on('SIGTERM', stop); say(`Demo running at http://127.0.0.1:${port}`); await new Promise(() => {});
+  const stop = () => child.kill();
+  process.on('SIGINT', stop); process.on('SIGTERM', stop);
+  try {
+    say(`Demo running at http://127.0.0.1:${port}`);
+    const [code] = await once(child, 'close');
+    process.exitCode = code ?? 0;
+  } finally {
+    process.off('SIGINT', stop); process.off('SIGTERM', stop);
+    await fsp.rm(tmp, { recursive: true, force: true, maxRetries: 3 });
+  }
 }
 
 try {

@@ -40,6 +40,9 @@ test('malformed permissions and missing entry files stay visible and cannot be a
 });
 test('checker reads example notes and writes only to its disposable workspace', async t => {
   const {dir, root, pm} = await setup(t);
+  const alias = path.join(root, 'temp-alias');
+  await fs.symlink(os.tmpdir(), alias, 'junction');
+  t.mock.method(os, 'tmpdir', () => alias);
   await fs.mkdir(path.join(root, 'notes'));
   await fs.writeFile(path.join(root, 'notes', 'owner.md'), 'original');
   await write(dir, {...manifest, server:'server.mjs', permissions:['write:notes']}, `export default {async test(ctx) {

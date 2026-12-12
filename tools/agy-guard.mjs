@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = fs.realpathSync(path.resolve(import.meta.dirname, '../..'));
 const BLOCKED = [path.join(ROOT, 'private'), path.join(ROOT, '.share')];
@@ -47,7 +48,7 @@ function realish(p) {
 }
 
 function checkPath(raw, cwd, write = false) {
-  let p = String(raw).replace(/^file:\/\//, '');
+  let p = (/^file:/i.test(raw) ? fileURLToPath(raw) : String(raw));
   if (p.startsWith('~')) deny('Không được truy cập thư mục home');
   p = realish(path.resolve(cwd, p));
   if (p !== ROOT && !p.startsWith(ROOT + path.sep)) deny(`Chỉ được làm việc trong Wishbench (${p})`);
@@ -71,7 +72,7 @@ function checkArgsPaths(args, cwd, write = false) {
   for (const [k, s] of collectStrings(args)) {
     if (CONTENT_KEY.test(k)) continue;
     if (/(^|\/)(private|\.share)(\/|$)/.test(s)) deny('private/ và .share/ bị cấm theo CLAUDE.md');
-    if (PATH_KEY.test(k) && s && !/^https?:/i.test(s) && (s.includes('/') || s.startsWith('.') || k.match(/path|dir|cwd/i))) checkPath(s, cwd, write);
+    if (PATH_KEY.test(k) && s && !/^https?:/i.test(s) && (s.includes('/') || s.includes(path.sep) || s.startsWith('.') || k.match(/path|dir|cwd/i))) checkPath(s, cwd, write);
   }
 }
 

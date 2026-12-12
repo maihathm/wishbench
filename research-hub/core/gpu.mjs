@@ -80,7 +80,7 @@ const num = (x) => { const n = Number(String(x ?? '').trim()); return Number.isF
 // Tách kết quả của SCRIPT thành GPU + job.
 export function parseOutput(text) {
   const sec = {}; let cur = null;
-  for (const line of String(text).split('\n')) {
+  for (const line of String(text).split(/\r?\n/)) {
     const m = /^@@(\w+)(?: (\S+))?$/.exec(line.trim());
     if (m) { cur = m[1]; sec[cur] = { arg: m[2], lines: [] }; continue; }
     if (cur && line.trim()) sec[cur].lines.push(line);

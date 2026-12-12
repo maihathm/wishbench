@@ -6,13 +6,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HUB_DIR = path.resolve(HERE, '..');
 const APPS = path.resolve(HUB_DIR, '..');
 const win = process.platform === 'win32';
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-smoke-'));
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-smoke-#'));
 const ROOT = path.join(TMP, 'workspace');
 const HOME = path.join(TMP, 'home');
 const BIN = path.join(TMP, 'bin');
@@ -44,9 +44,8 @@ if (win) {
     'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ') ELSE (', '  SET "_prog=node"', '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')',
     'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\fake-claude\\cli.mjs" %*', ''].join('\r\n'));
 } else {
-  fs.writeFileSync(path.join(BIN, 'claude'), `#!/usr/bin/env node\nimport('${pathToUrl(path.join(BIN, 'node_modules', 'fake-claude', 'cli.mjs'))}');\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(BIN, 'claude'), `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.join(BIN, 'node_modules', 'fake-claude', 'cli.mjs')).href)});\n`, { mode: 0o755 });
 }
-function pathToUrl(p) { return new URL(`file://${p}`).href; }
 
 const env = {
   ...process.env, HOME, USERPROFILE: HOME, HUB_ROOT: ROOT, HUB_AUTH: 'none', HOST: '127.0.0.1', HUB_MODE: '',
