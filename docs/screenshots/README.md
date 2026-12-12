@@ -15,16 +15,17 @@ Images go to `<lang>/` (`en/`, `vi/`, `zh-CN/`, `ja/`, `ko/`, `es/`). Each READM
 
 What the script does:
 
-1. Builds a temp workspace from `examples/workspace` plus [`demo/data.mjs`](demo/data.mjs): 12 well-known public papers with invented notes, notes, a blog draft, a share artifact, a research pipeline (`status.json`, `papers.json`, docs), activity log lines, memories and a memory proposal, and a plugin proposal.
+1. Builds a fresh Northstar reading-group workspace per language from `examples/workspace` and [the demo fixtures](demo/data.mjs). It contains 12 public papers, invented benchmark measurements, a BibTeX citation, a reading plan, a share, and proposals for a memory and a plugin.
 2. Puts fake `claude`, `codex`, `agy`, `nvidia-smi`, `ssh` and `tailscale` on `PATH`. No real agent, GPU or network host is used.
 3. Starts `research-hub/server.js` on **:8801** (with `HUB_AUTH=none`) and the share service on :8802. `HOME` and every state path (`SHADOW_GIT`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PLUGIN_REGISTRY`, `MEMORY_REGISTRY`, `CLAUDE_ACCOUNTS_DIR`, `GPU_HOSTS`, `HUB_USERS`, `HUB_SESSIONS`, `HUB_SECRETS`) point into the temp dir. [`demo/preload.mjs`](demo/preload.mjs) replaces the host name and keeps the Hub's built-in probes away from services on your machine.
 4. Runs a chat and an agent task through the Hub API, so the task board shows a real before/after diff.
-5. For each language, captures each page at 1440×900 @2x in light and dark, two phone shots (390×844), and the login screens in a second run with `HUB_AUTH=password`. Pages whose route does not exist yet are skipped with a warning.
+5. Uses full Chromium with the selected browser locale to capture the desktop views at 2880×1800 (1440×900 @2x, or 1800×1125 @1.6 for the research chart), the quota card, and two phone views at 390×844 @3x. A second run with password authentication captures setup, login, and the signed-in owner’s Security check-up. The desktop and login views use both themes. The capture machine needs fonts that cover all selected writing systems and the interface’s emoji.
 6. Composes `hero.png` (1280×640, usable as the GitHub social preview) and `hero.webp` (@2x) from the two English overview shots (needs `en` in `--lang`).
 7. Encodes WebP in Chromium (no image tools needed), aiming at ≤ 400 KB per image, and deletes the temp dir.
 
 | Env | Meaning | Default |
 |---|---|---|
+| `SHOTS_PORT` | Loopback Hub port (the share service uses the next port) | `8801` |
 | `SHOTS_OUT` | Output folder (one subfolder per language) | this folder |
 | `SHOTS_LANGS` | Same as `--lang` | `en` |
 | `SHOTS_TMP` | Parent of the temp dir | OS temp |

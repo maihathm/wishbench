@@ -32,7 +32,7 @@ Wishbench es un espacio de trabajo web autoalojado para Claude Code, Codex, Anti
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/overview-dark.webp">
-    <img src="docs/screenshots/es/overview-light.webp" alt="Página de resumen de Wishbench: biblioteca, pendientes, pipeline de investigación, cuota de agentes" width="900">
+    <img src="docs/screenshots/es/overview-light.webp" alt="Resumen de Wishbench con un borrador para el agente, una pregunta de investigación y tareas pendientes de revisión" width="900">
   </picture>
   <br><sub>Página de resumen con datos de demostración. La interfaz está en English, Tiếng Việt, 简体中文, 日本語, 한국어 y Español.</sub>
 </p>
@@ -72,14 +72,14 @@ Wishbench es un espacio de trabajo web autoalojado para Claude Code, Codex, Anti
 **Biblioteca de artículos y notas**<br>
 Una carpeta por artículo (`meta.yaml`, `notes.md`, `paper.pdf`, `photos/`). Filtra por estado, etiqueta o texto; notas por página; progreso de lectura; favoritos.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/library-dark.webp"><img src="docs/screenshots/es/library-light.webp" alt="Biblioteca"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/library-dark.webp"><img src="docs/screenshots/es/library-light.webp" alt="Biblioteca con una cita BibTeX lista para importar"></picture>
 </td>
 <td width="50%" valign="top">
 
 **Chat con cualquier agente**<br>
 Agentes CLI y modelos por API en un mismo chat. Las sesiones se reanudan, siguen funcionando si el navegador se desconecta y se pueden **traspasar** a otro agente o cuenta cuando uno se queda sin cuota.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/chat-dark.webp"><img src="docs/screenshots/es/chat-light.webp" alt="Chat"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/chat-dark.webp"><img src="docs/screenshots/es/chat-light.webp" alt="Chat terminado sobre S4 y Mamba con el uso de tokens y el coste estimado"></picture>
 </td>
 </tr>
 <tr>
@@ -88,7 +88,7 @@ Agentes CLI y modelos por API en un mismo chat. Las sesiones se reanudan, siguen
 **Tablero de tareas con diff y deshacer**<br>
 Cada ejecución se guarda en un repositorio git oculto fuera del espacio de trabajo. Revisa el diff, deshaz un archivo o toda la ejecución; deshacer se niega a sobrescribir tus ediciones posteriores.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/task-diff-dark.webp"><img src="docs/screenshots/es/task-diff-light.webp" alt="Diff de una tarea"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/task-diff-dark.webp"><img src="docs/screenshots/es/task-diff-light.webp" alt="Cambios de una tarea que añade una comparación a 4K al plan de lectura"></picture>
 </td>
 <td valign="top">
 
@@ -104,7 +104,7 @@ Un pipeline remoto (p. ej. en un servidor con GPU) envía `status.json`, `papers
 **Archivos, editor e historial**<br>
 Explora, sube, renombra y edita Markdown con vista previa. Se conservan versiones anteriores, se detectan escrituras en conflicto y no se borra nada: lo descartado va a `.trash/`.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/files-dark.webp"><img src="docs/screenshots/es/files-light.webp" alt="Editor de archivos"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/files-dark.webp"><img src="docs/screenshots/es/files-light.webp" alt="Plan de lectura en el editor Markdown con vista previa en paralelo"></picture>
 </td>
 <td valign="top">
 
@@ -127,7 +127,7 @@ GPU locales y hosts SSH: GPU libres, VRAM, trabajos en curso (solo lectura, coma
 **Plugins con revisión y sandbox**<br>
 Los agentes escriben plugins en `plugins/_proposed/`; tú lees el código y los permisos y apruebas. El código de servidor corre en un proceso hijo de Node con `--permission` y la interfaz en un iframe en sandbox. [Guía](docs/PLUGINS.md).
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/plugins-dark.webp"><img src="docs/screenshots/es/plugins-light.webp" alt="Plugins"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/plugins-dark.webp"><img src="docs/screenshots/es/plugins-light.webp" alt="Revisión del plugin de la cola de lectura con el permiso solicitado, los archivos fuente y la huella SHA-256"></picture>
 </td>
 </tr>
 <tr>
@@ -136,7 +136,7 @@ Los agentes escriben plugins en `plugins/_proposed/`; tú lees el código y los 
 **Conecta cualquier agente o API**<br>
 Mira qué CLI están instaladas y con sesión iniciada, añade cuentas extra de Claude y Codex (`claude setup-token`, o arrastra varios archivos de credenciales a la vez) y proveedores de API (Anthropic, cualquier endpoint compatible con OpenAI). Elige el modelo en cada chat. Las claves se quedan en el servidor.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/connections-dark.webp"><img src="docs/screenshots/es/connections-light.webp" alt="Connections"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/connections-dark.webp"><img src="docs/screenshots/es/connections-light.webp" alt="Conexiones con el consumo de tokens y el coste estimado de dos ejecuciones finalizadas"></picture>
 </td>
 <td valign="top">
 
@@ -166,8 +166,8 @@ Login con contraseña, código de configuración de un solo uso para el primer p
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/shares-dark.webp"><img src="docs/screenshots/es/shares-light.webp" alt="Enlaces compartidos" width="49%"></picture>
 </p>
 <p align="center">
-<img src="docs/screenshots/es/phone-overview.webp" alt="Móvil: resumen" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/es/phone-paper.webp" alt="Móvil: página de artículo (oscuro)" width="200">
+<img src="docs/screenshots/es/phone-overview.webp" alt="Resumen en el móvil con el campo de consulta al agente y las revisiones pendientes" width="200">&nbsp;&nbsp;
+<img src="docs/screenshots/es/phone-paper.webp" alt="Artículo de Mamba en un móvil en modo oscuro, con el progreso en la página 14 de 36 y una nota sobre la latencia del escaneo" width="200">
 </p>
 
 </details>
