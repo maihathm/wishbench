@@ -128,6 +128,7 @@ export function metaYaml(p) {
 // Fictional Northstar reading group. Keep public paper titles in their published language.
 const copy = {
   en: {
+    memoryTypes: { feedback: 'Working preferences', project: 'Projects and decisions' },
     ask: 'Compare S4 and Mamba for our reading group.',
     question: 'How does Mamba decide what to keep?',
     answer: 'S4 uses a fixed transition. Mamba adjusts the step size for each token, so the same layer can retain one observation and forget the next.',
@@ -141,6 +142,7 @@ const copy = {
     model: 'Model', length: 'Tokens', latency: 'Median latency', note: 'At 2K tokens the selective scan took 18 ms on the demo GPU.',
   },
   es: {
+    memoryTypes: { feedback: 'Formas de trabajo', project: 'Proyectos y decisiones' },
     ask: 'Compara S4 y Mamba para el grupo de lectura.',
     question: '¿Cómo decide Mamba qué conservar?',
     answer: 'S4 usa una transición fija. Mamba ajusta el paso en cada token. Así, una misma capa puede conservar una observación y olvidar la siguiente.',
@@ -154,6 +156,7 @@ const copy = {
     model: 'Modelo', length: 'Tokens', latency: 'Latencia mediana', note: 'Con 2K tokens, el escaneo selectivo tardó 18 ms en la GPU de prueba.',
   },
   vi: {
+    memoryTypes: { feedback: 'Cách làm việc', project: 'Dự án & quyết định' },
     ask: 'So sánh S4 và Mamba cho buổi đọc chung.',
     question: 'Mamba chọn giữ lại thông tin như thế nào?',
     answer: 'S4 dùng phép chuyển trạng thái cố định. Mamba điều chỉnh bước thời gian cho từng token, nhờ đó cùng một lớp có thể giữ lại quan sát này và quên quan sát kế tiếp.',
@@ -167,6 +170,7 @@ const copy = {
     model: 'Mô hình', length: 'Token', latency: 'Độ trễ trung vị', note: 'Ở độ dài 2K token, phép quét chọn lọc mất 18 ms trên GPU thử nghiệm.',
   },
   'zh-CN': {
+    memoryTypes: { feedback: '工作方式', project: '项目与决策' },
     ask: '为读书会比较 S4 和 Mamba。',
     question: 'Mamba 如何决定保留哪些信息？',
     answer: 'S4 使用固定的状态转移。Mamba 会为每个词元调整步长，因此同一层可以保留当前的观测，再忘掉下一条。',
@@ -180,6 +184,7 @@ const copy = {
     model: '模型', length: '词元数', latency: '延迟中位数', note: '在演示用 GPU 上，选择性扫描处理 2K 个词元需要 18 毫秒。',
   },
   ja: {
+    memoryTypes: { feedback: '作業方針', project: 'プロジェクトと決定事項' },
     ask: '輪読会に向けて S4 と Mamba を比較して。',
     question: 'Mamba はどの情報を残すのか？',
     answer: 'S4 の状態遷移は固定です。Mamba はトークンごとにステップ幅を調整するため、同じ層でも、ある観測を保持し、次の観測を忘れることができます。',
@@ -193,6 +198,7 @@ const copy = {
     model: 'モデル', length: 'トークン数', latency: '遅延の中央値', note: 'デモ用 GPU では、2K トークンの選択的スキャンに 18 ms かかった。',
   },
   ko: {
+    memoryTypes: { feedback: '작업 방식', project: '프로젝트 및 결정 사항' },
     ask: '독서 모임을 위해 S4와 Mamba를 비교해 줘.',
     question: 'Mamba는 어떤 정보를 남길지 어떻게 결정할까?',
     answer: 'S4는 고정된 상태 전이를 사용합니다. Mamba는 토큰마다 시간 간격을 조절하므로 같은 층에서도 한 관측값을 기억하고 다음 관측값은 잊을 수 있습니다.',
@@ -216,26 +222,25 @@ export function workspace(lang) {
   const plan = `# ${t.plan} · Northstar\n\n[[2023-gu-mamba]] · [[2021-gu-s4]]\n\n${table}\n\n- [x] 2K · S4 / Mamba\n`;
   const citation = `@techreport{northstar2026,
   title = {${t.cite}},
-  author = {{Northstar Lab}}, year = {2026},
-  institution = {Northstar Lab}
+  author = {{Northstar Lab}}, year = {2026}, institution = {Northstar Lab}
 }`;
   return {
     t, citation, answer: `${t.answer}\n\n${table}\n\n${t.next}`,
     files: {
       'notes/reading-plan.md': plan, 'notes/ssm-ideas.md': plan,
       'shares/reading-group-ssm.md': `# Northstar · ${t.group}\n\n${table}\n`,
-      'inbox/northstar-2026.bib': citation,
+      'notes/northstar-2026.bib': citation,
       'memory/_proposed/sequence-length.md': `---\nname: ${t.memory}\ndescription: ${t.rule}\ntype: feedback\nsource: Northstar\n---\n\n${t.rule}\n`,
     },
     memory: { name: t.group, type: 'project', description: t.plan, body: `${t.ask}\n\n${table}` },
     pipeline: {
       schema: 1, name: 'Northstar · SSM', updated: new Date().toISOString(),
       state: { level: 'ok', text: t.note }, summary: t.next,
+      milestones: [{ what: t.group, at: new Date().toISOString(), note: t.next }],
       questions: [{ id: 'length', title: t.choice, options: ['2K / 4K', '4K / 8K'], default: '2K / 4K' }],
       blockers: [{ id: 'gpus', who: 'me', title: t.budget, detail: '2 × A100 · 90 min' }],
       stats: [{ label: 'GPU·h', value: '12' }, { label: t.length, value: '2048' }],
-      lanes: [{lane: 'A', account: 'Claude Code', idea: 'I2', title: 'Mamba · 4K', stage: 2, now: t.next}],
-      ideas: [{ id: 'I2', title: 'Mamba · 4K', status: 'run', idea: t.next }, { id: 'I1', title: 'Mamba · 2K', status: 'pos', result: t.note }],
+      ideas: [{ id: 'I2', title: 'Mamba · 4K', status: 'hold', idea: t.next }, { id: 'I1', title: 'Mamba · 2K', status: 'pos', result: t.note }],
       charts: [{ title: t.latency, unit: 'ms', lower_better: true, labels: ['512', '1024', '2048'], series: [{name:'S4',values:[8,14,24]}, {name:'Mamba',values:[6,10,18]}] }],
     },
   };

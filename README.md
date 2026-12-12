@@ -32,7 +32,7 @@ Wishbench is a self-hosted web workspace for Claude Code, Codex, Antigravity and
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/overview-dark.webp">
-    <img src="docs/screenshots/en/overview-light.webp" alt="Wishbench overview page: library, items that need you, research pipeline, agent quota" width="900">
+    <img src="docs/screenshots/en/overview-light.webp" alt="Wishbench Overview with a draft agent request, a research question and work awaiting review" width="900">
   </picture>
   <br><sub>Overview page with demo data. The UI speaks English, Tiếng Việt, 简体中文, 日本語, 한국어 and Español.</sub>
 </p>
@@ -72,14 +72,14 @@ Wishbench is a self-hosted web workspace for Claude Code, Codex, Antigravity and
 **Paper & notes library**<br>
 One folder per paper (`meta.yaml`, `notes.md`, `paper.pdf`, `photos/`). Filter by status, tag or text; per-page notes; reading progress; stars.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/library-dark.webp"><img src="docs/screenshots/en/library-light.webp" alt="Library"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/library-dark.webp"><img src="docs/screenshots/en/library-light.webp" alt="Library with a BibTeX citation ready to import"></picture>
 </td>
 <td width="50%" valign="top">
 
 **Chat with any agent**<br>
 CLI agents and API models in one chat. Sessions resume, keep running when the browser disconnects, and can be **handed over** to another agent or account when one runs out of quota.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/chat-dark.webp"><img src="docs/screenshots/en/chat-light.webp" alt="Chat"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/chat-dark.webp"><img src="docs/screenshots/en/chat-light.webp" alt="Completed chat comparing S4 and Mamba, with token usage and estimated cost"></picture>
 </td>
 </tr>
 <tr>
@@ -88,7 +88,7 @@ CLI agents and API models in one chat. Sessions resume, keep running when the br
 **Agent task board with diff & undo**<br>
 Each run is snapshotted in a hidden git repo outside the workspace. Review the diff, undo one file or the whole run; undo refuses to overwrite your later edits.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/task-diff-dark.webp"><img src="docs/screenshots/en/task-diff-light.webp" alt="Task diff"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/task-diff-dark.webp"><img src="docs/screenshots/en/task-diff-light.webp" alt="Task diff adding a 4K comparison to the reading plan"></picture>
 </td>
 <td valign="top">
 
@@ -104,7 +104,7 @@ A remote pipeline (e.g. on a GPU server) pushes `status.json`, `papers.json` and
 **Files, uploads, editor & history**<br>
 Browse, upload, rename and edit Markdown with preview. Uploads never overwrite an existing file. Old versions are kept, conflicting writes are detected, and deleted files go to `.trash/`.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/files-dark.webp"><img src="docs/screenshots/en/files-light.webp" alt="File editor"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/files-dark.webp"><img src="docs/screenshots/en/files-light.webp" alt="Reading plan in the Markdown editor with a side-by-side preview"></picture>
 </td>
 <td valign="top">
 
@@ -127,7 +127,7 @@ Local GPUs plus SSH hosts: free GPUs, VRAM, running jobs (read-only, fixed comma
 **Plugins with review & sandbox**<br>
 Agents write plugins into `plugins/_proposed/`; you read the code and permissions and approve the exact SHA-256. Server code runs in a Node `--permission` child process, UI in a sandboxed iframe, and network access is scoped. [Guide](docs/PLUGINS.md).
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/plugins-dark.webp"><img src="docs/screenshots/en/plugins-light.webp" alt="Plugins"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/plugins-dark.webp"><img src="docs/screenshots/en/plugins-light.webp" alt="Reading queue plugin review with its requested permission, source files and SHA-256 digest"></picture>
 </td>
 </tr>
 <tr>
@@ -136,7 +136,7 @@ Agents write plugins into `plugins/_proposed/`; you read the code and permission
 **Connect any agent or API**<br>
 See which CLIs are installed and signed in, add extra Claude and Codex accounts (`claude setup-token`, or drop in several credential files at once), and add API providers (Anthropic, any OpenAI-compatible endpoint). Pick the model per chat. Keys stay on the server.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/connections-dark.webp"><img src="docs/screenshots/en/connections-light.webp" alt="Connections"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/connections-dark.webp"><img src="docs/screenshots/en/connections-light.webp" alt="Connections showing the token counts and estimated costs of two completed runs"></picture>
 </td>
 <td valign="top">
 
@@ -169,7 +169,7 @@ Password login with a one-time setup code for the first owner, owner/member role
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/shares-dark.webp"><img src="docs/screenshots/en/shares-light.webp" alt="Share links" width="49%"></picture>
 </p>
 <p align="center">
-<img src="docs/screenshots/en/phone-overview.webp" alt="Phone: overview" width="200">&nbsp;&nbsp;
+<img src="docs/screenshots/en/phone-overview.webp" alt="Phone Overview with the agent composer and pending reviews" width="200">&nbsp;&nbsp;
 <img src="docs/screenshots/en/phone-paper.webp" alt="Phone: paper page (dark)" width="200">
 </p>
 
