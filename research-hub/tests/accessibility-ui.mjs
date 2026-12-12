@@ -63,9 +63,12 @@ export async function checkAccessibility(browser, hub) {
     await note.press('Enter');
     await page.locator('#noteErr[role=alert]').waitFor({ state: 'attached' });
 
+    // Install the fake clock before the route schedules its polling interval.
+    // Installing it after the interval exists leaves that timer on wall time.
+    await page.clock.install();
+    await page.reload();
     await page.goto(hub + '/#/tasks');
     await page.locator('#tColAll').focus();
-    await page.clock.install();
     const board = page.waitForResponse('**/api/board');
     await page.clock.fastForward(8100);
     await board;
@@ -75,7 +78,9 @@ export async function checkAccessibility(browser, hub) {
       const status = await original.json();
       await route.fulfill({ json: { ...status, notices: [...status.notices || [], { id: 'keyboard-test', chat: 'sample', title: 'Example run', outcome: 'success' }] } });
     });
+    const status = page.waitForResponse('**/api/status');
     await page.clock.fastForward(30000);
+    await status;
     await page.locator('#runStatus[role=status]', { hasText: 'Example run' }).waitFor({ state: 'attached' });
 
     await page.goto(hub + '/#/research');

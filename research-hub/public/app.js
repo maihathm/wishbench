@@ -474,6 +474,7 @@ function openMdReader(raw, meta = '') {
     }
   };
   const close = () => wrap.close();
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
   wrap.addEventListener('close', () => { if (closeMdReader === close) closeMdReader = null; }, { once: true });
   closeMdReader = close;
   wrap.onclick = (e) => {
@@ -492,6 +493,8 @@ function openMdReader(raw, meta = '') {
     const c = e.target.closest('[data-mdcopy]');
     if (c) navigator.clipboard.writeText(raw).then(() => { c.textContent = __("Đã chép"); setTimeout(() => { c.textContent = __("Chép"); }, 1500); }, () => toast(__("Không chép được")));
   };
+  wrap.addEventListener('keydown', onKey);
+  wrap.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
   mountDialog(wrap);
   paint();
   scrollEl.scrollTop = 0;
@@ -682,12 +685,21 @@ function openConvReader(chat) {
   });
 
   const fileName = () => `${(chat.title || 'chat').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'chat'}-${chat.id}.md`;
-  const close = () => wrap.close();
-  wrap.addEventListener('close', () => {
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
     clearTimeout(timer); clearTimeout(qTimer);
     document.body.classList.remove('cvopen');
     if (closeConvReader === close) closeConvReader = null;
-  }, { once: true });
+    wrap.remove();
+  };
+  const close = () => {
+    if (wrap.open) wrap.close();
+    dispose();
+  };
+  wrap.addEventListener('close', dispose, { once: true });
+  wrap.querySelectorAll('[data-cvclose]').forEach((button) => button.addEventListener('click', close));
   const onKey = (e) => {
     if (e.key === 'Escape' && e.target === qIn && qIn.value) { e.preventDefault(); qIn.value = ''; qIn.dispatchEvent(new Event('input')); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); qIn.focus(); qIn.select(); }
@@ -2700,8 +2712,15 @@ async function renderChat(id) {
     }
     if (!act) return;
     e.preventDefault();
-    const cid = act.closest('[data-id]').dataset.id, c = chats.find((x) => x.id === cid);
-    act.closest('[data-id]').querySelector('[data-menu]').focus();
+    const row = act.closest('[data-id]');
+    const opener = row.querySelector('[data-menu]');
+    const cid = row.dataset.id, c = chats.find((x) => x.id === cid);
+    // Return focus to the opener, then remove the menu explicitly. The
+    // focusout handler is intentionally defensive, but native prompts do not
+    // always dispatch a relatedTarget that lets it remove the menu.
+    act.closest('.cpop')?.remove();
+    opener.setAttribute('aria-expanded', 'false');
+    opener.focus();
     try {
       if (act.dataset.act === 'pin') await api(`/api/chats/${cid}`, { method: 'PATCH', json: { pinned: !c.pinned } });
       if (act.dataset.act === 'archive') await api(`/api/chats/${cid}`, { method: 'PATCH', json: { archived: !c.archived } });
