@@ -2,7 +2,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function displayPath(root, value, paths = path) {
-  if (typeof value !== 'string' || !paths.isAbsolute(value)) return value;
+  if (typeof value !== 'string') return value;
+  if (!paths.isAbsolute(value)) return value.split(paths.sep).join('/');
   const rel = paths.relative(root, value);
   if (rel === '..' || rel.startsWith('..' + paths.sep) || paths.isAbsolute(rel)) return value;
   return rel.split(paths.sep).join('/') || '.';

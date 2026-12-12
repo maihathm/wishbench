@@ -23,7 +23,7 @@ const SCRIPT = [
   'A=$(nvidia-smi --query-compute-apps=gpu_uuid,pid,process_name,used_memory --format=csv,noheader,nounits 2>/dev/null)',
   'echo @@APPS; printf "%s\\n" "$A"',
   'P=$(printf "%s\\n" "$A" | cut -d, -f2 | tr -d " " | grep -E "^[0-9]+$" | paste -sd, -)',
-  'echo @@PS; [ -n "$P" ] && ps -o pid=,user=,etimes=,args= -p "$P" 2>/dev/null',
+  'echo @@PS; [ -n "$P" ] && ps -o pid=,user=,etime=,args= -p "$P" 2>/dev/null',
   'exit 0',
 ].join('\n');
 
@@ -96,8 +96,13 @@ export function parseOutput(text) {
   });
   const ps = new Map();
   for (const l of sec.PS?.lines || []) {
-    const m = /^\s*(\d+)\s+(\S+)\s+(\d+)\s+(.*)$/.exec(l);
-    if (m) ps.set(m[1], { user: m[2], elapsed: +m[3], args: m[4].trim().slice(0, 160) });
+    // POSIX ps etime uses [[days-]hours:]minutes:seconds on both BSD and GNU.
+    const m = /^\s*(\d+)\s+(\S+)\s+((?:\d+-)?\d+(?::\d+){0,2})\s+(.*)$/.exec(l);
+    if (m) {
+      const [, pid, user, time, args] = m;
+      const [seconds, minutes = 0, hours = 0, days = 0] = time.split(/[:-]/).reverse().map(Number);
+      ps.set(pid, { user, elapsed: days * 86400 + hours * 3600 + minutes * 60 + seconds, args: args.trim().slice(0, 160) });
+    }
   }
   const byUuid = new Map(gpus.map((g) => [g.uuid, g.index]));
   const jobs = (sec.APPS?.lines || []).map((l) => {

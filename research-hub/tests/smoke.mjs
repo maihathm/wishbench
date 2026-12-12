@@ -1,4 +1,4 @@
-// Kiểm tra nhanh trên Linux, macOS và Windows (CI chạy trên ubuntu-latest và windows-latest), không cần trình duyệt.
+// Kiểm tra nhanh trên Linux, macOS và Windows, không cần trình duyệt.
 // Chạy Hub + dịch vụ chia sẻ trên bản sao examples/workspace trong thư mục tạm, với agent "claude" giả:
 // trên Windows là shim claude.cmd kiểu npm (kiểm tra đường chạy shim không qua shell).
 //   node tests/smoke.mjs
@@ -103,6 +103,14 @@ try {
     await api('/api/file', { method: 'PUT', json: { path: 'notes/ghi-chú thử.md', text: '# Xin chào\n\nTiếng Việt có dấu.\n', create: true } });
     const r = await api(`/api/file?path=${encodeURIComponent('notes/ghi-chú thử.md')}`);
     assert(String(r.text).includes('Tiếng Việt có dấu.'), 'text not saved');
+  });
+  await step('A case-only rename preserves the note and updates its directory entry', async () => {
+    const from = 'ghi-chú thử.md', to = 'Ghi-chú thử.md';
+    const result = await api('/api/fs/rename', { method: 'POST', json: { path: 'notes/' + from, name: to } });
+    assert(result.path === 'notes/' + to, 'unexpected rename result');
+    const names = fs.readdirSync(path.join(ROOT, 'notes')).map(n => n.normalize('NFC'));
+    assert(names.includes(to) && !names.includes(from), 'directory entry kept the old spelling');
+    assert(fs.readFileSync(path.join(ROOT, 'notes', to), 'utf8').includes('Tiếng Việt có dấu.'), 'note content changed');
   });
   await step('private/ and path tricks are refused', async () => {
     for (const p of ['private/secret.txt', 'papers/x\\..\\..\\private\\secret.txt', 'notes/..\\private\\secret.txt', 'notes/a:b.md', '../private/secret.txt']) {

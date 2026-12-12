@@ -12,9 +12,12 @@ import { lineDiff } from '../../share-service/diff.js';
 
 test('workspace paths and encoded file links display with portable separators', () => {
   const root = 'C:\\My Work';
+  assert.equal(displayPath(root, 'notes\\x.md', path.win32), 'notes/x.md');
+  assert.equal(displayPath('/work', 'literal\\name.md', path.posix), 'literal\\name.md');
   assert.equal(displayPath(root, 'c:/my work/notes/x.md', path.win32), 'notes/x.md');
   assert.equal(displayPath(root, 'D:\\x.md', path.win32), 'D:\\x.md');
   assert.equal(displayFileLinks(root, '[note](file:///C:/My%20Work/notes/a%23b.md)', path.win32), '`notes/a#b.md`');
+  assert.equal(displayFileLinks('\\\\host\\work', '[n](file://host/work/notes/a.md)', path.win32), '`notes/a.md`');
   assert.equal(displayFileLinks('/work', '[n](file:///work/a%20b.md)', path.posix), '`a b.md`');
   assert.equal(displayFileLinks('/work', '[n](file:///work/%zz)', path.posix), '[n](file:///work/%zz)');
 });
@@ -55,9 +58,11 @@ test('CRLF memory proposals retain their metadata and body', async t => {
 });
 
 test('CRLF process records and version comparisons use whole lines', () => {
-  const input = ['@@GPU 0', '0, gpu-a, A, 3, 4, 100, 30', '@@APPS', 'gpu-a, 123, python, 4', '@@PS', '123 alice 60 python train.py'];
-  const { jobs } = parseOutput(input.join('\r\n') + '\r\n');
-  assert.equal(jobs[0].user, 'alice');
+  for (const [time, seconds] of [['62', 62], ['01:02', 62], ['02:01:02', 7262], ['1-02:01:02', 93662]]) {
+    const input = ['@@GPU 0', '0, gpu-a, A, 3, 4, 100, 30', '@@APPS', 'gpu-a, 123, python, 4', '@@PS', `123 alice ${time} python train.py`];
+    const { jobs } = parseOutput(input.join('\r\n') + '\r\n');
+    assert.deepEqual([jobs[0].user, jobs[0].elapsed, jobs[0].args], ['alice', seconds, 'python train.py']);
+  }
   assert.deepEqual(lineDiff('one\r\ntwo', 'one\ntwo'), [[' ', 'one'], [' ', 'two']]);
 });
 
