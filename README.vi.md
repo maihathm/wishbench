@@ -167,7 +167,7 @@ Xem CLI nào đã cài và đăng nhập, thêm tài khoản Claude và Codex ph
 </p>
 <p align="center">
 <img src="docs/screenshots/vi/phone-overview.webp" alt="Trang tổng quan trên điện thoại với ô nhập yêu cầu cho agent và các mục chờ duyệt" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/vi/phone-paper.webp" alt="Điện thoại: trang paper (tối)" width="200">
+<img src="docs/screenshots/vi/phone-paper.webp" alt="Trang bài báo Mamba trên điện thoại ở chế độ tối, với tiến độ đọc 14/36 trang và ghi chú về độ trễ của phép quét" width="200">
 </p>
 
 </details>

@@ -167,7 +167,7 @@ Wishbench 是一个自托管的 Web 工作区，支持 Claude Code、Codex、Ant
 </p>
 <p align="center">
 <img src="docs/screenshots/zh-CN/phone-overview.webp" alt="手机概览中的智能体请求输入框和待审核事项" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/zh-CN/phone-paper.webp" alt="手机：论文页（深色）" width="200">
+<img src="docs/screenshots/zh-CN/phone-paper.webp" alt="手机深色模式下的 Mamba 论文页，显示已读至第 14 页（共 36 页）以及有关扫描延迟的笔记" width="200">
 </p>
 
 </details>

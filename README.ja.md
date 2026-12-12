@@ -167,7 +167,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 </p>
 <p align="center">
 <img src="docs/screenshots/ja/phone-overview.webp" alt="エージェントへの入力欄とレビュー待ちの作業が並ぶスマートフォンの概要画面" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/ja/phone-paper.webp" alt="スマートフォン：論文ページ（ダーク）" width="200">
+<img src="docs/screenshots/ja/phone-paper.webp" alt="スマートフォンのダークモードで開いた Mamba 論文。全36ページ中14ページまでの読書進捗とスキャンの遅延に関するメモ" width="200">
 </p>
 
 </details>

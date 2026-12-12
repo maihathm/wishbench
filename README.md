@@ -170,7 +170,7 @@ Password login with a one-time setup code for the first owner, owner/member role
 </p>
 <p align="center">
 <img src="docs/screenshots/en/phone-overview.webp" alt="Phone Overview with the agent composer and pending reviews" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/en/phone-paper.webp" alt="Phone: paper page (dark)" width="200">
+<img src="docs/screenshots/en/phone-paper.webp" alt="Mamba paper in dark mode on a phone, with reading progress at page 14 of 36 and a note on scan latency" width="200">
 </p>
 
 </details>

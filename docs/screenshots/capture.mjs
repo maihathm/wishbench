@@ -68,7 +68,7 @@ const exe = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); f
 fs.cpSync(path.join(REPO, 'examples/workspace'), ROOT, { recursive: true });
 for (const p of demo.PAPERS) {
   const mamba = p.slug === '2023-gu-mamba';
-  w(`papers/${p.slug}/meta.yaml`, demo.metaYaml({ ...p, summary: mamba ? t.answer : '' }));
+  w(`papers/${p.slug}/meta.yaml`, demo.metaYaml({ ...p, summary: mamba ? t.summary : '' }));
   w(`papers/${p.slug}/notes.md`, mamba ? `## ${p.last_read} · ${t.page} 14\n${t.note}\n\n${t.next}\n` : '');
 }
 for (const [rel, text] of Object.entries(files)) w(rel, text);
@@ -91,11 +91,11 @@ process.stdin.on('data', d => input += d).on('end', () => {
   const tool = (name, file_path) => message({ type: 'tool_use', name, input: { file_path } });
   const session_id = 'northstar-' + Date.now().toString(36);
   out({ type: 'system', subtype: 'init', session_id, model: 'claude-sonnet-4-6' });
-  const task = input.includes('notes/ssm-ideas.md');
+  const task = input.includes('notes/reading-plan.md');
   if (task) {
-    tool('Read', 'notes/ssm-ideas.md');
-    fs.appendFileSync('notes/ssm-ideas.md', ${JSON.stringify('- [ ] ' + t.next + '\n')});
-    tool('Edit', 'notes/ssm-ideas.md');
+    tool('Read', 'notes/reading-plan.md');
+    fs.appendFileSync('notes/reading-plan.md', ${JSON.stringify('- [ ] ' + t.next + '\n')});
+    tool('Edit', 'notes/reading-plan.md');
   } else {
     tool('Read', 'papers/2021-gu-s4/meta.yaml');
     tool('Read', 'papers/2023-gu-mamba/notes.md');
@@ -128,14 +128,14 @@ exe(path.join(REMOTE, 'nvidia-smi'), fakeSmi(rg, [
   { gpu_uuid: rg[1].uuid, pid: 5150, process_name: 'python3', used_memory: 51500 },
 ]));
 exe(path.join(REMOTE, 'ps'), `#!/usr/bin/env sh
-case "$*" in *4242*) echo "   4242 alex        5400 python train.py --config ssm-130m.yaml --idea I10";; esac
-case "$*" in *5150*) echo "   5150 sam         2100 python sweep.py --idea I12 --seed 2";; esac
+case "$*" in *4242*) echo "   4242 demo        5400 python train.py";; esac
+case "$*" in *5150*) echo "   5150 demo        2100 python sweep.py";; esac
 exit 0
 `);
 exe(path.join(FAKE, 'ssh'), `#!/usr/bin/env bash
 PATH="${REMOTE}:$PATH" exec sh -c "\${@: -1}"
 `);
-w('gpu-hosts.json', JSON.stringify([{ name: 'gpu-box', ssh: 'alex@gpu-box' }]), TMP);
+w('gpu-hosts.json', JSON.stringify([{ name: 'gpu-box', ssh: 'demo@gpu-box' }]), TMP);
 
 // Local logs of Claude Code / Codex for the quota ledger.
 const nowIso = new Date().toISOString();
@@ -252,13 +252,15 @@ const pages = (ids) => [
   } },
   { name: 'paper', hash: '#/p/2023-gu-mamba', ready: '.paper .msg.ai .musage' },
   { name: 'research', hash: '#/research/ssm-sweep', ready: '#qs [data-choice]' },
-  { name: 'chat', hash: `#/chat/${ids.chat}`, ready: '.msg.ai .musage' },
+  { name: 'chat', hash: `#/chat/${ids.chat}`, ready: '.msg.ai .musage',
+    action: page => page.locator('.msg.ai .musage').hover(),
+  },
   { name: 'tasks', hash: '#/tasks', ready: '.bcard' },
   {
     name: 'task-diff', hash: '#/tasks', ready: '.bcard',
     action: async (page) => {
       await page.locator(`.bcard[data-id="${ids.task}"]`).first().click();
-      const row = page.locator('.tfile[data-path="notes/ssm-ideas.md"]');
+      const row = page.locator('.tfile[data-path="notes/reading-plan.md"]');
       await row.locator('[data-show]').click();
       await row.locator('[data-hundo]').waitFor();
       await row.scrollIntoViewIfNeeded();
@@ -285,26 +287,38 @@ const pages = (ids) => [
   },
 ];
 
+async function checkFrame(page) {
+  await page.evaluate(() => document.fonts.ready);
+  if (await page.locator('html').getAttribute('lang') !== lang) throw Error('Incorrect UI language');
+  if (await page.locator('#toast.show, .msg.error:visible').count()) throw Error('Unexpected message on ' + page.url());
+}
+
 async function capturePage(page, spec, theme) {
   await page.goto(`${HUB}/${spec.hash}`);
   if (spec.ready) await page.locator(spec.ready).first().waitFor({ timeout: 8000 });
   if (spec.action) await spec.action(page);
   await sleep(250);
-  await page.evaluate(() => document.fonts.ready);
-  if (await page.locator('html').getAttribute('lang') !== lang) throw Error('Incorrect UI language');
-  if (await page.locator('#toast.show, .msg.error:visible').count()) throw Error('Unexpected message on ' + spec.name);
+  await checkFrame(page);
   const target = spec.clip ? page.locator(spec.clip) : page;
-  let png = await target.screenshot({ animations: 'disabled', caret: 'hide' });
+  // Let the context and usage wrap in the fixed-width export, including the narrower paper pane.
+  const style = ['paper', 'chat'].includes(spec.name) ? `
+    .paper .chathead { flex-wrap: wrap; }
+    .paper .chathead > .grow { flex: 1 0 75%; }
+    .paper .chatacts { max-width: 100%; }
+    .chathead .chatsub { flex-wrap: wrap; }
+    .chathead .chatsub .ctx { flex: 1 1 100%; white-space: normal; padding: 0; border: 0; }
+  ` : undefined;
+  let png = await target.screenshot({ animations: 'disabled', caret: 'hide', style });
   if (spec.clip) {
     const background = await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor);
-    png = await frameQuota(png, theme, background);
+    png = await frameQuota(png, background);
   }
   await save(`${spec.name}-${theme}`, png);
 }
 
-async function frameQuota(png, theme, background) {
+async function frameQuota(png, background) {
   // Preserve the standalone card dimensions used by earlier releases.
-  const height = theme === 'dark' ? 1668 : 1666;
+  const height = ['en', 'es', 'ko'].includes(lang) ? 1668 : 1666;
   const out = await conv.evaluate(async ({ src, height, background }) => {
     const img = new Image(); img.src = src; await img.decode();
     const c = document.createElement('canvas'); c.width = 1228; c.height = height;
@@ -328,7 +342,7 @@ async function heroImage() {
     html,body{margin:0;width:1280px;height:640px;overflow:hidden}
     body{background:radial-gradient(1200px 600px at 20% 0%,#e9eefc 0%,transparent 60%),radial-gradient(900px 500px at 100% 100%,#f3e8ff 0%,transparent 55%),linear-gradient(135deg,#f6f7fb,#eceff6);position:relative}
     img{position:absolute;width:820px;border-radius:14px;box-shadow:0 30px 60px -20px rgba(20,24,40,.35),0 12px 24px -12px rgba(20,24,40,.25),0 0 0 1px rgba(20,24,40,.08)}
-    .l{left:60px;top:70px}.d{left:400px;top:150px}
+    .l{left:60px;top:36px}.d{left:400px;top:98px}
   </style><img class="l" src="${light}"><img class="d" src="${dark}">`;
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 2 });
   const p = await ctx.newPage();
@@ -374,7 +388,7 @@ try {
   const chat = await run('S4 × Mamba', t.ask, '2023-gu-mamba');
   const task = await run(t.plan + ' · 4K', t.prompt, '');
   const changes = await api(`/api/chats/${task.id}/changes`);
-  if (!changes.runs.some(r => r.files.some(f => f.path === 'notes/ssm-ideas.md'))) throw Error('Missing demo diff');
+  if (!changes.runs.some(r => r.files.some(f => f.path === 'notes/reading-plan.md'))) throw Error('Missing demo diff');
   await api('/api/usage?fresh=1').catch(() => {});
   await api('/api/gpu?fresh=1').catch(() => {});
 
@@ -416,7 +430,7 @@ try {
         await p.locator('#attn .attit').first().waitFor();
         await p.locator('#askText').waitFor();
       } else await p.locator('.paper h1').waitFor();
-      await p.evaluate(() => document.fonts.ready);
+      await checkFrame(p);
       await save(name, await p.screenshot({ animations: 'disabled', caret: 'hide' }));
       await ctx.close();
     }
@@ -444,6 +458,7 @@ try {
         await p.goto(HUB);
         await p.locator('input[type=password]').first().waitFor();
         if (!ONLY || ONLY.has('login')) {
+          await checkFrame(p);
           await save(`${name}-${theme}`, await p.screenshot({ animations: 'disabled', caret: 'hide' }));
         }
         if (user && (!ONLY || ONLY.has('settings'))) {

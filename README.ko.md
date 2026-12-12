@@ -167,7 +167,7 @@ CLI 에이전트와 API 모델을 한 채팅에서. 세션은 이어서 진행�
 </p>
 <p align="center">
 <img src="docs/screenshots/ko/phone-overview.webp" alt="에이전트 요청 입력란과 검토할 작업이 보이는 휴대폰 개요" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/ko/phone-paper.webp" alt="휴대폰: 논문 페이지(다크)" width="200">
+<img src="docs/screenshots/ko/phone-paper.webp" alt="휴대폰 다크 모드에서 본 Mamba 논문. 전체 36쪽 중 14쪽까지의 읽기 진도와 스캔 지연 시간에 관한 메모" width="200">
 </p>
 
 </details>

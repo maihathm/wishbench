@@ -167,7 +167,7 @@ Login con contraseña, código de configuración de un solo uso para el primer p
 </p>
 <p align="center">
 <img src="docs/screenshots/es/phone-overview.webp" alt="Resumen en el móvil con el campo de consulta al agente y las revisiones pendientes" width="200">&nbsp;&nbsp;
-<img src="docs/screenshots/es/phone-paper.webp" alt="Móvil: página de artículo (oscuro)" width="200">
+<img src="docs/screenshots/es/phone-paper.webp" alt="Artículo de Mamba en un móvil en modo oscuro, con el progreso en la página 14 de 36 y una nota sobre la latencia del escaneo" width="200">
 </p>
 
 </details>
