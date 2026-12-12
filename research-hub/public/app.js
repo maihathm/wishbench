@@ -3992,6 +3992,11 @@ async function renderFiles(rel) {
       if (e.key === 'Escape') close();
     };
     ta.onkeydown = (e) => {
+      if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        $('#eclose2')?.focus();
+        return;
+      }
       if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end'); mark(true); }
     };
   }

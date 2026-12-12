@@ -6,7 +6,8 @@ const dictionaries = new Map();
 
 export function visitorI18n(header = '') {
   const ranges = new Map();
-  for (const [order, part] of header.toLowerCase().split(',').entries()) {
+  const value = Array.isArray(header) ? header.join(',') : String(header || '');
+  for (const [order, part] of value.toLowerCase().split(',').entries()) {
     const m = /^([a-z]{1,8}(?:-[a-z0-9]{1,8})*|\*)(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/.exec(part.trim());
     if (!m) continue;
     const base = m[1].split('-')[0], weight = Number(m[2] ?? 1);
