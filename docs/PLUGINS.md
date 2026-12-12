@@ -1,6 +1,6 @@
 # Viết plugin cho Wishbench
 
-Plugin thêm tính năng mà không sửa mã lõi. Một plugin dùng được theo hai cách cùng lúc:
+Plugin thêm tính năng mà không sửa mã lõi. Plugin có thể thêm trang giao diện, lệnh cho agent hoặc cả hai:
 
 - **Trên giao diện**: một trang trong Hub (mục Tiện ích), chạy trong iframe sandbox.
 - **Qua agent hoặc terminal**: `mynas plugin run <id> <lệnh> [tham số]`.
@@ -84,7 +84,8 @@ Route trả object (thành JSON), chuỗi (thành text), hoặc `{ status, json 
 | | |
 |---|---|
 | `ctx.read(rel)`, `ctx.readJson(rel, fallback)` | Đọc file (đường dẫn tương đối với Wishbench, hoặc `@data/...`) |
-| `ctx.write(rel, text)`, `ctx.writeJson(rel, obj)`, `ctx.append(rel, text)` | Ghi (nguyên tử), cần quyền `write:*` hoặc trong `@data/` |
+| `ctx.write(rel, text)`, `ctx.writeJson(rel, obj)` | Ghi nguyên tử, cần quyền `write:*` hoặc trong `@data/` |
+| `ctx.append(rel, text)` | Ghi thêm vào cuối file, cần quyền `write:*` hoặc trong `@data/` |
 | `ctx.list(rel)`, `ctx.exists(rel)` | Liệt kê thư mục `[{name, dir, size, mtime}]` |
 | `ctx.yaml.parse / stringify` | YAML (đọc `meta.yaml` của paper) |
 | `ctx.fold(s)` | Bỏ dấu, chữ thường, để so khớp tiếng Việt |

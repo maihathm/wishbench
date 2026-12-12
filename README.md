@@ -101,8 +101,8 @@ A remote pipeline (e.g. on a GPU server) pushes `status.json`, `papers.json` and
 <tr>
 <td valign="top">
 
-**Files, editor & history**<br>
-Browse, upload, rename, edit Markdown with preview. Old versions are kept, conflicting writes are detected, and nothing is deleted: it goes to `.trash/`.
+**Files, uploads, editor & history**<br>
+Browse, upload, rename and edit Markdown with preview. Uploads never overwrite an existing file. Old versions are kept, conflicting writes are detected, and deleted files go to `.trash/`.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/files-dark.webp"><img src="docs/screenshots/en/files-light.webp" alt="File editor"></picture>
 </td>
@@ -125,7 +125,7 @@ Local GPUs plus SSH hosts: free GPUs, VRAM, running jobs (read-only, fixed comma
 <td valign="top">
 
 **Plugins with review & sandbox**<br>
-Agents write plugins into `plugins/_proposed/`; you read the code and permissions and approve. Server code runs in a Node `--permission` child process, UI in a sandboxed iframe. [Guide](docs/PLUGINS.md).
+Agents write plugins into `plugins/_proposed/`; you read the code and permissions and approve the exact SHA-256. Server code runs in a Node `--permission` child process, UI in a sandboxed iframe, and network access is scoped. [Guide](docs/PLUGINS.md).
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/plugins-dark.webp"><img src="docs/screenshots/en/plugins-light.webp" alt="Plugins"></picture>
 </td>
@@ -140,8 +140,8 @@ See which CLIs are installed and signed in, add extra Claude and Codex accounts 
 </td>
 <td valign="top">
 
-**Login & roles**<br>
-Password login with a one-time setup code for the first owner, owner/member roles, rate-limited sign-in. Or use Tailscale identity.
+**Login & security**<br>
+Password login with a one-time setup code for the first owner, owner/member roles, rate-limited sign-in, two-step sign-in, signed-in devices, a security log and a configuration check-up. Or use Tailscale identity.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/login-dark.webp"><img src="docs/screenshots/en/login-light.webp" alt="Login"></picture>
 </td>
@@ -152,13 +152,16 @@ Password login with a one-time setup code for the first owner, owner/member role
 <summary><b>More features</b></summary>
 
 - **Connections page**: shows which agent CLIs are installed, their version and whether they are signed in; add extra Claude accounts (`claude setup-token` or `.credentials.json`) and Codex accounts (`auth.json`, each with its own `CODEX_HOME`), with bulk import and a setup guide; add API providers (Anthropic, any OpenAI-compatible endpoint). Keys stay on the server.
+- **Paper library**: import one or more citations from BibTeX, arXiv or DOI, preview duplicates, export BibTeX, search full text with chats, follow wiki links and restore deleted files from the trash browser.
+- **Uploads and attachments**: upload files to the workspace or inbox without overwriting existing files; attach up to four files and four images to a chat.
 - **Model picker**: choose the model (and effort, where the CLI supports it) per chat, per task and per handover; shown on each answer and on task cards.
 - **Appearance**: per-user theme, accent colour, density and background (preset gradients or your own image, with dim and blur that keep text readable).
 - **Built-in API agent**: for API models, the Hub runs its own agent loop with five tools (`list_dir`, `read_file`, `search`, `write_file`, `append_log`). Writes are limited to `notes/`, `blog/`, `cv/`, `inbox/`, `shares/`, `views/` and `papers/<slug>/` (paper notes append-only). No shell, no network. Same snapshots, undo and review as CLI agents.
-- **Login**: password login with owner/member roles and a one-time setup code, or Tailscale identity. See [Security](#security-model).
+- **Login and security**: password login with owner/member roles, a one-time setup code, two-step sign-in with recovery codes, signed-in device management, a security log and a configuration check-up, or Tailscale identity. See [Security](#security-model).
 - **Share service**: the only internet-facing part. Token links to artifacts in `shares/` or files in the workspace, with password, expiry, view limits, revocation, and editable links with version history and diff.
 - **Ingest service**: an HTTPS endpoint (Basic auth, scrypt-hashed passwords) that lets a pipeline server write a fixed set of files into `research/<name>/` and fetch your feedback.
-- **`mynas` CLI and one-tool MCP**: accent-insensitive search, papers, notes, pipeline context, rejected ideas, memory proposals, plugins, usage, GPU. The MCP server exposes a single tool that calls the CLI, for agents without a shell. The command-line tool is called `mynas` (its historical name); `wishbench` is an alias for the same command.
+- **`mynas` CLI and one-tool MCP**: accent-insensitive search, papers, notes, citation export, pipeline context, rejected ideas, memory proposals, plugins, usage and GPU. The MCP server exposes a single tool that calls the CLI, for agents without a shell. The separate `wishbench` command provides `demo`, `doctor`, `backup` and `restore`.
+- **Performance**: overview, chat, activity and memory pages render their own data as it arrives, while quota data refreshes in the background. Static assets and translation dictionaries are cached for faster repeat visits.
 - **Command palette** (Ctrl+K), activity log, "needs you" inbox, mobile layout.
 
 <p>
@@ -235,7 +238,9 @@ HUB_ROOT=~/wishbench node server.js                                # http://127.
 
 Optional: `pdftotext` (poppler-utils), `nvidia-smi`, Tailscale, and the agent CLIs you want (`claude`, `codex`, `agy`), installed and signed in on the host.
 
-After installation, `wishbench doctor` checks the local setup. `wishbench demo` starts a disposable sample Hub. Use `wishbench backup file.tar.gz` and `wishbench restore file.tar.gz NEW_FOLDER` for safe workspace archives. `--with-config` includes secrets and should be treated as a password-equivalent archive.
+After installation, `wishbench doctor` checks the local setup. `wishbench demo` starts a disposable sample Hub and prints its URL. Use `wishbench backup file.tar.gz` and `wishbench restore file.tar.gz NEW_FOLDER` for safe workspace archives. `--with-config` includes secrets and should be treated as a password-equivalent archive. The command also prints help when run without a subcommand.
+
+Read [Getting started](docs/getting-started.md) for first sign-in, two-step sign-in, backups and citation import. Read [Security](docs/security.md) before exposing the Hub, and [Plugins](docs/PLUGINS.md) before approving a plugin.
 
 <details>
 <summary><b>systemd units, Tailscale, share service, CLI on PATH</b></summary>
@@ -244,7 +249,7 @@ After installation, `wishbench doctor` checks the local setup. `wishbench demo` 
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788, share links
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789, only if you use a pipeline
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # optional alias
+node ~/wishbench/apps/research-hub/bin/wishbench.mjs doctor
 ```
 
 `~/.config/systemd/user/research-hub.service`:
@@ -344,7 +349,7 @@ All configuration is through environment variables.
 
 **Modes.** **USER** (default) is what this README describes: agents cannot touch the code in `apps/`, run `git` or `node`. **DEV** is for people developing Wishbench itself: the owner turns it on in **Settings → Hub mode** (with a confirmation), and Claude Code may then edit `apps/` and run `node`/`npm test`; Antigravity may write to `apps/`. Agents never commit or push and cannot reach the public repo: the Hub strips git/GitHub credentials from their environment, blocks `git commit`/`push` and `gh`, and the git hooks in `tools/git-hooks/` refuse commits and pushes from Hub agents. You review the changes and commit yourself. `private/`, `.share/` and `site/` stay blocked. A **DEV** badge shows next to the app name while it is on. `HUB_MODE=user|dev` locks the mode (useful for shared servers). Running `node`/`npm` means running arbitrary code, so only use DEV on a machine you control.
 
-**Not protected:** CLI agents run as your OS user, so tool lists and rules reduce risk but do not contain a compromised or prompt-injected agent. Node 22 cannot block network access for plugins. The code has not had an independent security audit.
+**Not protected:** CLI agents run as your OS user, so tool lists and rules reduce risk but do not contain a compromised or prompt-injected agent. On Node 22, plugin network restrictions are an in-process guard rather than an operating-system sandbox. The code has not had an independent security audit.
 
 **Threat model in one paragraph:** Wishbench assumes one trusted owner on a machine they control, a few trusted members, an untrusted internet that can only reach the share service (and optionally ingest), and agents that are helpful but fallible and may read hostile content (web pages, PDFs, pipeline data). The goal is that an agent mistake is visible and reversible, and that strangers cannot reach your workspace. Details and how to report a vulnerability: [`docs/security.md`](docs/security.md).
 
@@ -377,14 +382,14 @@ Pick Zotero for citation management, Open WebUI / LibreChat / AnythingLLM for a 
 - [x] Password login with roles, Connections page, built-in API agent
 - [x] **UI in 6 languages** (English, Vietnamese, Chinese, Japanese, Korean, Spanish)
 - [x] **License: Apache-2.0**
-- [ ] Agent CLIs usable from the Docker image
+- [x] Agent CLIs usable from the Docker image
 - [ ] Tested setup guides for macOS and Windows (WSL2)
 - [ ] Experiment receipts written by the pipeline (code, data, parameters, machine)
 - [ ] Capture from phone (PWA share target), OCR on demand, duplicate detection
 - [ ] Agent SDK package usable without the full Hub (monorepo first, split later)
 - [ ] Computer-use adapters (Playwright, Chrome DevTools)
 - [ ] Demo video of a real workflow
-- [ ] Signed releases and changelog
+- [ ] Signed releases
 
 ## FAQ
 
@@ -427,7 +432,7 @@ It is developed on Linux. CI runs a smoke test (server start, files, chat with a
 <details>
 <summary><b>How do I back it up?</b></summary>
 
-Back up two folders: the workspace (any tool: `restic`, `borg`, `rsync`, or a git repo) and `~/.config/mynas-hub` (approvals, snapshots, users, API keys; treat it as a secret).
+Use `wishbench backup workspace.tar.gz` for the workspace. Add `--with-config` when the archive must also include `~/.config/mynas-hub` (approvals, snapshots, users, API keys and credentials); treat that archive as a secret. Restore into an empty folder with `wishbench restore workspace.tar.gz NEW_FOLDER`.
 </details>
 
 <details>

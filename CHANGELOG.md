@@ -5,6 +5,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Import citations from BibTeX, arXiv and DOI, preview duplicates, export BibTeX and search full text across files and chats.
+- Add wiki links, an editor draft buffer, a trash browser and safe file uploads that never overwrite an existing file.
+- Add the `wishbench` commands `demo`, `doctor`, `backup` and `restore`, with disposable demo data and archive checks.
+- Add plugin pages, commands, localization, market downloads, updates, provenance and uninstall with retained data.
+
+### Changed
+- Load overview, chat, activity and memory data progressively, and refresh quota data in the background.
+- Keep chat file attachments on disk and carry them through queued, branched and handed-over conversations.
+- Add the dedicated `wishbench` command and safer cross-platform command and path handling.
+
+### Fixed
+- Prevent uploaded files, restored files and deleted-file recovery from overwriting an existing path.
+- Keep citation imports, paper slugs, wiki links and trash operations safe for duplicates, non-Latin names and member-owned chats.
+- Keep plugin updates and removals recoverable in the trash when an operation fails.
+
+### Security
+- Add two-step sign-in with one-time recovery codes, signed-in device revocation, a security log and a configuration check-up.
+- Require approval of the exact reviewed plugin SHA-256 and disable a plugin when its files or permissions change.
+- Restrict plugin network access to approved public destinations and require confirmation before a plugin starts an agent unless it has the explicit permission.
+- Reject symlinks and hidden files in shared artifacts, expire cached ingest logins after password changes and tighten browser content policies.
+
 ### Quality of life
 - **Light/dark button** next to the Wishbench name (sidebar on desktop, top bar on phone). It flips the theme at once, saves it to your settings and follows the system theme while set to Auto.
 - **Chat layout**: on the Chat page the frame fits the screen and only the messages scroll, so attachments and the queue never push the input box off screen; the header keeps model and effort pickers on one row, with Hand over / Full conversation / Summarize grouped on the right (wrapped under the title on phone); the status line shows the chat's total tokens and estimated cost ("Σ 6K token · ≈$0.06", breakdown on hover).
