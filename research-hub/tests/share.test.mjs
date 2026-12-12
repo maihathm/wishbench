@@ -57,6 +57,33 @@ test('share service: qua HTTP thật', async (t) => {
   t.after(() => p.kill());
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 50; i++) { try { await fetch(`${base}/robots.txt`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  await t.test('visitor password prompt and expiry follow Accept-Language with English fallback', async () => {
+    const shared = await store.createLink({ artifact: 'site', password: 'fixture-password', expiresDays: 1 });
+    const url = base + '/s/' + shared.token;
+    const auth = await fetch(url + '/auth', { method: 'POST', body: new URLSearchParams({ pw: 'fixture-password' }), redirect: 'manual' });
+    const cookie = auth.headers.get('set-cookie').split(';')[0];
+    for (const [header, lang, prompt, expires] of [
+      [null, 'en', 'Password required', 'Expires'],
+      ['fr-CA', 'en', 'Password required', 'Expires'],
+      ['en;q=0.2, vi-VN;q=0.9', 'vi', 'Cần mật khẩu', 'Hết hạn'],
+      ['fr, es-MX;q=0.8', 'es', 'Se requiere contraseña', 'Caduca'],
+      ['zh-CN', 'zh-CN', '需要密码', '到期日期'],
+      ['ja-JP', 'ja', 'パスワードが必要です', '有効期限'],
+      ['ko-KR', 'ko', '비밀번호가 필요합니다', '만료일'],
+      ['vi;q=0, de;q=0.9', 'en', 'Password required', 'Expires'],
+    ]) {
+      const headers = header ? { 'Accept-Language': header } : {};
+      const response = await fetch(url + '?wrong=1', { headers });
+      assert.equal(response.headers.get('content-language'), lang);
+      const gate = await response.text();
+      if (lang === 'en') assert.ok(gate.includes('Incorrect password.') && gate.includes('Open share'));
+      assert.ok(gate.includes('<html lang="' + lang + '">'), String(header));
+      assert.ok(gate.includes('<title>' + prompt + '</title>'));
+      const view = await (await fetch(url, { headers: { ...headers, cookie } })).text();
+      assert.ok(view.includes('<html lang="' + lang + '">') && view.includes(expires));
+      assert.ok(view.includes('<iframe'));
+    }
+  });
   const l = await store.createLink({ artifact: 'site' });
   const raw = `${base}/s/${l.token}/r/${store.rawKey(l.token)}`;
   const get = async (u) => { const r = await fetch(u); return [r.status, await r.text()]; };

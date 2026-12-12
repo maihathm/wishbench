@@ -1667,5 +1667,21 @@
 "Dán link arXiv, DOI hoặc PDF, agent sẽ tự điền thông tin": "Pega un enlace de arXiv, DOI o PDF y un agente rellenará los datos",
 "Chưa kiểm duyệt": "No revisado",
 "Plugin trong chợ <b>chưa được ai kiểm duyệt</b>. Tải về chỉ đưa mã vào <b>Chờ duyệt</b>; bạn phải tự đọc mã và quyền rồi mới bật. Chợ không bao giờ tự bật hay tự cập nhật plugin.": "Los plugins del mercado <b>no los ha revisado nadie</b>. Descargar solo pone el código en <b>Pendiente de aprobación</b>; tienes que leer el código y los permisos antes de activarlo. El mercado nunca activa ni actualiza un plugin por su cuenta.",
-"Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát.": "¿Activar el modo DEV?\n\nLos agentes podrán editar el código de apps/, ejecutar node/npm (código arbitrario) y hacer push del repositorio apps. Actívalo solo en una máquina que controles."
+"Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát.": "¿Activar el modo DEV?\n\nLos agentes podrán editar el código de apps/, ejecutar node/npm (código arbitrario) y hacer push del repositorio apps. Actívalo solo en una máquina que controles.",
+"Tab để thụt dòng. Shift+Tab để về thanh công cụ.": "Tab inserta una sangría. Mayús+Tab vuelve a la barra de herramientas.",
+"Chưa có paper để tạo": "No hay artículos seleccionados para crear",
+"Không nhận ra BibTeX hoặc mã trích dẫn": "No se reconoce el BibTeX o el identificador de cita",
+"Cần mật khẩu": "Se requiere contraseña",
+"Nội dung này được chia sẻ riêng. Nhập mật khẩu người gửi đã cho bạn.": "Este contenido se comparte de forma privada. Introduce la contraseña que te dio el remitente.",
+"Mật khẩu không đúng.": "La contraseña es incorrecta.",
+"Mở bản chia sẻ": "Abrir contenido compartido",
+"Chia sẻ riêng": "Contenido privado",
+"Hết hạn {0}": "Caduca el {0}",
+"Mở toàn màn hình": "Abrir en pantalla completa",
+"Dán arXiv id, DOI, link hoặc BibTeX": "Pega un ID de arXiv, un DOI, un enlace o BibTeX",
+"Không lấy được trích dẫn. Bạn có thể dán BibTeX khi offline. {0}": "No se pudo obtener la cita. Puedes pegar BibTeX sin conexión. {0}",
+"Không lấy được dữ liệu trích dẫn ({0})": "No se pudieron obtener los datos de la cita ({0})",
+"Dữ liệu trích dẫn quá lớn": "Los datos de la cita son demasiado grandes",
+"Nguồn trích dẫn chuyển hướng không được phép": "La fuente de la cita devolvió una redirección no permitida",
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Solo se permiten solicitudes HTTPS a export.arxiv.org o api.crossref.org"
 }

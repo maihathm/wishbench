@@ -2,6 +2,7 @@
 // Chạy trên BẢN SAO dữ liệu tạm (không đụng Wishbench thật), với agent "claude" giả trả lời cố định.
 //   node tests/e2e.mjs            (E2E_TMP=<thư mục tạm>, E2E_OUT=<nơi lưu ảnh chụp>)
 import { chromium } from 'playwright';
+import { libraryEditorChecks } from './library-editor-ui.mjs';
 import { checkShell } from './shell-ui.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -372,6 +373,13 @@ try {
       }
     } finally { await page.setViewportSize(viewport); }
   });
+  for (const [name, check] of Object.entries(libraryEditorChecks)) {
+    await step(name, async () => {
+      const p = await browser.newPage({ locale: 'en' });
+      try { await check(p, HUB); } finally { await p.close(); }
+    });
+  }
+
   await step('Preview identifiers in the Add paper link field without launching an agent', async () => {
     const seen = [], viewport = page.viewportSize();
     await page.route('**/api/citations/preview', route => {
@@ -639,7 +647,7 @@ try {
   });
 
   await step('Người ngoài: sai mật khẩu bị chặn, đúng mật khẩu thì xem được trong sandbox', async () => {
-    const guest = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+    const guest = await browser.newContext({ locale: 'vi-VN', viewport: { width: 1100, height: 800 } });
     const g = await guest.newPage();
     const resp = await g.goto(shareUrl);
     assert((resp.headers()['x-robots-tag'] || '').includes('noindex'), 'phải có noindex');
@@ -732,7 +740,7 @@ try {
     await page.locator('#mk').click();
     await page.locator('#links .pill', { hasText: 'cho sửa' }).waitFor();
     const url = await page.locator('#newLink code').textContent();
-    const guest = await browser.newContext();
+    const guest = await browser.newContext({ locale: 'vi-VN' });
     const g = await guest.newPage();
     assert((await (await fetch(url + '/edit', { redirect: 'manual' })).status) === 303, 'vào trang sửa không cần mật khẩu');
     await g.goto(url);
@@ -783,7 +791,7 @@ try {
     await page.locator('#links .pill', { hasText: 'góp ý' }).waitFor();
     const url = (await page.locator('#newLink code').textContent()).replace(/\/$/, '');
     assert((await fetch(url + '/c', { redirect: 'manual' })).status === 303, 'vào trang góp ý không cần mật khẩu');
-    const guest = await browser.newContext();
+    const guest = await browser.newContext({ locale: 'vi-VN' });
     const g = await guest.newPage();
     await g.goto(url);
     await g.fill('input[name=pw]', 'gopy1234'); await g.click('button');

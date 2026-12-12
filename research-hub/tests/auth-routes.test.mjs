@@ -30,7 +30,9 @@ test('security and account settings', async t => {
     const localFetch = globalThis.fetch;
     globalThis.fetch = (url, options) => String(url) === 'https://api.crossref.org/works/10.1234%2Ffixture'
       ? Promise.resolve(Response.json({ message: { title: ['Crossref fixture'], abstract: '<jats:p>A &amp; B</jats:p>' } }))
-      : localFetch(url, options);
+      : String(url) === 'https://export.arxiv.org/api/query?id_list=2501.09999'
+        ? Promise.resolve(new Response('<feed xmlns="http://www.w3.org/2005/Atom"></feed>'))
+        : localFetch(url, options);
   `);
   // Recovery will append to this legacy chat after a torn record and publish a notice.
   const legacy = 'ownerless-chat', ts = new Date().toISOString();
@@ -101,6 +103,11 @@ test('security and account settings', async t => {
         assert.equal((await request('wiki/' + route + '?target=' + encodeURIComponent(target), current)).status, 400);
       }
     }
+  });
+  await t.test('an arXiv search with no entries cannot preview a paper', async () => {
+    const response = await request('citations/preview', current, { source: '2501.09999' });
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).error, 'Không tìm thấy paper');
   });
   await t.test('DOI preview and saved metadata contain plain abstract text', async () => {
     const preview = await (await request('citations/preview', current, { source: '10.1234/fixture' })).json();

@@ -1664,5 +1664,21 @@
 "Dán link arXiv, DOI hoặc PDF, agent sẽ tự điền thông tin": "Paste an arXiv, DOI or PDF link and an agent fills in the details",
 "Chưa kiểm duyệt": "Untrusted",
 "Plugin trong chợ <b>chưa được ai kiểm duyệt</b>. Tải về chỉ đưa mã vào <b>Chờ duyệt</b>; bạn phải tự đọc mã và quyền rồi mới bật. Chợ không bao giờ tự bật hay tự cập nhật plugin.": "Plugins in the market <b>have not been reviewed by anyone</b>. Downloading only puts the code in <b>Pending approval</b>; you have to read the code and permissions yourself before enabling it. The market never enables or updates a plugin on its own.",
-"Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát.": "Turn on DEV mode?\n\nAgents will be able to edit code in apps/, run node/npm (arbitrary code) and push the apps repo. Only turn it on on a machine you control."
+"Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát.": "Turn on DEV mode?\n\nAgents will be able to edit code in apps/, run node/npm (arbitrary code) and push the apps repo. Only turn it on on a machine you control.",
+"Tab để thụt dòng. Shift+Tab để về thanh công cụ.": "Tab indents. Shift+Tab moves to the toolbar.",
+"Chưa có paper để tạo": "No papers selected to create",
+"Không nhận ra BibTeX hoặc mã trích dẫn": "Unrecognized BibTeX or citation identifier",
+"Cần mật khẩu": "Password required",
+"Nội dung này được chia sẻ riêng. Nhập mật khẩu người gửi đã cho bạn.": "This is a private share. Enter the password the sender gave you.",
+"Mật khẩu không đúng.": "Incorrect password.",
+"Mở bản chia sẻ": "Open share",
+"Chia sẻ riêng": "Private share",
+"Hết hạn {0}": "Expires {0}",
+"Mở toàn màn hình": "Open full screen",
+"Dán arXiv id, DOI, link hoặc BibTeX": "Paste an arXiv ID, DOI, link, or BibTeX",
+"Không lấy được trích dẫn. Bạn có thể dán BibTeX khi offline. {0}": "Could not retrieve the citation. You can paste BibTeX offline. {0}",
+"Không lấy được dữ liệu trích dẫn ({0})": "Could not retrieve citation data ({0})",
+"Dữ liệu trích dẫn quá lớn": "Citation data is too large",
+"Nguồn trích dẫn chuyển hướng không được phép": "The citation source returned a disallowed redirect",
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Only HTTPS requests to export.arxiv.org or api.crossref.org are allowed"
 }
