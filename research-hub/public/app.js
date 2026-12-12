@@ -5,6 +5,8 @@ import { mountTemplates, runNotifications } from './run-workflows.js';
 import { validWikiTarget, backlinkHref } from './wiki.js';
 import { mountSecurity } from './security.js';
 
+import { firstMessage, preferenceWrites, shellUI, mountDialog, keyboardNav, goKeys } from './shell.js';
+
 // ---------------- Ngôn ngữ ----------------
 // Chuỗi nguồn trong mã là tiếng Việt; public/i18n/<lang>.json ánh xạ chuỗi nguồn -> bản dịch.
 // Thiếu bản dịch: dùng tiếng Anh, rồi chuỗi nguồn. {0}, {1}… là chỗ chèn; bản dịch dạng {one, other} chọn theo số {0}.
@@ -60,9 +62,11 @@ async function setLang(l) {
   try { await fetch('/api/prefs', { method: 'PUT', headers: { 'x-hub': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: l }) }); } catch {}
   location.reload();
 }
-const langSelect = (id) => `<select id="${id}" aria-label="Language">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === LANG ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+const langSelect = (id) => `<select id="${id}" aria-label="${__("Ngôn ngữ")}">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === LANG ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
 // Chữ có sẵn trong index.html.
 function i18nStatic() {
+  document.getElementById('skip').textContent = __("Đến nội dung chính");
+  document.getElementById('navToggle').title = __("Chuyển trang");
   if (LANG === 'vi') return;
   document.querySelectorAll('.top nav a, .navlabel').forEach((a) => { const n = [...a.childNodes].find((x) => x.nodeType === 3 && x.textContent.trim()); if (n) n.textContent = __(n.textContent.trim()); });
   const pb = document.getElementById('palBtn');
@@ -72,6 +76,7 @@ i18nStatic();
 const view = document.getElementById('view');
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ui = shellUI(__, esc);
 const STATUS = { todo: __("Chưa đọc"), reading: __("Đang đọc"), done: __("Đã đọc") };
 let status = { agents: {} };
 let auth = { mode: 'none', user: null }; // chế độ đăng nhập và người đang dùng (từ /api/auth/me)
@@ -884,30 +889,70 @@ function navIcons() {
 
 async function renderOverview() {
   const live = alive();
-  view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
+  view.innerHTML = `<section class="hero"><div class="hero-loading" aria-hidden="true"></div><div class="hero-meta-loading" aria-hidden="true"></div></section>
+    <div id="ovAsk">${ui.loading()}</div><div id="ovAttention"></div>
+    <div id="ovMetrics" aria-hidden="true"><section class="kpis">${'<div class="tile kpi kpi-loading"></div>'.repeat(4)}</section></div>`;
+  const send = firstMessage(api);
+  const attBox = $('#ovAttention');
+  let generation = 0, reviewGeneration = 0, draft = '';
+  let reviewHtml = attentionTile(ovLast.att?.items.length ? ovLast.att.items : undefined);
+  attBox.innerHTML = reviewHtml;
+  const reviews = async () => {
+    const seq = ++reviewGeneration;
+    let result;
+    try {
+      result = await api('/api/attention');
+      for (const it of result.items) { it.title = trServer(it.title); it.sub = trServer(it.sub); }
+    } catch { result = null; }
+    if (!live() || seq !== reviewGeneration) return;
+    if (result) ovLast.att = { ...result, checked: Date.now() };
+    const cached = ovLast.att;
+    const warning = result ? '' : ui.empty(__("Không kiểm tra được việc đang chờ.") + (cached ? ' ' + __("Cập nhật lần cuối: {0}", [fmtTime(cached.checked)]) : ''),
+      `<button class="small" data-att-retry>${__("Thử lại")}</button>`);
+    const html = warning + (result || cached?.items.length ? attentionTile(cached.items) : '');
+    if (html === reviewHtml) return;
+    reviewHtml = html;
+    const focused = attBox.contains(document.activeElement) && document.activeElement;
+    attBox.innerHTML = html;
+    if (focused) {
+      const actions = [...attBox.querySelectorAll('a,button')];
+      const next = actions.find((el) => el.outerHTML === focused.outerHTML) || actions[0] || attBox;
+      next.focus({ preventScroll: true });
+    }
+  };
+  attBox.tabIndex = -1;
+  attBox.onclick = async (e) => {
+    if (e.target.closest('[data-att-retry]')) { reviews(); return; }
+    if (!e.target.closest('[data-att-inbox]')) return;
+    const pick = await agentPickDialog({ title: MODEL_T.processInbox, okLabel: MODEL_T.runAgent });
+    if (!pick || !live()) return;
+    try { const r = await api('/api/inbox/process', { method: 'POST', json: pick }); if (live()) location.hash = `#/chat/${r.task}`; } catch (err) { toast(err.message); }
+  };
   const draw = async () => {
-    // Phần chính (/api/overview) nhanh nên vẽ ngay; "Cần xử lý" và quota có thể chậm (đọc log agent)
-    // nên vẽ bản lần trước (hoặc ô đang tải) rồi thay ô đó khi dữ liệu mới về.
-    const attP = api('/api/attention').then((a) => { for (const it of a.items || []) { it.title = trServer(it.title); it.sub = trServer(it.sub); } return (ovLast.att = a); }).catch(() => ovLast.att || { items: [] });
-    const useP = api('/api/usage').then((u) => (ovLast.use = u)).catch(() => ovLast.use || null);
+    const seq = ++generation;
+    const current = () => live() && seq === generation;
+    reviews();
+    const useP = api('/api/usage').catch(() => null);
     let o;
-    try { o = await api('/api/overview'); if (!live()) return; } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-    const att = ovLast.att, use = ovLast.use;
-    const keepAsk = $('#askText')?.value || '';
-    const keepAgent = $('#askAgent')?.value;
-    const keepModel = $('#askModel')?.value && $('#askModel').value !== '__other' ? $('#askModel').value : '';
-    const keepEffort = $('#askEffort')?.value || '';
+    try { o = await api('/api/overview'); }
+    catch (err) {
+      if (current() && !$('#ovMetrics .kh')) {
+        $('#ovAsk').innerHTML = ui.empty(err.message, `<button class="small">${__("Thử lại")}</button>`);
+        $('#ovAsk button').onclick = draw;
+        $('#ovMetrics').replaceChildren();
+      }
+      return;
+    }
+    if (!current()) return;
+    const use = ovLast.use;
     const P = o.papers;
     const agentsOn = o.agents.filter((a) => a.available);
     const runningJobs = o.agents.reduce((n, a) => n + a.running, 0);
     const days = Math.floor(o.uptime / 86400);
     const cpu = pct(o.load, o.cores);
-    view.innerHTML = `
-      <section class="hero">
-        <h1>${greeting()}${o.ownerName ? `, ${esc(o.ownerName)}` : ''}.</h1>
-        <p class="muted">${__("Không gian nghiên cứu và hạ tầng cá nhân · {0} · {1} chạy {2} ngày", [new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }), esc(o.host), days])}</p>
-      </section>
-
+    const hero = $('.hero');
+    hero.innerHTML = `<h1>${esc(greeting() + (o.ownerName ? ', ' + o.ownerName : '') + '.')}</h1><p class="muted">${esc([new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }), o.host, __("{0} ngày hoạt động", [days])].join(' · '))}</p>`;
+    const dashboard = `
       <section class="kpis">
         <a class="tile kpi" href="#/library"><div class="kh">${icon('book')}${__("Thư viện")}</div>${__("<b>{0} paper</b>{1}<small>{2} đã đọc · {3} đang đọc · {4} chưa đọc</small>", [P.total, bar(pct(P.done, P.total), 101), P.done, P.reading, P.todo])}</a>
         <div class="tile kpi"><div class="kh">${icon('drive')}${__("Ổ dữ liệu")}</div>${__("<b>{0} / {1}</b>{2}<small>{3}% đã dùng</small>", [gb(o.disk.used), gb(o.disk.total), bar(pct(o.disk.used, o.disk.total), 85), pct(o.disk.used, o.disk.total)])}</div>
@@ -919,7 +964,6 @@ async function renderOverview() {
       </section>
 
       <section class="bento">
-        ${attentionTile(att ? att.items : null)}
         <div class="span2 stack">
         ${researchTile(o.research)}
         <div class="tile">
@@ -973,31 +1017,57 @@ async function renderOverview() {
         </div>
 
       </section>
-      <form id="ask" class="ask askbar">
-        ${icon('bot')}
-        <input id="askText" placeholder="${esc(__("Nhờ agent: tóm tắt paper, thêm paper từ link, viết nháp blog…"))}" autocomplete="off" value="${esc(keepAsk)}">
-        <select id="askAgent" class="small" aria-label="${esc(__("Chọn agent"))}">${agentsOn.map((a) => `<option value="${a.id}">${esc(a.label)}</option>`).join('')}</select>
-        <select id="askModel" class="small modelsel" aria-label="${MODEL_T.model}"></select>
-        <select id="askEffort" class="small modelsel" aria-label="${MODEL_T.effort}" hidden></select>
-        <button class="primary" aria-label="${esc(__("Gửi"))}">${icon('send')}</button>
-      </form>`;
-    const bindAttn = () => $('#attn')?.addEventListener('click', async (e) => {
-      if (!e.target.closest('[data-att-inbox]')) return;
-      const pick = await agentPickDialog({ title: MODEL_T.processInbox, okLabel: MODEL_T.runAgent });
-      if (!pick) return;
-      try { const r = await api('/api/inbox/process', { method: 'POST', json: pick }); location.hash = `#/chat/${r.task}`; } catch (err) { toast(err.message); }
+    `;
+    const metrics = $('#ovMetrics');
+    metrics.removeAttribute('aria-hidden');
+    if (!metrics.contains(document.activeElement)) metrics.innerHTML = dashboard;
+    useP.then((result) => {
+      if (!current()) return;
+      if (result) ovLast.use = result;
+      const tile = $('#usage');
+      if (tile && !tile.contains(document.activeElement)) tile.outerHTML = usageTile(result || ovLast.use || null);
     });
-    bindAttn();
-    // Thay đúng ô do lần vẽ này tạo ra (lần vẽ sau đã thay ô thì bỏ qua).
-    const swap = (el, html) => { if (!el?.isConnected) return false; const t = document.createElement('template'); t.innerHTML = html; el.replaceWith(t.content); return true; };
-    const attEl = $('#attn'), useEl = $('#usage');
-    attP.then((a) => { if (a !== att && swap(attEl, attentionTile(a.items))) bindAttn(); });
-    useP.then((u) => { if (u !== use) swap(useEl, usageTile(u)); });
-    const initAskAgent = preferredAgent(agentsOn.map((a) => [a.id, a]), keepAgent);
-    if (initAskAgent && $('#askAgent').querySelector(`option[value="${CSS.escape(initAskAgent)}"]`)) $('#askAgent').value = initAskAgent;
+    const askBox = $('#ovAsk');
+    if (!agentsOn.length) {
+      if ($('#askText')) draft = $('#askText').value;
+      if (!askBox.querySelector('a[href="#/connections"]')) askBox.innerHTML = ui.empty(__("Chưa có agent sẵn sàng."), `<a href="#/connections">${__("Kết nối agent")}</a><a href="#/library?add=1">${__("Thêm paper")}</a>`);
+      return;
+    }
+    if (askBox.querySelector('form')) {
+      const select = $('#askAgent'), old = select.value;
+      if (JSON.stringify([...select.options].map((o) => [o.value, o.label])) !== JSON.stringify(agentsOn.map((a) => [a.id, a.label]))) {
+        select.replaceChildren(...agentsOn.map((a) => new Option(a.label, a.id)));
+        if (agentsOn.some((a) => a.id === old)) select.value = old;
+        else select.dispatchEvent(new Event('change'));
+      }
+      return;
+    }
+    askBox.innerHTML = `<form id="ask" class="ask askbar">
+        ${icon('bot')}
+        <input id="askText" aria-label="${esc(__("Nhờ agent"))}" placeholder="${esc(__("Nhờ agent"))}…" autocomplete="off">
+        <select id="askAgent" class="small" aria-label="${esc(__("Chọn agent"))}">${agentsOn.map((a) => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join('')}</select>
+        <button id="askOptions" class="small ghost" type="button" aria-expanded="false" aria-controls="askPicks">${__("Tùy chọn")}</button>
+        <div id="askPicks">
+        <select id="askModel" class="small modelsel" aria-label="${MODEL_T.model}"></select>
+        <select id="askEffort" class="small modelsel" aria-label="${MODEL_T.effort}" hidden></select></div>
+        <button type="submit" class="primary" aria-label="${esc(__("Gửi"))}">${icon('send')}</button>
+      </form>`;
+    $('#askText').value = draft;
+    const options = $('#askOptions');
+    options.onclick = () => options.setAttribute('aria-expanded', String(options.getAttribute('aria-expanded') !== 'true'));
+    const initAskAgent = preferredAgent(agentsOn.map((a) => [a.id, a]));
+    $('#askAgent').value = initAskAgent;
     const askPick = bindModelPicker($('#askModel'), $('#askEffort'));
-    if ($('#askAgent').value) askPick.load($('#askAgent').value, keepAgent ? { model: keepModel, effort: keepEffort } : preferredModelFor($('#askAgent').value));
-    $('#askAgent').onchange = () => askPick.load($('#askAgent').value);
+    const agentSelect = $('#askAgent'), submit = $('#ask [type=submit]');
+    let submitting = false;
+    const loadPick = async () => {
+      submit.disabled = true;
+      const agent = agentSelect.value;
+      await askPick.load(agent, preferredModelFor(agent));
+      if (agent === agentSelect.value) submit.disabled = submitting;
+    };
+    agentSelect.onchange = loadPick;
+    loadPick();
     $('#ask').onsubmit = async (e) => {
       e.preventDefault();
       const text = $('#askText').value.trim();
@@ -1005,26 +1075,29 @@ async function renderOverview() {
       try {
         const pick = { agent: $('#askAgent').value, ...askPick.value() };
         saveAgentPick(pick);
-        const chat = await api('/api/chats', { method: 'POST', json: pick });
-        await api(`/api/chats/${chat.id}/messages`, { method: 'POST', json: { text } });
-        location.hash = `#/chat/${chat.id}`;
+        if (submit.disabled) return;
+        submitting = submit.disabled = true;
+        try {
+          const id = await send(pick, text);
+          if (id && live()) location.hash = `#/chat/${id}`;
+        } finally { submitting = false; submit.disabled = $('#askModel')?.disabled || false; }
       } catch (err) { toast(err.message); }
     };
   };
   await draw();
-  // Tự cập nhật số liệu, nhưng không vẽ lại khi người dùng đang gõ.
-  const t = every(() => { if (document.activeElement?.id !== 'askText' && !$('#askText')?.value) draw(); }, 30000);
+  if (!live()) return;
+  const t = every(draw, 30000);
   cleanup.push(() => clearInterval(t));
 }
 
 const ATT_ICON = { question: 'chat', blocker: 'alert', review: 'pen', error: 'alert', memory: 'brain', plugin: 'chip', draft: 'pen', inbox: 'folder', research: 'flask', quota: 'pulse', spend: 'plug', routine: 'clock', comment: 'chat' };
 const ovLast = { att: undefined, use: undefined };
 function attentionTile(items) {
-  if (items == null) return `<div class="tile span4 attn calm" id="attn">${icon('check')}<span class="grow small muted">${__("Đang kiểm tra việc cần xử lý…")}</span></div>`;
+  if (items == null) return `<div class="tile span4 attn calm shell-loading" role="status" id="attn"><span class="grow small muted">${__("Đang kiểm tra việc cần xử lý…")}</span></div>`;
   if (!items?.length) return `<div class="tile span4 attn calm" id="attn">${icon('check')}<span class="grow"><b>${__("Không có gì chờ bạn.")}</b> <span class="small muted">${__("Câu hỏi của researcher, việc agent cần xem, đề xuất chờ duyệt sẽ hiện ở đây.")}</span></span></div>`;
   const act = items.filter((i) => i.level === 'act').length;
   return `<div class="tile span4 attn" id="attn">
-    <h3>${icon('alert')} ${__("Cần xử lý")} <span class="small muted">${act ? `${act} ${__("việc cần bạn")}` : ''}</span></h3>
+    <h3>${icon('alert')} ${__("Đang chờ bạn")} <span class="small muted">${act ? `${act} ${__("việc cần bạn")}` : ''}</span></h3>
     <div class="attlist">${items.slice(0, 12).map((i) => `<div class="attit lv-${i.level}">
       <span class="attic">${icon(ATT_ICON[i.kind] || 'alert')}</span>
       <a class="grow" href="${esc(i.href)}"><b class="clamp2" title="${esc(i.title)}">${esc(i.title)}</b>${i.sub ? `<span class="small muted clamp2">${esc(i.sub)}</span>` : ''}</a>
@@ -1075,7 +1148,7 @@ document.addEventListener('click', async (e) => {
 });
 function usageTile(use) {
   if (use === undefined) return `<div class="tile span2 usage" id="usage"><h3>${icon('pulse')} Quota agent</h3><p class="small muted">${__("Đang tải…")}</p></div>`;
-  if (!use?.agents?.length) return '';
+  if (!use?.agents?.length) return '<div id="usage" hidden></div>';
   const meter = (label, w) => {
     if (!w) return '';
     const r = leftPct(w);
@@ -1529,7 +1602,7 @@ async function renderLibrary() {
   view.innerHTML = `
     <div class="row" style="margin-bottom:10px">
       <input id="q" class="grow" placeholder="${esc(__("Tìm tiêu đề, tác giả, tag"))}" value="${esc(st.q)}">
-      <select id="sort">
+      <select id="sort" aria-label="${esc(__("Sắp xếp"))}">
         <option value="added">${__("Mới thêm")}</option><option value="last">${__("Đọc gần đây")}</option>
         <option value="year">${__("Năm")}</option><option value="title">${__("Tên A–Z")}</option>
       </select>
@@ -1612,9 +1685,9 @@ async function renderLibrary() {
     $('#list').innerHTML = L.length ? L.map((p) => `
       <div class="prow" data-slug="${esc(p.slug)}" tabindex="0">
         <input type="checkbox" class="pcheck" data-check="${esc(p.slug)}" ${selectedSlugs.has(p.slug) ? 'checked' : ''} aria-label="${esc(__("Chọn paper"))}">
-        <button class="star ${p.star ? 'on' : ''}" data-star="${esc(p.slug)}" aria-label="${esc(__("Đánh dấu"))}">${p.star ? '★' : '☆'}</button>
+        <button class="star ${p.star ? 'on' : ''}" data-star="${esc(p.slug)}" aria-pressed="${!!p.star}" aria-label="${esc(__("Đánh dấu: {0}", [p.title]))}">${p.star ? '★' : '☆'}</button>
         <div style="min-width:0">
-          <div class="ptitle">${esc(p.title)}</div>
+          <a class="ptitle" href="#/p/${encodeURIComponent(p.slug)}">${esc(p.title)}</a>
           <div class="pmeta">${esc(p.authors.slice(0, 3).join(', '))}${p.authors.length > 3 ? ' et al.' : ''}${p.venue || p.year ? ' · ' : ''}${esc(p.venue)} ${esc(p.year ?? '')}
             ${p.progress?.page ? ` · ${p.progress.total ? __("tr. {0}/{1}", [p.progress.page, p.progress.total]) : __("tr. {0}", [p.progress.page])}` : ''}
             ${p.tags.length ? '<br>' + p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('') : ''}</div>
@@ -1638,6 +1711,7 @@ async function renderLibrary() {
   };
   $('#addBtn').onclick = () => { $('#addForm').hidden = !$('#addForm').hidden; };
   $('#exportBib').onclick = () => { if (!visibleSlugs.length) return toast(__("Không có paper để xuất")); location.href = `/api/papers/export.bib?slugs=${encodeURIComponent(visibleSlugs.join(','))}`; };
+  if (hashQuery.get('add') === '1') { $('#addForm').hidden = false; $('#addTitle').focus(); }
   $('#list').onclick = async (e) => {
     if (e.target.closest('#libMore')) { libShown += LIB_PAGE; draw(); return; }
     const s = e.target.closest('[data-star]');
@@ -1651,9 +1725,9 @@ async function renderLibrary() {
     const c = e.target.closest('[data-check]');
     if (c) { c.checked ? selectedSlugs.add(c.dataset.check) : selectedSlugs.delete(c.dataset.check); $('#bulk').hidden = !selectedSlugs.size; $('#bulkN').textContent = selectedSlugs.size; return; }
     const r = e.target.closest('.prow');
-    if (r) location.hash = `#/p/${r.dataset.slug}`;
+    if (r && !e.target.closest('a')) location.hash = `#/p/${r.dataset.slug}`;
   };
-  $('#list').onkeydown = (e) => { const rows = [...$('#list').querySelectorAll('.prow')], cur = document.activeElement?.closest('.prow'), i = rows.indexOf(cur); if (e.key === 'j' || e.key === 'k') { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'j' ? 1 : -1)))]?.focus(); } if (e.key === 'Enter' && cur) location.hash = `#/p/${cur.dataset.slug}`; if (e.key === 'x' && cur) { e.preventDefault(); cur.querySelector('[data-check]').click(); } };
+  $('#list').onkeydown = (e) => { const rows = [...$('#list').querySelectorAll('.prow')], cur = document.activeElement?.closest('.prow'), i = rows.indexOf(cur); if (e.key === 'j' || e.key === 'k') { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'j' ? 1 : -1)))]?.focus(); } if (e.key === 'Enter' && e.target === cur) location.hash = `#/p/${cur.dataset.slug}`; if (e.key === 'x' && cur) { e.preventDefault(); cur.querySelector('[data-check]').click(); } };
   $('#bulkApply').onclick = async () => { const next = $('#bulkStatus').value, tag = $('#bulkTag').value.trim(); if (!next && !tag) return; try { await Promise.all([...selectedSlugs].map((slug) => { const p = papers.find((x) => x.slug === slug); return api(`/api/papers/${slug}`, { method: 'PATCH', json: { ...(next ? { status: next } : {}), ...(tag ? { tags: [...new Set([...(p?.tags || []), tag])] } : {}) } }); })); toast(__("Đã cập nhật")); selectedSlugs.clear(); $('#bulk').hidden = true; await load(); } catch (e) { toast(e.message); } };
   const err = (m) => { $('#addErr').textContent = m; };
   const libPick = bindModelPicker($('#libModel'), $('#libEffort'));
@@ -1887,9 +1961,11 @@ function bindModelPicker(modelSel, effortSel, { onChange } = {}) {
     modelSel.disabled = false;
     last = { model: modelSel.value, effort: effortSel?.value || '' };
   };
-  modelSel.onchange = () => {
+  modelSel.onchange = async () => {
     if (modelSel.value === '__other') {
-      const v = (prompt(MODEL_T.ask, '') || '').trim();
+      const generation = seq;
+      const v = (await ui.ask(MODEL_T.ask, { initial: '', label: __("Chọn") }) || '').trim();
+      if (generation !== seq || !modelSel.isConnected) return;
       if (!v) { modelSel.value = last.model; return; }
       if (!MODEL_OK.test(v)) { toast(MODEL_T.bad); modelSel.value = last.model; return; }
       if (![...modelSel.options].some((o) => o.value === v)) modelSel.querySelector('option[value="__other"]').insertAdjacentHTML('beforebegin', `<option value="${esc(v)}">${esc(v)}</option>`);
@@ -1934,8 +2010,12 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
   if (!avail.length) { toast(__("Agent chưa sẵn sàng")); return null; }
   const initAgent = preferredAgent(avail, agent);
   const initModel = preferredModelFor(initAgent, { model: model || undefined, effort: effort || undefined });
-  document.querySelector('#agentPickDlg')?.remove();
-  document.body.insertAdjacentHTML('beforeend', `<div class="dlgwrap" id="agentPickDlg"><form class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  if ($('#agentPickDlg')) return null;
+  const wrap = document.createElement('dialog');
+  wrap.id = 'agentPickDlg';
+  wrap.className = 'shell-dialog';
+  wrap.setAttribute('aria-label', title);
+  wrap.innerHTML = `<form class="dlg">
     <h3>${esc(title)}</h3>
     ${subtitle ? `<p class="small muted dlgsub">${esc(subtitle)}</p>` : ''}
     ${prompt ? `<details class="small" open><summary>${__("Nội dung sẽ gửi cho agent")}</summary><pre class="code dlgprompt">${esc(prompt)}</pre></details>` : ''}
@@ -1943,8 +2023,8 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
     <label class="afield" id="dlgModelWrap"><span>${MODEL_T.model}</span><select id="dlgModel"></select></label>
     <label class="afield" id="dlgEffortWrap" hidden><span>${MODEL_T.effort}</span><select id="dlgEffort"></select></label>
     <div class="row" style="justify-content:flex-end"><button type="button" class="ghost" id="dlgNo">${__("Hủy")}</button><button class="primary" id="dlgOk" type="submit">${esc(okLabel)}</button></div>
-  </form></div>`);
-  const wrap = $('#agentPickDlg');
+  </form>`;
+  mountDialog(wrap);
   const aSel = $('#dlgAgent', wrap), mSel = $('#dlgModel', wrap), eSel = $('#dlgEffort', wrap);
   const mWrap = $('#dlgModelWrap', wrap), eWrap = $('#dlgEffortWrap', wrap);
   aSel.value = initAgent;
@@ -1952,7 +2032,7 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
   const syncLoad = async (a, cur) => {
     $('#dlgOk', wrap).disabled = true;
     await picker.load(a, cur);
-    if (!wrap.isConnected) return;
+    if (!wrap.isConnected || aSel.value !== a) return;
     mWrap.hidden = mSel.hidden;
     eWrap.hidden = eSel.hidden;
     $('#dlgOk', wrap).disabled = false;
@@ -1961,15 +2041,15 @@ async function agentPickDialog({ title = MODEL_T.pickTitle, subtitle = '', promp
   aSel.onchange = () => syncLoad(aSel.value, preferredModelFor(aSel.value));
   aSel.focus();
   return new Promise((resolve) => {
-    const done = (v) => { wrap.remove(); resolve(v); };
-    $('#dlgNo', wrap).onclick = () => done(null);
-    wrap.onclick = (e) => { if (e.target === wrap) done(null); };
-    wrap.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); done(null); } };
+    let result = null;
+    wrap.addEventListener('close', () => resolve(result), { once: true });
+    $('#dlgNo', wrap).onclick = () => wrap.close();
     $('.dlg', wrap).onsubmit = (e) => {
       e.preventDefault();
       const pick = { agent: aSel.value, ...picker.value() };
       saveAgentPick(pick);
-      done(pick);
+      result = pick;
+      wrap.close();
     };
   });
 }
@@ -2480,7 +2560,7 @@ async function renderChat(id) {
   st.fold = {};
   try { const f = JSON.parse(localStorage.getItem('chatlist.fold') || '{}'); if (f && typeof f === 'object') st.fold = f; } catch {}
   view.innerHTML = `
-    <div class="chatwrap ${id ? 'chatselected' : ''}">
+    <div class="chatwrap">
       <div class="card chatside"><button type="button" class="small chat-switch" aria-expanded="false">${__("Cuộc trò chuyện")} ▾</button>
         <div class="row" style="margin-bottom:8px"><b class="grow">${__("Cuộc trò chuyện")}</b><a href="#/chat"><button class="small">${icon('plus')} ${__("Mới")}</button></a></div>
         <input id="cq" type="search" placeholder="${esc(__("Tìm cuộc trò chuyện"))}" style="width:100%">
@@ -2587,7 +2667,7 @@ async function renderChat(id) {
   if (!live() || !$('#chatBox')) return; // đã chuyển trang trong lúc tải danh sách chat
   mountChat($('#chatBox'), {
     chatId: id || null, context: ctx, contextLabel: label, title: initTitle, preload: id ? { id, p: chatP } : null,
-    onCreate: (newId) => { view.querySelector('.chatwrap')?.classList.toggle('chatselected', !!newId); history.replaceState(null, '', newId ? `#/chat/${newId}` : '#/chat'); list(); },
+    onCreate: (newId) => { history.replaceState(null, '', newId ? `#/chat/${newId}` : '#/chat'); list(); },
     onEvent: (ev) => { if (ev.t === 'state' || ev.t === 'agent') list(); },
     onNew: () => { if (location.hash === '#/chat') route(); else location.hash = '#/chat'; },
   });
@@ -4007,6 +4087,7 @@ function devBadge() {
   const b = document.querySelector('.brand');
   if (!b) return;
   b.querySelector('.devbadge')?.remove();
+  $('#navToggle').classList.toggle('dev-mode', status.hubMode?.value === 'dev');
   if (status.hubMode?.value === 'dev') b.insertAdjacentHTML('beforeend', __("<span class=\"devbadge\" title=\"Chế độ DEV: agent được sửa mã trong apps/ và chạy test, không được commit hay push\">DEV</span>"));
 }
 let runAlerts;
@@ -4327,39 +4408,54 @@ async function renderPluginPage(id) {
 }
 
 // ---------------- Bảng lệnh (Ctrl+K) ----------------
-const PAGES = [['#/', __("Tổng quan")], ['#/library', __("Thư viện")], ['#/research', __("Nghiên cứu")], ['#/chat', __("Chat mới")], ['#/tasks', __("Việc agent: xem thay đổi, hoàn tác")], ['#/gpu', __("GPU: máy rảnh, VRAM, job đang chạy")],['#/files', __("Tệp")], ['#/files/notes', __("Ghi chú")], ['#/memory', 'Memory'], ['#/shares', __("Chia sẻ")], ...(status.publish ? [['#/publish', __("Xuất bản web")]] : []), ['#/activity', __("Nhật ký")], ['#/plugins', __("Tiện ích: quản lý, thêm tính năng bằng agent")], ['#/connections', __("Kết nối: Claude Code, Codex, Antigravity, khóa API")], ['#/settings', __("Cài đặt: tài khoản, người dùng, đổi mật khẩu")]];
+const pages = () => [['#/', __("Tổng quan")], ['#/library', __("Thư viện")], ['#/research', __("Nghiên cứu")], ['#/chat', __("Chat mới")], ['#/tasks', __("Việc agent: xem thay đổi, hoàn tác")], ['#/gpu', __("GPU: máy rảnh, VRAM, job đang chạy")],['#/files', __("Tệp")], ['#/files/notes', __("Ghi chú")], ['#/memory', 'Memory'], ['#/shares', __("Chia sẻ")], ...(status.publish ? [['#/publish', __("Xuất bản web")]] : []), ['#/activity', __("Nhật ký")], ['#/plugins', __("Tiện ích: quản lý, thêm tính năng bằng agent")], ['#/connections', __("Kết nối: Claude Code, Codex, Antigravity, khóa API")], ['#/settings', __("Cài đặt: tài khoản, người dùng, đổi mật khẩu")]];
 async function openPalette() {
   if ($('#pal')) return;
-  document.body.insertAdjacentHTML('beforeend', `<div class="palwrap" id="pal"><div class="pal" role="dialog" aria-label="${esc(__("Tìm nhanh"))}"><input id="palq" placeholder="${esc(__("Tìm paper, file, ghi chú, cuộc chat, trang… (không cần dấu)"))}" autocomplete="off"><div class="pallist" id="pall"></div><div class="small muted palfoot">${__("↑↓ chọn · Enter mở · Esc đóng")}</div></div></div>`);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'pal';
+  dialog.id = 'pal';
+  dialog.setAttribute('aria-label', __("Tìm nhanh"));
+  dialog.innerHTML = `<input id="palq" autofocus role="combobox" aria-expanded="true" aria-controls="pall" aria-autocomplete="list" aria-label="${esc(__("Tìm nhanh"))}" placeholder="${esc(__("Tìm paper, file, ghi chú, cuộc chat, trang… (không cần dấu)"))}" autocomplete="off"><div class="pallist" id="pall" role="listbox" aria-label="${esc(__("Tìm nhanh"))}"></div><div class="small muted palfoot">${__("↑↓ chọn · Enter mở · Esc đóng")}<button class="small ghost" type="button" data-close>${__("Đóng")}</button></div>`;
+  mountDialog(dialog);
+  dialog.querySelector('[data-close]').onclick = () => dialog.close();
   const q = $('#palq'), list = $('#pall');
   let items = [], sel = 0, papers = [], chats = [], t;
   const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-  const close = () => $('#pal')?.remove();
-  const go = (it) => { close(); if (it.href) location.hash = it.href; };
+  const close = () => dialog.close();
+  dialog.addEventListener('close', () => clearTimeout(t), { once: true });
+  const go = (it) => {
+    if (it.help) dialog.addEventListener('close', showShortcuts, { once: true });
+    close(); if (it.href) location.hash = it.href;
+  };
   const draw = () => {
     sel = Math.min(sel, Math.max(0, items.length - 1));
-    list.innerHTML = items.length ? items.map((it, i) => `<button type="button" class="palit ${it.mark ? 'palhit' : ''} ${i === sel ? 'on' : ''}" data-i="${i}"><span class="palk">${esc(it.kind)}</span><span class="grow ellipsis">${esc(it.title)}</span>${it.sub ? `<span class="small muted ellipsis palsub">${it.mark || esc(it.sub)}</span>` : ''}</button>`).join('') : __("<div class=\"muted small\" style=\"padding:12px\">Không thấy gì.</div>");
+    list.innerHTML = items.length ? items.map((it, i) => `<button type="button" role="option" tabindex="-1" id="pal-opt-${i}" aria-selected="${i === sel}" class="palit ${it.mark ? 'palhit' : ''} ${i === sel ? 'on' : ''}" data-i="${i}"><span class="palk">${esc(it.kind)}</span><span class="grow ellipsis">${esc(it.title)}</span>${it.sub ? `<span class="small muted ellipsis palsub">${it.mark || esc(it.sub)}</span>` : ''}</button>`).join('') : __("<div class=\"muted small\" style=\"padding:12px\">Không thấy gì.</div>");
+    if (items.length) q.setAttribute('aria-activedescendant', 'pal-opt-' + sel);
+    else q.removeAttribute('aria-activedescendant');
     list.querySelector('.palit.on')?.scrollIntoView({ block: 'nearest' });
   };
   const local = (s) => {
+    const chord = pages().find(([href]) => shortcutFor[href] === fold(s));
+    if (chord) return [{ kind: __("Trang"), title: chord[1], href: chord[0], sub: shortcutFor[chord[0]] }];
     const f = fold(s).split(/\s+/).filter(Boolean);
     const has = (x) => f.every((w) => fold(x).includes(w));
     const plugs = (pluginCache?.installed || []).filter((p) => p.status === 'ok' && p.ui).map((p) => ({ kind: __("Tiện ích"), title: p.name, href: `#/plugins/${p.id}` }));
     return [
-      ...[...PAGES.map(([h, t2]) => ({ kind: 'Trang', title: t2, href: h })), ...plugs].filter((x) => !f.length || has(x.title)),
+      ...[...pages().map(([href, title]) => ({ kind: __("Trang"), title, href, sub: shortcutFor[href] })), { kind: __("Trợ giúp"), title: __("Phím tắt"), sub: '?', help: true }, ...plugs].filter((x) => !f.length || has(x.title + ' ' + (x.sub || ''))),
       ...papers.filter((p) => f.length && has(`${p.title} ${p.slug} ${(p.tags || []).join(' ')}`)).slice(0, 8).map((p) => ({ kind: 'Paper', title: p.title, sub: `${p.year || ''} · ${p.status}`, href: `#/p/${p.slug}` })),
       ...chats.filter((c) => f.length && has(c.title)).slice(0, 6).map((c) => ({ kind: 'Chat', title: c.title, sub: ago(c.updated), href: `#/chat/${c.id}` })),
     ];
   };
   const run = async () => {
+    if (!dialog.open) return;
     const s = q.value.trim();
     items = local(s); draw();
-    if (s.length < 2) return;
     clearTimeout(t);
+    if (s.length < 2) return;
     t = setTimeout(async () => {
       try {
         const r = await api(`/api/search?q=${encodeURIComponent(s)}`);
-        if (q.value.trim() !== s) return;
+        if (!dialog.open || q.value.trim() !== s) return;
         items = [...local(s), ...r.hits.map((h) => {
           const cm = /^chats\/([^/]+)\.(?:jsonl|json)$/.exec(h.path);
           const raw = h.kind === 'text' ? h.text : h.path;
@@ -4377,30 +4473,41 @@ async function openPalette() {
   };
   q.oninput = () => { sel = 0; run(); };
   q.onkeydown = (e) => {
-    if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); draw(); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { sel = Math.max(0, Math.min(items.length - 1, sel + 1)); draw(); e.preventDefault(); }
     if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); }
-    if (e.key === 'Enter' && items[sel]) go(items[sel]);
-    if (e.key === 'Escape') close();
+    if (e.key === 'Enter' && items[sel]) { e.preventDefault(); go(items[sel]); }
   };
   list.onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) go(items[+b.dataset.i]); };
-  $('#pal').onclick = (e) => { if (e.target.id === 'pal') close(); };
   q.focus();
   run();
   try { [papers, chats] = await Promise.all([api('/api/papers'), api('/api/chats')]); run(); } catch {}
 }
-document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#pal') ? $('#pal').remove() : openPalette(); }
-});
+const shortcutFor = Object.fromEntries(Object.entries(goKeys).map(([key, hash]) => [hash, 'g ' + key]));
+let showShortcuts;
+function selectNav(nav) {
+  const toggle = $('#navToggle');
+  document.querySelectorAll('[data-nav]').forEach((a) => {
+    const on = a.dataset.nav === nav;
+    a.classList.toggle('on', on);
+    if (on) {
+      a.setAttribute('aria-current', 'page');
+      toggle.textContent = [...a.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim();
+      toggle.setAttribute('aria-label', __("Chuyển trang") + " · " + toggle.textContent);
+    } else a.removeAttribute('aria-current');
+  });
+  toggle.setAttribute('aria-expanded', 'false');
+}
 
 // Mỗi lần đổi trang tăng số này; việc vẽ chậm (chờ API) kiểm tra còn đúng trang không trước khi ghi đè nội dung.
 let routeSeq = 0;
 const alive = () => { const s = routeSeq; return () => s === routeSeq; };
 async function route() {
   routeSeq++;
+  document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
   cleanup.forEach((f) => f()); cleanup = [];
   const parts = (location.hash.replace(/^#\/?/, '').split('?')[0] || '').split('/');
   const nav = parts[0] === 'plugins' && parts[1] ? `plugin-${decodeURIComponent(parts[1])}` : ['chat', 'tasks', 'gpu', 'library', 'research', 'files', 'memory', 'plugins', 'connections', 'settings'].includes(parts[0]) ? parts[0] : ['shares', 'publish', 'activity'].includes(parts[0]) ? 'shares' : parts[0] === 'p' ? 'library' : 'home';
-  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === nav));
+  selectNav(nav.startsWith('plugin-') && !$('[data-nav="' + CSS.escape(nav) + '"]') ? 'plugins' : nav);
   navIcons();
   window.scrollTo(0, 0);
   if (parts[0] === 'p' && parts[1]) return renderPaper(decodeURIComponent(parts[1]));
@@ -4476,11 +4583,22 @@ function renderUserMenu() {
     <div class="upop" id="uPop" role="menu" hidden><button type="button" role="menuitem" data-u="pw">${icon('key')} ${__("Đổi mật khẩu")}</button><button type="button" role="menuitem" data-u="settings">${icon('gear')} ${__("Cài đặt")}</button><button type="button" role="menuitem" data-u="logout" class="errtext">${__("Đăng xuất")}</button></div>`;
   const pop = $('#uPop'), btn = $('#uBtn');
   const toggle = (on) => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
-  btn.onclick = (e) => { e.stopPropagation(); toggle(pop.hidden); };
+  btn.onclick = () => { toggle(pop.hidden); if (!pop.hidden) pop.firstElementChild.focus(); };
+  box.onfocusout = (e) => { if (!box.contains(e.relatedTarget)) toggle(false); };
+  box.onkeydown = (e) => {
+    if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); toggle(false); btn.focus(); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const buttons = [...pop.querySelectorAll('button')], i = buttons.indexOf(document.activeElement);
+    toggle(true);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
+      : e.key === 'ArrowDown' ? (i + 1) % buttons.length : (Math.max(i, 0) + buttons.length - 1) % buttons.length;
+    buttons[next].focus();
+  };
   document.addEventListener('click', (e) => { if (!box.contains(e.target)) toggle(false); });
   pop.onclick = async (e) => {
     const b = e.target.closest('[data-u]'); if (!b) return;
-    toggle(false);
+    toggle(false); btn.focus();
     if (b.dataset.u === 'pw') { const button = $('#sPw'); if (button) button.click(); else passwordDialog(); }
     if (b.dataset.u === 'settings') location.hash = '#/settings';
     if (b.dataset.u === 'logout') { try { await api('/api/auth/logout', { method: 'POST' }); } catch {} window.hubSavePrefsCache?.(null); location.hash = '#/'; location.reload(); }
@@ -4489,20 +4607,32 @@ function renderUserMenu() {
 
 // Hộp thoại nhỏ (đổi mật khẩu, đặt lại mật khẩu…): fields [{id, label, type}], onOk(values) trả Promise.
 function formDialog(title, fields, onOk, okLabel = __("Lưu")) {
-  document.querySelector('.dlgwrap')?.remove();
-  document.body.insertAdjacentHTML('beforeend', `<div class="dlgwrap"><form class="dlg card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>
+  const opener = document.activeElement;
+  const wrap = document.createElement('dialog');
+  wrap.className = 'shell-dialog';
+  wrap.setAttribute('aria-label', title);
+  wrap.innerHTML = `<form class="dlg"><h3>${esc(title)}</h3>
     ${fields.map((f) => `<label class="afield"><span>${esc(f.label)}</span><input id="dlg-${f.id}" type="${f.type || 'text'}" autocomplete="${f.ac || 'off'}" ${f.hint ? `aria-describedby="dlg-${f.id}-hint"` : ''}>${f.hint ? `<small class="muted" id="dlg-${f.id}-hint">${esc(f.hint)}</small>` : ''}</label>`).join('')}
-    <div class="err" id="dlgErr" role="alert"></div><div class="row" style="justify-content:flex-end"><button type="button" class="ghost" id="dlgNo">${__("Hủy")}</button><button class="primary" id="dlgOk">${esc(okLabel)}</button></div></form></div>`);
-  const wrap = $('.dlgwrap'), close = () => wrap.remove();
-  $('#dlgNo').onclick = close;
-  wrap.onclick = (e) => { if (e.target === wrap) close(); };
-  wrap.onkeydown = (e) => { if (e.key === 'Escape') close(); };
-  $(`#dlg-${fields[0].id}`).focus();
+    <div class="err" id="dlgErr" role="alert"></div><div class="row" style="justify-content:flex-end"><button type="button" class="ghost" id="dlgNo">${__("Hủy")}</button><button class="primary" id="dlgOk">${esc(okLabel)}</button></div></form>`;
+  mountDialog(wrap);
+  const close = () => wrap.close();
+  $('#dlgNo', wrap).onclick = close;
+  $(`#dlg-${fields[0].id}`, wrap).focus();
   $('.dlg', wrap).onsubmit = async (e) => {
     e.preventDefault();
-    const v = Object.fromEntries(fields.map((f) => [f.id, $(`#dlg-${f.id}`).value]));
-    $('#dlgOk').disabled = true;
-    try { await onOk(v); close(); } catch (x) { $('#dlgErr').textContent = x.message; $('#dlgOk').disabled = false; }
+    const submit = $('#dlgOk', wrap);
+    if (submit.disabled) return;
+    const v = Object.fromEntries(fields.map((f) => [f.id, $(`#dlg-${f.id}`, wrap).value]));
+    submit.disabled = true;
+    try {
+      await onOk(v);
+      if (!wrap.open) return;
+      close();
+      // The setup code field was inert while the password dialog was open.
+      if (opener?.matches('[data-totp="on"]')) $('#totpCode')?.focus();
+    } catch (x) {
+      if (wrap.open) { $('#dlgErr', wrap).textContent = x.message; submit.disabled = false; }
+    }
   };
 }
 function passwordDialog(onChanged) {
@@ -4519,7 +4649,7 @@ function passwordDialog(onChanged) {
 const APPEAR_T = {
   title: __("Giao diện"), saved: __("Đã lưu"), saving: __("Đang lưu…"),
   theme: __("Chế độ"), themes: { system: __("Theo hệ thống"), light: __("Sáng"), dark: __("Tối") },
-  accent: __("Màu nhấn"), accents: { blue: __("Xanh dương"), violet: __("Tím"), green: __("Xanh lá"), orange: 'Cam', pink: __("Hồng"), teal: __("Xanh ngọc") }, custom: __("Màu riêng (mã #rrggbb)"), badHex: __("Mã màu phải dạng #rrggbb"),
+  accent: __("Màu nhấn"), accents: { blue: __("Xanh dương"), violet: __("Tím"), green: __("Xanh lá"), orange: __("Cam"), pink: __("Hồng"), teal: __("Xanh ngọc") }, custom: __("Màu riêng (mã #rrggbb)"), badHex: __("Mã màu phải dạng #rrggbb"),
   density: __("Mật độ"), densities: { comfortable: __("Thoáng"), compact: __("Gọn") },
   bg: __("Nền"), none: __("Không"), image: __("Ảnh của bạn"), presets: { aurora: __("Cực quang"), dusk: __("Hoàng hôn"), meadow: __("Đồng cỏ"), sand: __("Cát"), ocean: __("Đại dương"), graphite: __("Than chì") },
   upload: __("Tải ảnh lên"), uploadHint: __("PNG, JPG hoặc WebP, tối đa 5 MB. Ảnh chỉ bạn thấy, lưu ngoài Wishbench."), removeImg: __("Bỏ ảnh"), uploaded: __("Đã đặt ảnh nền"), removed: __("Đã bỏ ảnh nền"), tooBig: __("Ảnh tối đa 5 MB"),
@@ -4527,17 +4657,31 @@ const APPEAR_T = {
   note: __("Khi có nền, thẻ và khung nội dung dùng lớp kính mờ và chữ phụ đậm hơn để giữ tương phản WCAG AA."),
 };
 const ACCENT_SWATCH = { blue: '#3d6fd1', violet: '#6d4fd8', green: '#1f8a5b', orange: '#c45a12', pink: '#c2367b', teal: '#0f7f8a' };
-let prefsCur = null;
 const cachedPrefs = () => { try { return JSON.parse(localStorage.getItem('hub-prefs') || 'null'); } catch { return null; } };
+let appearance, paintAppearance;
 async function loadPrefs() {
-  try { prefsCur = await api('/api/prefs'); window.hubApplyPrefs?.(prefsCur); window.hubSavePrefsCache?.(prefsCur); } catch {}
-  // Ngôn ngữ đã lưu theo tài khoản (máy khác, trình duyệt khác): áp dụng nếu khác máy này.
-  if (prefsCur?.lang && LANGS[prefsCur.lang] && prefsCur.lang !== LANG) {
+  const defaults = { theme: 'system', accent: 'blue', density: 'comfortable', bg: { kind: 'none', preset: 'aurora', dim: 50, blur: 8, image: null } };
+  let saved = cachedPrefs();
+  try { saved = await api('/api/prefs'); window.hubSavePrefsCache?.(saved); } catch {}
+  appearance = preferenceWrites({ ...defaults, ...saved, bg: { ...defaults.bg, ...saved?.bg } }, (p, pending, confirmed) => {
+    window.hubApplyPrefs?.(p);
+    if (confirmed) window.hubSavePrefsCache?.(confirmed);
+    paintAppearance?.(p, pending ? APPEAR_T.saving : APPEAR_T.saved);
+  });
+  window.hubApplyPrefs?.(appearance.value());
+  if (saved?.lang && LANGS[saved.lang] && saved.lang !== LANG) {
     let ok = false;
-    try { localStorage.setItem('hub.lang', prefsCur.lang); ok = localStorage.getItem('hub.lang') === prefsCur.lang; } catch {}
+    try { localStorage.setItem('hub.lang', saved.lang); ok = localStorage.getItem('hub.lang') === saved.lang; } catch {}
     if (ok) location.reload();
   }
-  return prefsCur;
+}
+async function saveAppearance(patch, request = () => api('/api/prefs', { method: 'PUT', json: patch })) {
+  try { await appearance.write(patch, request); return true; }
+  catch (e) {
+    if (paintAppearance) paintAppearance(appearance.value(), e.message);
+    else toast(e.message);
+    return false;
+  }
 }
 const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
 // Nút sáng/tối cạnh tên app: đổi qua lại giữa Sáng và Tối (Cài đặt → Giao diện vẫn có "Theo hệ thống").
@@ -4550,11 +4694,10 @@ function themeBtn() {
 }
 async function toggleTheme() {
   const theme = isDark() ? 'light' : 'dark';
-  const p = { ...(prefsCur || cachedPrefs() || {}), theme };
-  window.hubApplyPrefs?.(p); window.hubSavePrefsCache?.(p);
-  if (prefsCur) prefsCur.theme = theme;
-  if (document.getElementById('appear')) route(); // trang Cài đặt đang mở: vẽ lại lựa chọn
-  try { const r = await api('/api/prefs', { method: 'PUT', json: { theme } }); prefsCur = r; } catch (e) { toast(e.message); }
+  const btn = $('#themeBtn');
+  btn.disabled = true;
+  try { await saveAppearance({ theme }); }
+  finally { btn.disabled = false; }
 }
 // Cập nhật biểu tượng mỗi khi chế độ đổi (nút này, trang Cài đặt, máy chủ, hay hệ điều hành).
 new MutationObserver(themeBtn).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -4577,7 +4720,7 @@ function appearanceCard() {
           ${Object.entries(T.presets).map(([k, v]) => `<button type="button" class="bgtile" data-bg-opt="preset" data-bgp="${k}"><span>${v}</span></button>`).join('')}
           <button type="button" class="bgtile bgimg" data-bg-opt="image" id="apImgTile" hidden><span>${T.image}</span></button>
         </div>
-        <div class="row apimg"><label class="btn small" tabindex="0">${T.upload}<input type="file" id="apImg" accept="image/png,image/jpeg,image/webp" hidden></label><button type="button" class="small ghost" id="apImgRm" hidden>${T.removeImg}</button><span class="small muted grow">${T.uploadHint}</span></div>
+        <div class="row apimg"><button type="button" class="small" id="apUpload">${T.upload}</button><input type="file" id="apImg" accept="image/png,image/jpeg,image/webp" hidden><button type="button" class="small ghost" id="apImgRm" hidden>${T.removeImg}</button><span class="small muted grow">${T.uploadHint}</span></div>
         <div class="apsliders" id="apSliders">
           <label class="slider"><span>${T.dim}</span><input type="range" id="apDim" min="20" max="90" step="1"><output id="apDimV"></output></label>
           <label class="slider"><span>${T.blur}</span><input type="range" id="apBlur" min="0" max="30" step="1"><output id="apBlurV"></output></label>
@@ -4592,8 +4735,7 @@ function mountAppearance() {
   const box = $('#appear');
   if (!box) return;
   const T = APPEAR_T;
-  let p = structuredClone(prefsCur || cachedPrefs() || { theme: 'system', accent: 'blue', density: 'comfortable', bg: { kind: 'none', preset: 'aurora', dim: 50, blur: 8, image: null } });
-  const state = (s) => { $('#apState').textContent = s; };
+  let p = appearance.value();
   const draw = () => {
     box.querySelectorAll('[data-theme-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeOpt === p.theme)));
     box.querySelectorAll('[data-density-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.densityOpt === p.density)));
@@ -4609,46 +4751,40 @@ function mountAppearance() {
     $('#apDim').value = p.bg.dim; $('#apDimV').textContent = `${p.bg.dim}%`;
     $('#apBlur').value = p.bg.blur; $('#apBlurV').textContent = `${p.bg.blur}px`;
   };
-  const apply = () => { window.hubApplyPrefs?.(p); window.hubSavePrefsCache?.(p); draw(); };
-  let seq = 0;
-  const save = async (patch) => {
-    const my = ++seq;
-    state(T.saving);
-    try { const r = await api('/api/prefs', { method: 'PUT', json: patch }); if (my === seq) { p = r; prefsCur = r; apply(); state(T.saved); } }
-    catch (e) { state(''); toast(e.message); }
+  paintAppearance = (value, message) => {
+    p = value;
+    draw();
+    $('#apState', box).textContent = message;
   };
-  box.onclick = (e) => {
+  cleanup.push(() => { paintAppearance = null; });
+  box.onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.themeOpt) { p.theme = b.dataset.themeOpt; apply(); save({ theme: p.theme }); }
-    if (b.dataset.densityOpt) { p.density = b.dataset.densityOpt; apply(); save({ density: p.density }); }
-    if (b.dataset.accentOpt) { p.accent = b.dataset.accentOpt; apply(); save({ accent: p.accent }); }
-    if (b.dataset.bgOpt) {
-      p.bg.kind = b.dataset.bgOpt; if (b.dataset.bgp) p.bg.preset = b.dataset.bgp;
-      apply(); save({ bg: { kind: p.bg.kind, ...(b.dataset.bgp ? { preset: b.dataset.bgp } : {}) } });
-    }
-    if (b.id === 'apImgRm') api('/api/prefs/background/remove', { method: 'POST' }).then((r) => { p = r; prefsCur = r; apply(); toast(T.removed); }, (x) => toast(x.message));
+    if (b.dataset.themeOpt) saveAppearance({ theme: b.dataset.themeOpt });
+    if (b.dataset.densityOpt) saveAppearance({ density: b.dataset.densityOpt });
+    if (b.dataset.accentOpt) saveAppearance({ accent: b.dataset.accentOpt });
+    if (b.dataset.bgOpt) saveAppearance({ bg: { kind: b.dataset.bgOpt, ...(b.dataset.bgp ? { preset: b.dataset.bgp } : {}) } });
+    if (b.id === 'apImgRm' && await saveAppearance({}, () => api('/api/prefs/background/remove', { method: 'POST' }))) toast(T.removed);
   };
-  $('#apHex').oninput = (e) => { p.accent = e.target.value.toLowerCase(); apply(); };
-  $('#apHex').onchange = (e) => save({ accent: e.target.value.toLowerCase() });
+  $('#apHex').oninput = (e) => window.hubApplyPrefs?.({ ...p, accent: e.target.value });
+  $('#apHex').onchange = (e) => saveAppearance({ accent: e.target.value.toLowerCase() });
   $('#apHexText').onchange = (e) => {
     const v = e.target.value.trim().toLowerCase();
     if (!/^#[0-9a-f]{6}$/.test(v)) { toast(T.badHex); return; }
-    p.accent = v; apply(); save({ accent: v });
+    saveAppearance({ accent: v });
   };
   for (const [id, k, unit] of [['#apDim', 'dim', '%'], ['#apBlur', 'blur', 'px']]) {
-    $(id).oninput = (e) => { p.bg[k] = +e.target.value; window.hubApplyPrefs?.(p); $(`${id}V`).textContent = `${p.bg[k]}${unit}`; };
-    $(id).onchange = (e) => save({ bg: { [k]: +e.target.value } });
+    $(id).oninput = (e) => { window.hubApplyPrefs?.({ ...p, bg: { ...p.bg, [k]: +e.target.value } }); $(`${id}V`).textContent = `${e.target.value}${unit}`; };
+    $(id).onchange = (e) => saveAppearance({ bg: { [k]: +e.target.value } });
   }
+  $('#apUpload').onclick = () => $('#apImg').click();
   $('#apImg').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
     if (f.size > 5 * 1024 * 1024) { toast(T.tooBig); return; }
     const fd = new FormData(); fd.append('image', f);
-    state(T.saving);
-    try { p = await api('/api/prefs/background', { method: 'POST', form: fd }); prefsCur = p; apply(); state(T.saved); toast(T.uploaded); } catch (x) { state(''); toast(x.message); }
+    if (await saveAppearance({}, () => api('/api/prefs/background', { method: 'POST', form: fd }))) toast(T.uploaded);
   };
   draw();
-  if (!prefsCur) loadPrefs().then((r) => { if (r) { p = structuredClone(r); draw(); } });
 }
 
 // ---------------- Cài đặt: tài khoản, người dùng ----------------
@@ -4661,7 +4797,7 @@ const MODE_T = {
   risk: __("Chạy node/npm nghĩa là agent chạy được mã tùy ý với quyền của tài khoản chạy Hub. Chỉ bật trên máy riêng, máy ảo, VPS hoặc container mà bạn kiểm soát, và xem diff ở Việc agent trước khi push."),
   locked: __("Đang bị khóa bởi biến môi trường HUB_MODE."),
   ownerOnly: __("Chỉ chủ Hub đổi được chế độ."),
-  confirm: __("Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, chạy node/npm (mã tùy ý) và push repo apps. Chỉ bật trên máy bạn kiểm soát."),
+  confirm: __("Bật chế độ DEV?\n\nAgent sẽ được sửa mã trong apps/, và chạy mã tùy ý bằng node/npm. Bạn tự xem lại thay đổi, commit và push. Chỉ bật trên máy bạn kiểm soát."),
   toDev: __("Đã bật chế độ DEV"), toUser: __("Đã về chế độ người dùng"),
 };
 function modeCard() {
@@ -4680,12 +4816,17 @@ function mountModeCard(refreshChecks) {
     const b = e.target.closest('[data-mode]');
     if (!b || b.disabled || b.getAttribute('aria-checked') === 'true') return;
     const mode = b.dataset.mode;
-    if (mode === 'dev' && !confirm(MODE_T.confirm)) return;
+    if (mode === 'dev' && !await ui.ask(MODE_T.confirm, { label: MODE_T.dev })) return;
+    if (!seg.isConnected) return;
     try {
       status.hubMode = await api('/api/mode', { method: 'PUT', json: { mode } });
       toast(mode === 'dev' ? MODE_T.toDev : MODE_T.toUser);
+      devBadge();
+      if (!seg.isConnected) return;
       $('#modeCard').outerHTML = modeCard();
-      mountModeCard(refreshChecks); devBadge(); refreshChecks();
+      mountModeCard(refreshChecks);
+      refreshChecks();
+      $('#modeSeg [aria-checked=true]')?.focus();
     } catch (x) { toast(x.message); }
   };
 }
@@ -4740,7 +4881,7 @@ async function renderSettings() {
       await api(`/api/users/${encodeURIComponent(r.dataset.reset)}/password`, { method: 'POST', json: { password: v.pw } });
       toast(__("Đã đặt lại mật khẩu, các phiên của người này đã bị đăng xuất"));
     });
-    if (m && confirm(`${__("Bỏ người dùng {0}? Mọi phiên đăng nhập của người này bị đăng xuất.", [m.dataset.rm])}`)) {
+    if (m && await ui.ask(__("Bỏ người dùng {0}? Mọi phiên đăng nhập của người này bị đăng xuất.", [m.dataset.rm]), { label: __("Bỏ"), destructive: true })) {
       try { await api(`/api/users/${encodeURIComponent(m.dataset.rm)}/remove`, { method: 'POST' }); toast(__("Đã bỏ")); load(); } catch (x) { toast(x.message); }
     }
   };
@@ -4790,7 +4931,7 @@ const ACC_T = {
 };
 // Kéo thả / chọn nhiều file → kiểm tra thử (dry) → sửa tên từng dòng → nhập → kết quả từng file.
 let credLast = null; // kết quả lần nhập gần nhất, hiện lại sau khi trang vẽ lại
-function mountCredImport() {
+function mountCredImport(refresh) {
   const zone = $('#accDrop'), out = $('#accImport');
   if (!zone) return;
   const A = ACC_T;
@@ -4818,6 +4959,7 @@ function mountCredImport() {
     out.innerHTML = `<p class="small muted">${A.checking}</p>`;
     try {
       rows = (await send(true)).results;
+      if (!out.isConnected) return;
       const ok = rows.filter((r) => r.status === 'ready').length;
       out.innerHTML = `${table(rows, true)}<div class="row" style="margin-top:8px"><span class="err grow" id="credErr"></span><button type="button" class="ghost" id="credCancel">${A.cancel}</button><button type="button" class="primary" id="credGo" ${rows.some((r) => r.type) ? '' : 'disabled'}>${A.doImport(rows.filter((r) => r.type).length || ok)}</button></div>`;
       $('#credCancel').onclick = () => { files = []; out.innerHTML = ''; };
@@ -4826,10 +4968,10 @@ function mountCredImport() {
         $('#credGo').disabled = true; $('#credErr').textContent = A.importing;
         try {
           const res = await send(false, names);
+          if (!out.isConnected) return;
           credLast = res; files = [];
-          await refreshStatus();
-          if (res.results.some((r) => r.status === 'added')) renderConnections(); else showResult(res);
-        } catch (x) { $('#credErr').textContent = x.message; $('#credGo').disabled = false; }
+          if (res.results.some((r) => r.status === 'added')) await refresh(); else showResult(res);
+        } catch (x) { if (!out.isConnected) return; $('#credErr').textContent = x.message; $('#credGo').disabled = false; }
       };
     } catch (x) { out.innerHTML = `<p class="err">${esc(x.message)}</p>`; }
   };
@@ -4844,14 +4986,16 @@ function mountCredImport() {
 const copyRow = (cmd) => `<div class="cmdrow"><code class="grow">${esc(cmd)}</code><button type="button" class="ghost small" data-copy="${esc(cmd)}" title="${esc(__("Chép lệnh"))}" aria-label="${esc(__("Chép lệnh"))}">${icon('copy')}</button></div>`;
 async function renderConnections() {
   const live = alive();
-  view.innerHTML = __("<div class=\"empty\">Đang tải…</div>");
-  let d, use = null;
-  try { [d, use] = await Promise.all([api('/api/connections'), api('/api/usage').catch(() => null)]); }
-  catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const refresh = async () => { await refreshStatus(); if (live()) route(); };
+  view.innerHTML = ui.loading();
+  const usageRequest = api('/api/usage').catch(() => null);
+  let d;
+  try { d = await api('/api/connections'); }
+  catch (e) { if (live()) view.innerHTML = ui.empty(e.message); return; }
   if (!live()) return;
   const own = d.canEdit;
   const signed = (c) => !c.installed ? '' : c.signedIn === true ? __("<span class=\"pill ok\">Đã đăng nhập</span>") : c.signedIn === false ? __("<span class=\"pill warn\">Chưa đăng nhập</span>") : __("<span class=\"pill\">Đăng nhập: không rõ</span>");
-  const quota = (id) => { const a = use?.agents?.find((x) => x.id === id); const h = a && usageHint(a); return h ? `<p class="small ${h.warn ? 'errtext' : 'muted'}" style="margin:6px 0 0">Quota: ${esc(h.text)}</p>` : ''; };
+  const quota = (id) => `<p class="small muted conn-quota" data-quota="${esc(id)}"></p>`;
   const cliCard = (c) => `<div class="card ccard" data-cli="${esc(c.id)}">
     <div class="row clihead"><span class="pico">${icon('bot')}</span><b class="grow">${esc(c.label)}</b>${c.installed ? `<span class="pill ok" title="${esc(c.version || '')}">${__("Đã cài đặt")}${c.version ? ` · ${esc(c.version.replace(/^[^\d]*/, '').split(/\s/)[0])}` : ''}</span>` : __("<span class=\"pill\">Chưa cài</span>")}${signed(c)}</div>
     ${c.installed ? '' : c.install ? `<p class="small muted cstep">${__("1. Cài trên máy chạy Hub")}</p>${copyRow(c.install)}` : `<p class="small muted cstep">${__("1. Tải và cài từ")} <a href="${esc(c.docs)}" target="_blank" rel="noopener noreferrer">${esc(c.docs.replace(/^https?:\/\//, ''))}</a></p>`}
@@ -4871,6 +5015,7 @@ async function renderConnections() {
   view.innerHTML = `<h2 class="pageh">${__("Kết nối")}</h2>
     <p class="muted small" style="margin:-4px 0 14px">${__("Mọi cách Wishbench chạy agent: CLI trên máy (Claude Code, Codex, Antigravity), tài khoản agent phụ để chia quota, và khóa API cho agent chạy ngay trong Hub. Agent nào sẵn sàng sẽ hiện trong Chat, Việc agent và Bàn giao.")}${own ? '' : __(" Bạn đang xem với vai trò thành viên: chỉ chủ Hub thay đổi được.")}</p>
     <details class="card" id="runCosts"><summary>${__("Chi phí từng lượt trong tháng")}</summary><div></div></details>
+    ${own ? `<button type="button" class="small" id="jumpProvider">${__("Thêm kết nối API")}</button>` : ''}
     <h3 class="sech">${__("Agent CLI trên máy")}</h3>
     <div class="cgrid">${d.clis.map(cliCard).join('')}</div>
     <h3 class="sech">${A.title}</h3>
@@ -4911,6 +5056,16 @@ async function renderConnections() {
     </div>`;
   mountCosts($('#runCosts'), { __, api, esc, usd, fmtTime });
 
+  const quotaNodes = [...view.querySelectorAll('[data-quota]')];
+  usageRequest.then((use) => {
+    for (const node of quotaNodes) {
+      if (!node.isConnected) continue;
+      const agent = use?.agents?.find((a) => a.id === node.dataset.quota);
+      const hint = agent && usageHint(agent);
+      if (hint) { node.textContent = 'Quota: ' + hint.text; node.classList.toggle('errtext', !!hint.warn); }
+    }
+  });
+  $('#jumpProvider')?.addEventListener('click', () => $('#pfKind').focus());
   view.onclick = async (e) => {
     const lt = e.target.closest('[data-lacct]');
     if (lt) {
@@ -4922,8 +5077,8 @@ async function renderConnections() {
     if (c) { navigator.clipboard.writeText(c.dataset.copy).then(() => toast(__("Đã chép lệnh")), () => toast(c.dataset.copy)); return; }
     const b = e.target.closest('button'); if (!b) return;
     try {
-      if (b.dataset.accrm && confirm(A.confirmRemove(b.dataset.acctype, b.dataset.accrm))) { await api(`/api/connections/accounts/${encodeURIComponent(b.dataset.acctype)}/${encodeURIComponent(b.dataset.accrm)}/remove`, { method: 'POST' }); toast(A.removed); await refreshStatus(); renderConnections(); }
-      if (b.dataset.prm && confirm(`${__("Gỡ kết nối {0}? Khóa bị xóa khỏi secrets.json.", [b.dataset.prm])}`)) { await api(`/api/providers/${encodeURIComponent(b.dataset.prm)}/remove`, { method: 'POST' }); toast(__("Đã gỡ")); await refreshStatus(); renderConnections(); }
+      if (b.dataset.accrm && await ui.ask(A.confirmRemove(b.dataset.acctype, b.dataset.accrm), { label: A.remove, destructive: true })) { await api(`/api/connections/accounts/${encodeURIComponent(b.dataset.acctype)}/${encodeURIComponent(b.dataset.accrm)}/remove`, { method: 'POST' }); toast(A.removed); await refresh(); }
+      if (b.dataset.prm && await ui.ask(__("Gỡ kết nối {0}? Khóa bị xóa khỏi secrets.json.", [b.dataset.prm]), { label: __("Gỡ"), destructive: true })) { await api(`/api/providers/${encodeURIComponent(b.dataset.prm)}/remove`, { method: 'POST' }); toast(__("Đã gỡ")); await refresh(); }
       if (b.dataset.ptest) {
         const out = view.querySelector(`[data-ptest-out="${CSS.escape(b.dataset.ptest)}"]`);
         out.className = 'small ptest muted'; out.textContent = __(" · đang kiểm tra…"); b.disabled = true;
@@ -4937,10 +5092,10 @@ async function renderConnections() {
 
   $('#accForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await api('/api/connections/claude-accounts', { method: 'POST', json: { name: $('#accName').value.trim(), token: $('#accToken').value.trim() } }); toast(A.added); await refreshStatus(); renderConnections(); }
-    catch (x) { $('#accErr').textContent = x.message; }
+    try { await api('/api/connections/claude-accounts', { method: 'POST', json: { name: $('#accName').value.trim(), token: $('#accToken').value.trim() } }); toast(A.added); await refresh(); }
+    catch (x) { if (live()) $('#accErr').textContent = x.message; }
   });
-  mountCredImport();
+  mountCredImport(refresh);
   const pf = $('#provForm');
   if (!pf) return;
   let editing = null;
@@ -4965,7 +5120,8 @@ async function renderConnections() {
     $('#pfKey').placeholder = p.hasKey ? `${__("để trống = giữ khóa cũ ({0})", [p.keyHint])}` : '';
     $('#pfTitle').textContent = `${__("Sửa kết nối")} ${p.id}`; $('#pfGo').textContent = __("Lưu"); $('#pfCancel').hidden = false;
     kindHint();
-    pf.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('#pfLabel').focus({ preventScroll: true });
+    $('#pfLabel').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
   }
   $('#pfKind').onchange = kindHint;
   $('#pfCancel').onclick = reset;
@@ -4979,8 +5135,8 @@ async function renderConnections() {
       if (editing) await api(`/api/providers/${encodeURIComponent(editing)}`, { method: 'PUT', json: body });
       else await api('/api/providers', { method: 'POST', json: body });
       toast(editing ? __("Đã lưu") : __("Đã thêm kết nối"));
-      await refreshStatus(); renderConnections();
-    } catch (x) { $('#pfErr').textContent = x.message; }
+      await refresh();
+    } catch (x) { if (live()) $('#pfErr').textContent = x.message; }
   };
   reset();
 }
@@ -4991,9 +5147,29 @@ if (auth.mode === 'password' && !auth.user) authScreen(auth.setup);
 else {
   document.body.classList.toggle('role-member', auth.user?.role === 'member');
   renderUserMenu();
-  window.addEventListener('hashchange', route);
+  showShortcuts = keyboardNav({ __, esc, palette: openPalette });
+  $('#skip').onclick = (e) => { e.preventDefault(); view.focus(); };
+  const toggle = $('#navToggle');
+  toggle.onclick = () => {
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) ($('#workspaceNav [aria-current]') || $('#workspaceNav a'))?.focus();
+  };
+  const closeNav = () => toggle.setAttribute('aria-expanded', 'false');
+  $('#workspaceNav').addEventListener('click', (e) => {
+    if (e.target.closest('a') && toggle.getAttribute('aria-expanded') === 'true') toggle.focus();
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('#navToggle, .top nav') || e.target.closest('.top nav a')) closeNav(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') { closeNav(); toggle.focus(); }
+  });
+  document.addEventListener('focusin', (e) => { if (!e.target.closest('.top nav, #navToggle')) closeNav(); });
   await Promise.all([refreshStatus(), loadPrefs()]);
-  await loadPluginNav();
+  window.addEventListener('hashchange', route);
+  loadPluginNav().then(() => {
+    const active = [...document.querySelectorAll('[data-plugin]')].find((a) => a.hash === location.hash.split('?')[0]);
+    if (active) selectNav(active.dataset.nav);
+  });
   document.querySelector('#palBtn')?.addEventListener('click', openPalette);
   document.querySelector('#themeBtn')?.addEventListener('click', toggleTheme);
   themeBtn();

@@ -238,7 +238,7 @@ HUB_ROOT=~/wishbench node server.js                                # http://127.
 
 Optional: `pdftotext` (poppler-utils), `nvidia-smi`, Tailscale, and the agent CLIs you want (`claude`, `codex`, `agy`), installed and signed in on the host.
 
-After installation, `wishbench doctor` checks the local setup. `wishbench demo` starts a disposable sample Hub and prints its URL. Use `wishbench backup file.tar.gz` and `wishbench restore file.tar.gz NEW_FOLDER` for safe workspace archives. `--with-config` includes secrets and should be treated as a password-equivalent archive. The command also prints help when run without a subcommand.
+The native installer links `wishbench` in `~/.local/bin`. With that directory on your `PATH` and `HUB_ROOT` set to your workspace, `wishbench doctor` checks the local setup. `wishbench demo` starts a disposable sample Hub and prints its URL. Use `wishbench backup file.tar.gz` and `wishbench restore file.tar.gz NEW_FOLDER` for safe workspace archives. `--with-config` includes secrets and should be treated as a password-equivalent archive. The command also prints help when run without a subcommand.
 
 Read [Getting started](docs/getting-started.md) for first sign-in, two-step sign-in, backups and citation import. Read [Security](docs/security.md) before exposing the Hub, and [Plugins](docs/PLUGINS.md) before approving a plugin.
 
@@ -248,8 +248,11 @@ Read [Getting started](docs/getting-started.md) for first sign-in, two-step sign
 ```bash
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788, share links
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789, only if you use a pipeline
+mkdir -p ~/.local/bin
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-node ~/wishbench/apps/research-hub/bin/wishbench.mjs doctor
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench
+export PATH="$HOME/.local/bin:$PATH" HUB_ROOT=~/wishbench
+wishbench doctor
 ```
 
 `~/.config/systemd/user/research-hub.service`:

@@ -99,4 +99,6 @@ jobs:
         run: ./install.ps1 -Repo $PWD -Branch wb-ci -Dir "$env:RUNNER_TEMP\wb" -Port 18787 -NoAutostart
       - name: Installer (Linux/macOS, native, no start)
         if: runner.os != 'Windows'
-        run: WISHBENCH_REPO="$PWD" WISHBENCH_BRANCH=wb-ci bash install.sh --native --dir "$RUNNER_TEMP/wb" --no-start
+        run: |
+          WISHBENCH_REPO="$PWD" WISHBENCH_BRANCH=wb-ci bash install.sh --native --dir "$RUNNER_TEMP/wb" --no-start
+          "$HOME/.local/bin/wishbench" help | grep -F 'wishbench demo | doctor'

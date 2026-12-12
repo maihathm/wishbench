@@ -135,10 +135,15 @@ compose_owns() { docker ps --filter "label=com.docker.compose.project=wishbench"
 install_native() {
   say "Installing dependencies (npm ci)"
   (cd "$apps/research-hub" && npm ci --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error)
-  local bin="$HOME/.local/bin"; mkdir -p "$bin"
+  local bin="$HOME/.local/bin" name target previous
+  mkdir -p "$bin"
   for name in wishbench mynas; do
-    if [ ! -e "$bin/$name" ] || [ "$(readlink "$bin/$name")" = "$apps/research-hub/bin/mynas.mjs" ]; then
-      ln -sfn "$apps/research-hub/bin/mynas.mjs" "$bin/$name"
+    target="$apps/research-hub/bin/$name.mjs"
+    previous="$(readlink "$bin/$name" || true)"
+    if [ "$previous" = "$target" ]; then continue; fi
+    # Older native installs linked both names to mynas.mjs.
+    if [[ ! -e "$bin/$name" && ! -L "$bin/$name" ]] || [ "$previous" = "$apps/research-hub/bin/mynas.mjs" ]; then
+      ln -sfn "$target" "$bin/$name"
     else
       warn "$bin/$name already exists; left as is."
     fi

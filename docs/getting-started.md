@@ -24,6 +24,9 @@ cp -r /tmp/wishbench/examples/workspace ~/wishbench
 mv /tmp/wishbench ~/wishbench/apps
 cd ~/wishbench && ln -sf CLAUDE.md AGENTS.md     # Codex and Antigravity read AGENTS.md
 cd ~/wishbench/apps/research-hub && npm ci --omit=dev
+mkdir -p ~/.local/bin
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench
+export PATH="$HOME/.local/bin:$PATH" HUB_ROOT=~/wishbench
 ```
 
 Open `~/wishbench/CLAUDE.md` and adapt the rules (folder layout, paper format, what agents may do). Every agent reads it.
@@ -36,7 +39,7 @@ HUB_ROOT=~/wishbench HUB_OWNER_NAME="Alex" node ~/wishbench/apps/research-hub/se
 
 The Hub listens on `http://127.0.0.1:8787`. For a permanent setup use the systemd unit in the [README](../README.md#quick-start) or [Docker](../docker/README.md) (the Docker image installs the Claude Code and Codex CLIs by default; build with `--build-arg INSTALL_AGENTS=0` to leave them out, and sign in after the container starts. Antigravity is not included).
 
-The `wishbench` CLI adds quick checks and safe archives. From this checkout, run it as `node ~/wishbench/apps/research-hub/bin/wishbench.mjs`. Use `wishbench doctor` before first sign-in, `wishbench demo` for a disposable local tour, and `wishbench backup workspace.tar.gz` to archive the workspace. Add `--with-config` only when the archive must include login sessions and keys. Restore into a new empty folder with `wishbench restore workspace.tar.gz ~/wishbench-restored`.
+The native installer links `wishbench` in `~/.local/bin`. With that directory on your `PATH` and `HUB_ROOT` set to your workspace, use `wishbench doctor` before first sign-in, `wishbench demo` for a disposable local tour, and `wishbench backup workspace.tar.gz` to archive the workspace. Add `--with-config` only when the archive must include login sessions and keys. Restore into a new empty folder with `wishbench restore workspace.tar.gz ~/wishbench-restored`.
 
 `wishbench doctor` checks Node.js, the workspace folders, write access, Git, the Hub port, agent CLIs, free disk space and the permissions on `~/.config/mynas-hub`. Missing optional CLIs are reported as `!!`; the command still shows the suggested install command. `wishbench demo` creates temporary demo data and runs a local Hub with login disabled. Stop it with Ctrl-C. The demo directory is removed when it stops.
 
@@ -143,7 +146,7 @@ Only owners can add providers. Keys are stored in `~/.config/mynas-hub/secrets.j
 - **Research pipeline**: see [`research-hub/RESEARCH-SYNC.md`](../research-hub/RESEARCH-SYNC.md) (rsync with a restricted SSH key, or HTTPS through `ingest/`).
 - **GPU page**: list SSH hosts in `~/.config/mynas-hub/gpu-hosts.json`, e.g. `[{"name":"gpu-box","ssh":"me@gpu-box","port":22}]`. Key-based SSH only.
 - **`mynas` CLI**: `ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas`, then `mynas help`.
-- **`wishbench` CLI**: `node ~/wishbench/apps/research-hub/bin/wishbench.mjs doctor` or `node ~/wishbench/apps/research-hub/bin/wishbench.mjs demo`.
+- Run `wishbench doctor` to check your setup or `wishbench demo` to try a sample Hub.
 - **MCP** (for agents without a shell): register `node ~/wishbench/apps/research-hub/bin/mynas-mcp.mjs` as a stdio MCP server. It exposes one tool that calls the CLI.
 - **Plugins**: [`PLUGINS.md`](PLUGINS.md).
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Kiểm tra từ điển giao diện public/i18n/<lang>.json.
-// Chuỗi nguồn (key) là tiếng Việt trong public/app.js (__("…")) và thông báo lỗi của server.
-// Báo: key app.js dùng mà en.json thiếu; ngôn ngữ khác thiếu/thừa key so với en; chỗ chèn {0} hay thẻ HTML lệch;
+// Chuỗi nguồn (key) là tiếng Việt trong public/*.js (__("…")) và thông báo lỗi của server.
+// Báo: key public/*.js dùng mà en.json thiếu; ngôn ngữ khác thiếu/thừa key so với en; chỗ chèn {0} hay thẻ HTML lệch;
 // key trong en.json không còn thấy ở mã nguồn (có thể bỏ). Thoát mã 1 nếu có lỗi (không tính key thừa).
 // Dùng: node tools/i18n-check.mjs [--unused]
 import fs from 'node:fs';
@@ -9,7 +9,8 @@ import path from 'node:path';
 
 const HUB = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(HUB, 'public/i18n');
-const app = fs.readdirSync(path.join(HUB, 'public')).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(HUB, 'public', f), 'utf8')).join('\n');
+const app = fs.readdirSync(path.join(HUB, 'public')).filter((file) => file.endsWith('.js'))
+  .map((file) => fs.readFileSync(path.join(HUB, 'public', file), 'utf8')).join('\n');
 const used = new Set();
 for (const m of app.matchAll(/__\(("(?:[^"\\]|\\.)*")/g)) used.add(JSON.parse(m[1]));
 for (const m of app.matchAll(/__\('((?:[^'\\]|\\.)*)'/g)) used.add(m[1].replace(/\\'/g, "'"));
@@ -28,7 +29,7 @@ const tags = (s) => (typeof s === 'string' ? s : '').match(/<\/?[a-zA-Z0-9]+/g)?
 let errors = 0;
 const err = (m) => { errors++; console.log('✗', m); };
 
-for (const k of used) if (!(k in en)) err(`en.json thiếu key dùng trong app.js: ${JSON.stringify(k).slice(0, 100)}`);
+for (const k of used) if (!(k in en)) err(`en.json thiếu key dùng trong public/*.js: ${JSON.stringify(k).slice(0, 100)}`);
 for (const l of langs.filter((x) => x !== 'en')) {
   const d = load(l);
   for (const k of Object.keys(en)) if (!(k in d)) err(`${l}.json thiếu: ${JSON.stringify(k).slice(0, 80)}`);
@@ -45,7 +46,7 @@ for (const l of langs) {
   }
 }
 const unused = Object.keys(en).filter((k) => !used.has(k) && !inServer(k));
-console.log(`${langs.length} ngôn ngữ, ${Object.keys(en).length} key, app.js dùng ${used.size}, có thể bỏ ${unused.length}`);
+console.log(`${langs.length} ngôn ngữ, ${Object.keys(en).length} key, public/*.js dùng ${used.size}, có thể bỏ ${unused.length}`);
 if (process.argv.includes('--unused')) unused.forEach((k) => console.log('  ·', JSON.stringify(k).slice(0, 100)));
 console.log(errors ? `${errors} lỗi` : 'OK');
 process.exit(errors ? 1 : 0);
