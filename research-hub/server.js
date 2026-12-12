@@ -5,6 +5,8 @@ import multer from 'multer';
 import { displayPath, displayFileLinks } from './core/agent-paths.mjs';
 import { agyGuardOk } from './core/agent-guard.mjs';
 import { listEntries } from './core/file-list.mjs';
+import hubPackage from './package.json' with { type: 'json' };
+import { starterNoteCount } from './core/firstrun.mjs';
 import { paperList } from './core/paper-list.mjs';
 import { chatFileReader } from './core/chat-cache.mjs';
 import { createNamedFile, hasPdfHeader, prepareUploadDir, storeUpload, withStagedFiles } from './core/uploads.mjs';
@@ -86,7 +88,7 @@ const AUTH_MODE = (() => {
 const LOOPBACK_HOST = /^(127\.\d+\.\d+\.\d+|localhost|::1|\[::1\])$/;
 const execFileP = promisify(execFile);
 
-for (const d of [PAPERS, CHATS, INBOX]) fs.mkdirSync(d, { recursive: true });
+for (const d of [PAPERS, CHATS, INBOX, path.join(ROOT, 'notes')]) fs.mkdirSync(d, { recursive: true });
 const UPLOAD_TMP = await prepareUploadDir(ROOT);
 
 // ---------- helpers ----------
@@ -1392,11 +1394,17 @@ async function memInfo() {
   } catch { return { total: os.totalmem(), used: os.totalmem() - os.freemem() }; }
 }
 
+app.get('/api/changelog', wrap(async (_req, res) => {
+  const markdown = await fs.promises.readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
+  res.json({ version: hubPackage.version, markdown });
+}));
+
 app.get('/api/overview', wrap(async (req, res) => {
   const st = await fsp.statfs(ROOT);
   const disk = { total: st.blocks * st.bsize, used: (st.blocks - st.bavail) * st.bsize };
 
   const papers = await listPapers();
+  const paperNotes = papers.reduce((n, p) => n + (p.noteCount || 0), 0);
   const by = (k) => papers.filter((p) => p.status === k).length;
   const reading = papers.filter((p) => p.status === 'reading')
     .sort((a, b) => String(b.last_read || '').localeCompare(String(a.last_read || ''))).slice(0, 5)
@@ -1414,6 +1422,8 @@ app.get('/api/overview', wrap(async (req, res) => {
 
   const [share, nextcloud] = await Promise.all([probe(`${(process.env.SHARE_INTERNAL_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '')}/robots.txt`), probe('http://127.0.0.1:8080/status.php')]);
   res.json({
+    version: hubPackage.version,
+    starterNotes: await starterNoteCount(path.join(ROOT, 'notes'), paperNotes, papers.length + chats.length),
     host: os.hostname(),
     ownerName: OWNER_NAME,
     uptime: os.uptime(),
@@ -1426,7 +1436,7 @@ app.get('/api/overview', wrap(async (req, res) => {
       { name: 'Tailscale', ok: (await tailscaleInfo()).ok },
     ],
     papers: { total: papers.length, todo: by('todo'), reading: by('reading'), done: by('done'), star: papers.filter((p) => p.star).length,
-      notes: papers.reduce((n, p) => n + (p.noteCount || 0), 0), photos: papers.reduce((n, p) => n + (p.photoCount || 0), 0),
+      notes: paperNotes, photos: papers.reduce((n, p) => n + (p.photoCount || 0), 0),
       current: reading, recent, tags: Object.entries(tags).sort((a, b) => b[1] - a[1]).slice(0, 8) },
     agents: Object.entries(AGENTS).map(([id, a]) => ({ id, ...a, running: [...running.keys()].filter((cid) => chats.find((c) => c.id === cid)?.agent === id).length })),
     chats: chats.slice(0, 5).map((c) => ({ id: c.id, title: c.title, agent: c.agent, updated: c.updated, running: running.has(c.id) })),

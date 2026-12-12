@@ -157,6 +157,20 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; align-items: center; margin: 8px 0 18px; }
+.starter { margin-bottom: 12px; }
+.starter h2 { margin: 0; font-size: 17px; }
+.starter ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr)); gap: 4px 12px; list-style: none; padding: 0; margin: 6px 0 0; }
+.starter li a { display: flex; gap: 8px; align-items: center; min-height: 32px; }
+.starter-mark { flex: none; display: grid; place-items: center; width: 17px; height: 17px; border: 1px solid var(--muted); border-radius: 50%; font-size: 12px; }
+.starter-mark:not(:empty) { background: var(--ok-bg); color: var(--ok-text); border-color: currentColor; }
+.release-line { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; font-size: 14px; }
+#ovFirstRun button { flex: none; width: 32px; height: 32px; padding: 0; font-size: 20px; line-height: 1; color: var(--muted); }
+#ovFirstRun a:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .starter li a, .release-line a { display: flex; align-items: center; min-height: 44px; font-size: 14px; }
+  #ovFirstRun button { width: 44px; height: 44px; }
+  .doc.release-notes { padding: 18px; }
+}
 .hero h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
 .hero p { margin: 2px 0 0; font-size: 14px; }
 .ask { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; padding: 6px 6px 6px 12px; box-shadow: var(--shadow); }

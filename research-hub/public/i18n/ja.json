@@ -1542,5 +1542,14 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "文献データを取得できませんでした（{0}）",
 "Dữ liệu trích dẫn quá lớn": "文献データが大きすぎます",
 "Nguồn trích dẫn chuyển hướng không được phép": "文献の取得先で許可されていないリダイレクトが発生しました",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS での export.arxiv.org または api.crossref.org へのリクエストのみ許可されています"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "HTTPS での export.arxiv.org または api.crossref.org へのリクエストのみ許可されています",
+"Bắt đầu với Wishbench": "Wishbench を使い始める",
+"Viết một ghi chú": "ノートを書く",
+"Bắt đầu một tác vụ": "タスクを開始する",
+"Ẩn danh sách bắt đầu": "はじめ方のチェックリストを閉じる",
+"Có gì mới trong Wishbench {0}?": "Wishbench {0} の新機能",
+"Ẩn thông báo phiên bản": "リリースのお知らせを閉じる",
+"Nhật ký thay đổi": "変更履歴",
+"Danh sách bắt đầu không hợp lệ": "チェックリストの設定が無効です",
+"Phiên bản không hợp lệ": "バージョンが無効です"
 }

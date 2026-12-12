@@ -1680,5 +1680,14 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "Could not retrieve citation data ({0})",
 "Dữ liệu trích dẫn quá lớn": "Citation data is too large",
 "Nguồn trích dẫn chuyển hướng không được phép": "The citation source returned a disallowed redirect",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Only HTTPS requests to export.arxiv.org or api.crossref.org are allowed"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Only HTTPS requests to export.arxiv.org or api.crossref.org are allowed",
+"Bắt đầu với Wishbench": "Get started with Wishbench",
+"Viết một ghi chú": "Write a note",
+"Bắt đầu một tác vụ": "Start a task",
+"Ẩn danh sách bắt đầu": "Dismiss the getting started checklist",
+"Có gì mới trong Wishbench {0}?": "What’s new in Wishbench {0}?",
+"Ẩn thông báo phiên bản": "Dismiss the release notice",
+"Nhật ký thay đổi": "Changelog",
+"Danh sách bắt đầu không hợp lệ": "Invalid checklist preference",
+"Phiên bản không hợp lệ": "Invalid version"
 }

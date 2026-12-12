@@ -1542,5 +1542,14 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "无法获取文献数据（{0}）",
 "Dữ liệu trích dẫn quá lớn": "文献数据过大",
 "Nguồn trích dẫn chuyển hướng không được phép": "文献来源返回了不允许的重定向",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "仅允许通过 HTTPS 请求 export.arxiv.org 或 api.crossref.org"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "仅允许通过 HTTPS 请求 export.arxiv.org 或 api.crossref.org",
+"Bắt đầu với Wishbench": "开始使用 Wishbench",
+"Viết một ghi chú": "写一条笔记",
+"Bắt đầu một tác vụ": "开始一项任务",
+"Ẩn danh sách bắt đầu": "关闭入门清单",
+"Có gì mới trong Wishbench {0}?": "Wishbench {0} 有哪些新变化？",
+"Ẩn thông báo phiên bản": "关闭版本通知",
+"Nhật ký thay đổi": "更新日志",
+"Danh sách bắt đầu không hợp lệ": "入门清单设置无效",
+"Phiên bản không hợp lệ": "版本无效"
 }

@@ -1683,5 +1683,14 @@
 "Không lấy được dữ liệu trích dẫn ({0})": "No se pudieron obtener los datos de la cita ({0})",
 "Dữ liệu trích dẫn quá lớn": "Los datos de la cita son demasiado grandes",
 "Nguồn trích dẫn chuyển hướng không được phép": "La fuente de la cita devolvió una redirección no permitida",
-"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Solo se permiten solicitudes HTTPS a export.arxiv.org o api.crossref.org"
+"Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS": "Solo se permiten solicitudes HTTPS a export.arxiv.org o api.crossref.org",
+"Bắt đầu với Wishbench": "Primeros pasos con Wishbench",
+"Viết một ghi chú": "Escribir una nota",
+"Bắt đầu một tác vụ": "Iniciar una tarea",
+"Ẩn danh sách bắt đầu": "Ocultar la lista de primeros pasos",
+"Có gì mới trong Wishbench {0}?": "¿Qué hay de nuevo en Wishbench {0}?",
+"Ẩn thông báo phiên bản": "Ocultar el aviso de versión",
+"Nhật ký thay đổi": "Registro de cambios",
+"Danh sách bắt đầu không hợp lệ": "Preferencia de lista no válida",
+"Phiên bản không hợp lệ": "Versión no válida"
 }
