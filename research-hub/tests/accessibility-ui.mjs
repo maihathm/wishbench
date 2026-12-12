@@ -12,6 +12,8 @@ export async function checkAccessibility(browser, hub) {
     await page.locator('#addBtn').press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Add paper' });
     await dialog.waitFor();
+    assert.equal(await page.locator('#addUrl').getAttribute('aria-label'), 'arXiv ID, DOI or URL');
+    assert.equal(await page.locator('#addCitation').getAttribute('aria-label'), 'Or paste BibTeX (one or more entries)');
     await focus('#addUrl');
     await page.locator('#addManual').press('Enter');
     await dialog.getByRole('alert').getByText(/title/i).waitFor();
@@ -43,6 +45,7 @@ export async function checkAccessibility(browser, hub) {
     await page.locator('.ptitle').first().press('Enter');
     await page.getByRole('combobox', { name: 'Status', exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Total pages', exact: true }).waitFor();
+    await page.getByRole('textbox', { name: 'Tags, comma-separated', exact: true }).waitFor();
     await page.route('**/api/papers/*', r => r.request().method() === 'PATCH' ? r.fulfill({ json: r.request().postDataJSON() }) : r.continue());
     await page.locator('#star').press('Enter');
     await page.locator('#toast[role=status].show').waitFor();

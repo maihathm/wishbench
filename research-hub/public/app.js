@@ -830,7 +830,9 @@ function lightbox(src) {
   lb.className = 'lightbox';
   lb.setAttribute('aria-label', __("Ảnh ghi chép"));
   lb.innerHTML = `<button type="button" autofocus>${__("Đóng")}</button><img src="${esc(src)}" alt="${esc(__("Ảnh ghi chép"))}">`;
-  lb.onclick = () => lb.close();
+  lb.addEventListener('click', (event) => {
+    if (event.target === lb || event.target.closest('img, button')) lb.close();
+  });
   mountDialog(lb);
 }
 
@@ -1631,12 +1633,12 @@ async function renderLibrary() {
         <select id="libEffort" class="small modelsel" aria-label="${MODEL_T.effort}" hidden></select>
       </div>
       <div class="row">
-        <input id="addUrl" class="grow" placeholder="${esc(__("Mã arXiv, DOI hoặc URL"))}">
+        <input id="addUrl" class="grow" aria-label="${esc(__("Mã arXiv, DOI hoặc URL"))}" placeholder="${esc(__("Mã arXiv, DOI hoặc URL"))}">
         <button id="previewUrl" class="primary">${__("Xem trước")}</button>
         <button id="addByUrl">${__("Nhờ agent thêm")}</button>
       </div>
       <div class="row" style="margin-top:8px;align-items:flex-start">
-        <textarea id="addCitation" class="grow" rows="4" placeholder="${esc(__("Hoặc dán BibTeX (một hoặc nhiều mục)"))}"></textarea>
+        <textarea id="addCitation" class="grow" rows="4" aria-label="${esc(__("Hoặc dán BibTeX (một hoặc nhiều mục)"))}" placeholder="${esc(__("Hoặc dán BibTeX (một hoặc nhiều mục)"))}"></textarea>
         <button id="previewCitation">${__("Xem trước")}</button>
       </div>
       <div id="citationPreview" class="small" hidden>
@@ -1645,9 +1647,9 @@ async function renderLibrary() {
       </div>
       <div class="muted small" style="margin:10px 0 6px">${__("Hoặc nhập tay")}</div>
       <div class="row">
-        <input id="addTitle" class="grow" placeholder="${esc(__("Tiêu đề"))}">
-        <input id="addAuthors" placeholder="${esc(__("Tác giả, cách nhau dấu phẩy"))}" style="width:220px">
-        <input id="addYear" placeholder="${esc(__("Năm"))}" style="width:80px" inputmode="numeric">
+        <input id="addTitle" class="grow" aria-label="${esc(__("Tiêu đề"))}" placeholder="${esc(__("Tiêu đề"))}">
+        <input id="addAuthors" aria-label="${esc(__("Tác giả, cách nhau dấu phẩy"))}" placeholder="${esc(__("Tác giả, cách nhau dấu phẩy"))}" style="width:220px">
+        <input id="addYear" aria-label="${esc(__("Năm"))}" placeholder="${esc(__("Năm"))}" style="width:80px" inputmode="numeric">
         <button id="addManual">${__("Thêm")}</button>
       </div>
       <div class="muted small" style="margin:10px 0 6px">${__("Hoặc thả file vào inbox (PDF, ảnh…)")}</div>
@@ -1659,7 +1661,7 @@ async function renderLibrary() {
       <div class="err" id="addErr" role="alert"></div><span id="addStatus" role="status"></span>
     </dialog>
     <div class="row" id="chips" style="margin-bottom:10px"></div>
-    <div class="card row" id="bulk" hidden style="margin-bottom:10px"><b>${__("Đã chọn")}</b> <span id="bulkN" aria-live="polite">0</span><select id="bulkStatus" aria-label="${esc(__("Đổi trạng thái…"))}"><option value="">${__("Đổi trạng thái…")}</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><input id="bulkTag" placeholder="${esc(__("Thêm tag"))}"><button class="small primary" id="bulkApply">${__("Áp dụng")}</button></div>
+    <div class="card row" id="bulk" hidden style="margin-bottom:10px"><b>${__("Đã chọn")}</b> <span id="bulkN" aria-live="polite">0</span><select id="bulkStatus" aria-label="${esc(__("Đổi trạng thái…"))}"><option value="">${__("Đổi trạng thái…")}</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><input id="bulkTag" aria-label="${esc(__("Thêm tag"))}" placeholder="${esc(__("Thêm tag"))}"><button class="small primary" id="bulkApply">${__("Áp dụng")}</button></div>
     <span class="sr-only" role="status" id="libResults"></span><div class="list" id="list"><div class="empty">${__("Đang tải…")}</div></div>`;
   $('#sort').value = st.sort;
 
@@ -1875,12 +1877,12 @@ async function renderPaper(slug) {
             <input id="pgTotal" aria-label="${esc(__("Tổng số trang"))}" style="width:60px" inputmode="numeric" value="${esc(p.progress?.total ?? '')}">
           </div>
           <div class="row" style="margin-top:8px">
-            <input id="tags" class="grow" placeholder="${esc(__("Tag, cách nhau dấu phẩy"))}" value="${esc(p.tags.join(', '))}">
+            <input id="tags" class="grow" aria-label="${esc(__("Tag, cách nhau dấu phẩy"))}" placeholder="${esc(__("Tag, cách nhau dấu phẩy"))}" value="${esc(p.tags.join(', '))}">
             ${status.publish ? `<label class="small" title="${esc(__("Chỉ tiêu đề, tác giả, link và tóm tắt lên web. Ghi chú, ảnh vở và PDF không bao giờ lên web."))}"><input type="checkbox" id="pub" ${p.public ? 'checked' : ''}> ${__("Hiện trên web công khai")}</label>` : ''}
           </div>
           <div class="row" style="margin-top:10px">
             ${p.hasPdf ? `<a href="${base}paper.pdf" target="_blank" rel="noopener">${__("Mở PDF")}</a>` : ''}
-            <button type="button" id="pdfBtn">${p.hasPdf ? __("Thay PDF") : __("Tải PDF lên")}</button><input type="file" id="pdfFile" accept="application/pdf" hidden>
+            <button type="button" id="pdfBtn">${p.hasPdf ? __("Thay PDF") : __("Tải PDF lên")}</button><input type="file" id="pdfFile" aria-label="${esc(__("Tải PDF lên"))}" accept="application/pdf" hidden>
             ${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px">${esc(p.url)}</a>` : ''}
             <button type="button" class="small" id="copyBib">${__("Copy BibTeX")}</button>
           </div>
@@ -1894,11 +1896,11 @@ async function renderPaper(slug) {
               <input id="notePage" aria-label="${esc(__("Trang"))}" placeholder="${esc(__("Trang"))}" style="width:80px" inputmode="numeric" value="${esc(p.progress?.page ?? '')}">
               <span class="small muted grow">${__("Ghi chú cho đoạn vừa đọc, hoặc kèm ảnh chụp vở")}</span>
             </div>
-            <textarea id="noteText" rows="3" placeholder="${esc(__("Ý chính, câu hỏi, liên hệ với paper khác…"))}"></textarea>
+            <textarea id="noteText" aria-label="${esc(__("Ý chính, câu hỏi, liên hệ với paper khác…"))}" rows="3" placeholder="${esc(__("Ý chính, câu hỏi, liên hệ với paper khác…"))}"></textarea>
             <div class="row">
               <button class="primary" id="saveNote">${__("Lưu ghi chú")}</button>
               <button id="photoBtn">${__("Thêm ảnh vở")}</button>
-              <input type="file" id="photoFile" accept="image/*" multiple hidden>
+              <input type="file" id="photoFile" aria-label="${esc(__("Thêm ảnh vở"))}" accept="image/*" multiple hidden>
               <span class="small muted" id="upInfo" role="status"></span>
             </div>
             <div class="err" id="noteErr" role="alert"></div>
@@ -3218,7 +3220,7 @@ async function paperGraph(el, id, openPaper) {
   for (const [a, b] of links) { nb[a].add(b); nb[b].add(a); }
 
   el.innerHTML = `<div class="gwrap">
-    <div class="rbar"><input id="gq" type="search" placeholder="${esc(__("Tìm idea (I10) hoặc tên paper"))}"><select id="garea" aria-label="${esc(__("Mọi lĩnh vực"))}"><option value="">${__("Mọi lĩnh vực")}</option>${topAreas.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
+    <div class="rbar"><input id="gq" type="search" aria-label="${esc(__("Tìm idea (I10) hoặc tên paper"))}" placeholder="${esc(__("Tìm idea (I10) hoặc tên paper"))}"><select id="garea" aria-label="${esc(__("Mọi lĩnh vực"))}"><option value="">${__("Mọi lĩnh vực")}</option>${topAreas.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
       <button id="gfit" class="small">${__("Vừa khung")}</button><span class="small muted">${g.ideas.length} ${__("idea · {0} paper · {1} liên kết · kéo để di chuyển, cuộn để phóng to", [g.papers.length, links.length])}</span></div>
     <select id="graphNode" aria-label="${esc(__("Chọn nút trên đồ thị"))}"><option value="">${__("Chọn nút trên đồ thị")}</option>${nodes.map((n, i) => `<option value="${i}">${esc(n.d.id)} · ${esc(n.d.title)}</option>`).join('')}</select>
     <div class="gbox"><canvas id="gcv" aria-label="${esc(__("Đồ thị liên kết paper và idea"))}"></canvas><div class="gtip" id="gtip" hidden></div>
@@ -3477,7 +3479,7 @@ async function renderResearch(id) {
       const el = $('#rbody');
       if (ui.tab === 'ideas') {
         el.innerHTML = `<div class="rbar">${['all', ...Object.keys(RS)].map((k) => `<button class="chip ${ui.f === k ? 'on' : ''}" data-f="${k}">${k === 'all' ? __("Tất cả") : RS[k]} <span class="faint">${k === 'all' ? d.ideas.length : d.ideas.filter((i) => i.status === k).length}</span></button>`).join('')}
-          <input id="rq" type="search" placeholder="${esc(__("Tìm theo ID hoặc từ khóa"))}" value="${esc(ui.q)}"></div><span id="ideaResults" class="sr-only" role="status"></span><div id="ideas" class="ideas"></div>`;
+          <input id="rq" type="search" aria-label="${esc(__("Tìm theo ID hoặc từ khóa"))}" placeholder="${esc(__("Tìm theo ID hoặc từ khóa"))}" value="${esc(ui.q)}"></div><span id="ideaResults" class="sr-only" role="status"></span><div id="ideas" class="ideas"></div>`;
         const listIdeas = () => {
           const q = ui.q.toLowerCase();
           const rows = d.ideas.filter((i) => (ui.f === 'all' || i.status === ui.f) && (!q || `${i.id} ${i.title} ${i.idea} ${i.result}`.toLowerCase().includes(q)))
@@ -3535,14 +3537,14 @@ async function renderResearch(id) {
         fetch(`/api/research/${encodeURIComponent(id)}/docs/${encodeURIComponent(ui.doc)}`).then((x) => x.text()).then((t) => { $('#doc').innerHTML = mdDoc(t); }).catch((e) => { $('#doc').textContent = e.message; });
       } else if (ui.tab === 'papers') {
         el.innerHTML = `<div class="tile" id="pareas" style="margin-bottom:12px"></div>
-          <div class="rbar"><input id="pq" type="search" placeholder="${esc(__("Tên bài, phương pháp, dataset, mã arXiv…"))}" value="${esc(ui.pq)}">
+          <div class="rbar"><input id="pq" type="search" aria-label="${esc(__("Tên bài, phương pháp, dataset, mã arXiv…"))}" placeholder="${esc(__("Tên bài, phương pháp, dataset, mã arXiv…"))}" value="${esc(ui.pq)}">
           <select id="parea" aria-label="${esc(__("Tất cả lĩnh vực"))}"><option value="">${__("Tất cả lĩnh vực")}</option></select>
           <select id="pyear" aria-label="${esc(__("Năm"))}"><option value="">${__("Mọi năm")}</option><option>2026</option><option>2025</option><option value="old">≤ 2024</option></select>
           <select id="psort" aria-label="${esc(__("Sắp xếp"))}"><option value="used">${__("Đã dùng cho idea trước")}</option><option value="new">${__("Mới nhất")}</option><option value="title">${__("Theo tên")}</option></select>
           <label class="small row"><input type="checkbox" id="pused" ${ui.pused ? 'checked' : ''}> ${__("Đã dùng cho idea")}</label>
           <label class="small row"><input type="checkbox" id="pver" ${ui.pver ? 'checked' : ''}> ${__("Đã kiểm số")}</label>
           <label class="small row"><input type="checkbox" id="pcode" ${ui.pcode ? 'checked' : ''}> ${__("Có code")}</label></div>
-          <form class="row small" id="readForm" style="margin:6px 0"><input id="readUrl" type="url" placeholder="${esc(__("Dán link arXiv/PDF để researcher đọc bài mới"))}" class="grow"><button>${__("Đọc bài này")}</button></form>
+          <form class="row small" id="readForm" style="margin:6px 0"><input id="readUrl" type="url" aria-label="${esc(__("Dán link arXiv/PDF để researcher đọc bài mới"))}" placeholder="${esc(__("Dán link arXiv/PDF để researcher đọc bài mới"))}" class="grow"><button>${__("Đọc bài này")}</button></form>
           <p class="small muted" id="pcount" role="status"></p><div id="plist" class="ideas"></div>`;
         $('#readForm').onsubmit = async (e) => {
           e.preventDefault();
@@ -3621,7 +3623,7 @@ async function renderResearch(id) {
               <select id="tidea" aria-label="${esc(__("Idea liên quan"))}"><option value="">${__("Không gắn idea")}</option>${d.ideas.map((i) => `<option ${ui.talkIdea === i.id ? 'selected' : ''}>${esc(i.id)}</option>`).join('')}</select>
               ${r.pdfs.length ? `<select id="tpdf" aria-label="${esc(__("Bản thảo PDF"))}"><option value="">${__("Không gắn PDF")}</option>${r.pdfs.map((x) => `<option>${esc(x.name)}</option>`).join('')}</select>
               <input id="tpage" type="number" min="1" max="9999" placeholder="${esc(__("Trang"))}" style="width:6em" aria-label="Trang PDF">` : ''}</div>
-            <textarea id="ttext" rows="4" placeholder="${esc(__("Ví dụ: thử thêm baseline S4D cho I11; paper 2206.11893 có số liệu Long Range Arena đáng xem…"))}">${esc(ui.talkDraft || '')}</textarea>
+            <textarea id="ttext" aria-label="${esc(__("Ví dụ: thử thêm baseline S4D cho I11; paper 2206.11893 có số liệu Long Range Arena đáng xem…"))}" rows="4" placeholder="${esc(__("Ví dụ: thử thêm baseline S4D cho I11; paper 2206.11893 có số liệu Long Range Arena đáng xem…"))}">${esc(ui.talkDraft || '')}</textarea>
             <div class="row"><span class="grow err" id="terr" role="alert"></span><button class="primary">${__("Gửi cho researcher")}</button></div>
           </form>
           <div class="ideas" style="margin-top:12px">${r.messages.map((m) => `<article class="idea msgbox">
@@ -3729,9 +3731,9 @@ async function renderFiles(rel) {
       <button class="iconbtn" id="fback" title="${esc(__("Lùi"))}" aria-label="${esc(__("Lùi"))}">‹</button><button class="iconbtn" id="ffwd" title="${esc(__("Tới"))}" aria-label="${esc(__("Tới"))}">›</button>
       <button class="iconbtn" id="fup" title="${esc(__("Lên thư mục cha"))}" aria-label="${esc(__("Lên"))}" ${dir ? '' : 'disabled'}>↑</button>
       <nav class="crumbs" aria-label="${esc(__("Đường dẫn"))}">${crumbs.map((c, i) => { const p = crumbs.slice(1, i + 1).join('/'); return `<a href="${fileHash(p)}">${i === 0 ? 'Wishbench' : esc(i === 1 ? labelOf(c) || c : c)}</a>`; }).join('<span>›</span>')}</nav>
-      <input id="fq" type="search" placeholder="${esc(__("Tìm trong thư mục"))}" value="">
+      <input id="fq" type="search" aria-label="${esc(__("Tìm trong thư mục"))}" placeholder="${esc(__("Tìm trong thư mục"))}" value="">
       <div class="seg"><button id="vgrid" aria-label="${esc(__("Lưới"))}" aria-pressed="${ui.view === 'grid'}" title="${esc(__("Lưới"))}">▦</button><button id="vlist" aria-label="${esc(__("Danh sách"))}" aria-pressed="${ui.view === 'list'}" title="${esc(__("Danh sách"))}">☰</button></div>
-      ${canCreate ? `<button id="fnew" class="small">${icon('plus')} ${__("Tạo file")}</button><button id="fmkdir" class="small">${icon('folder')} ${__("Thư mục mới")}</button><button id="fup2" class="small">${__("Tải lên")}</button><input type="file" id="fupin" multiple hidden>` : dir ? __("<span class=\"small muted\" title=\"research/ do server khác đẩy sang; memory/ duyệt ở trang Memory\">Chỉ đọc</span>") : ''}
+      ${canCreate ? `<button id="fnew" class="small">${icon('plus')} ${__("Tạo file")}</button><button id="fmkdir" class="small">${icon('folder')} ${__("Thư mục mới")}</button><button id="fup2" class="small">${__("Tải lên")}</button><input type="file" id="fupin" aria-label="${esc(__("Tải lên"))}" multiple hidden>` : dir ? __("<span class=\"small muted\" title=\"research/ do server khác đẩy sang; memory/ duyệt ở trang Memory\">Chỉ đọc</span>") : ''}
     </div>
     <div class="wbody">
       <aside class="wside"><div class="small muted wsh">${__("Truy cập nhanh")}</div><a href="#/files/__trash__">🗑 <span>${__("Thùng rác")}</span></a>
@@ -3885,7 +3887,7 @@ async function renderFiles(rel) {
     const isText = ['md', 'markdown', 'txt', 'yaml', 'yml', 'json', 'csv', 'bib', 'log', 'jsonl'].includes(ext);
     const isHtml = ['html', 'htm'].includes(ext);
     pane.innerHTML = `<div class="prevhead">${ficon(e)}<div style="min-width:0"><b class="ellipsis" style="display:block">${esc(e.name)}</b><span class="small muted">${fbytes(e.size)} · ${esc(fmtTime(e.mtime))}</span></div><button class="ghost small" id="pclose" aria-label="${esc(__("Đóng"))}">×</button></div>
-      <div class="prevbody" id="pbody">${isImg ? `<img src="${rawUrl(p)}" alt="">` : ext === 'pdf' ? `<iframe src="${rawUrl(p)}" title="${esc(e.name)}"></iframe>` : isHtml ? `<iframe class="htmlprev" sandbox="allow-scripts allow-popups allow-modals" src="${viewUrl(p)}" title="${esc(e.name)}"></iframe>` : isText ? __("<div class=\"muted small\">Đang tải…</div>") : __("<div class=\"muted small\">Không xem trước được loại file này.</div>")}</div>
+      <div class="prevbody" id="pbody">${isImg ? `<img src="${rawUrl(p)}" alt="${esc(e.name)}">` : ext === 'pdf' ? `<iframe src="${rawUrl(p)}" title="${esc(e.name)}"></iframe>` : isHtml ? `<iframe class="htmlprev" sandbox="allow-scripts allow-popups allow-modals" src="${viewUrl(p)}" title="${esc(e.name)}"></iframe>` : isText ? __("<div class=\"muted small\">Đang tải…</div>") : __("<div class=\"muted small\">Không xem trước được loại file này.</div>")}</div>
       <div class="row prevact">
         ${e.editable ? `<button class="primary small" id="pedit">${icon('pen')} ${__("Sửa")}</button>` : ''}
         ${/^(md|markdown)$/.test(ext) ? `<button class="small" id="preader">${__("Đọc")}</button>` : ''}
@@ -4087,10 +4089,10 @@ async function renderMemory() {
   if (!live()) return;
   const T = m.types;
   const form = (x = {}, id = 'mf') => `<form class="card mform" id="${id}">
-      <div class="row"><input name="name" class="grow" placeholder="${esc(__("Tên ngắn, ví dụ: Hướng nghiên cứu chính"))}" value="${esc(x.name || '')}" required>
+      <div class="row"><input name="name" class="grow" aria-label="${esc(__("Tên ngắn, ví dụ: Hướng nghiên cứu chính"))}" placeholder="${esc(__("Tên ngắn, ví dụ: Hướng nghiên cứu chính"))}" value="${esc(x.name || '')}" required>
         <select name="type" aria-label="${esc(__("Loại"))}">${Object.entries(T).map(([k, t]) => `<option value="${k}" ${x.type === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <input name="description" placeholder="${esc(__("Một dòng mô tả, để agent biết khi nào cần đọc"))}" value="${esc(x.description || '')}">
-      <textarea name="body" rows="4" placeholder="${esc(__("Nội dung. Với quyết định hay cách làm việc: ghi kèm Vì sao và Áp dụng thế nào."))}" required>${esc(x.body || '')}</textarea>
+      <input name="description" aria-label="${esc(__("Một dòng mô tả, để agent biết khi nào cần đọc"))}" placeholder="${esc(__("Một dòng mô tả, để agent biết khi nào cần đọc"))}" value="${esc(x.description || '')}">
+      <textarea name="body" aria-label="${esc(__("Nội dung. Với quyết định hay cách làm việc: ghi kèm Vì sao và Áp dụng thế nào."))}" rows="4" placeholder="${esc(__("Nội dung. Với quyết định hay cách làm việc: ghi kèm Vì sao và Áp dụng thế nào."))}" required>${esc(x.body || '')}</textarea>
       <div class="row"><span class="grow err" role="alert"></span><button type="button" class="ghost" data-cancel>${__("Hủy")}</button><button class="primary">${x.slug ? __("Lưu") : __("Thêm")}</button></div>
     </form>`;
   const card = (x) => `<article class="idea mem ${x.proposed || x.outside ? 'prop' : ''}" data-slug="${esc(x.slug)}">
@@ -4110,7 +4112,7 @@ async function renderMemory() {
       <button class="primary" id="mnew">${icon('plus')} ${__("Thêm ghi nhớ")}</button></section>
     <div id="mnewbox"></div>
     ${m.proposed.length ? `<h2 class="rh">${__("Chờ duyệt")} <span class="faint">${m.proposed.length}</span></h2><div class="ideas" id="mprop">${m.proposed.map(card).join('')}</div>` : ''}
-    <div class="rbar" style="margin-top:16px"><input id="mq" type="search" placeholder="${esc(__("Tìm trong memory"))}"></div>
+    <div class="rbar" style="margin-top:16px"><input id="mq" type="search" aria-label="${esc(__("Tìm trong memory"))}" placeholder="${esc(__("Tìm trong memory"))}"></div>
     <div id="mlist"></div><span id="memResults" class="sr-only" role="status"></span>
     <details class="card fold" id="mhist" style="margin-top:16px"><summary><b class="grow">${__("Lịch sử thay đổi")}</b><span class="small muted" id="mhsum"></span></summary>
       <div class="row small" id="mhfilter" hidden style="margin-top:8px"><span class="grow" id="mhfname"></span><button type="button" class="ghost small" id="mhall">${__("Xem tất cả")}</button></div>
@@ -4308,7 +4310,7 @@ async function renderPlugins() {
     <details class="card plugin-author" id="pluginAuthor">
       <summary>${__("Thêm tính năng bằng agent")}</summary>
       <p class="small muted" style="margin:4px 0 8px">${__("Mô tả điều bạn muốn. Agent viết một plugin vào <code>plugins/_proposed/</code>, tự kiểm tra trong sandbox; bạn đọc mã và quyền rồi mới duyệt. Plugin dùng được trên giao diện và qua lệnh <code>mynas plugin run</code> cho agent.")}</p>
-      <textarea id="pwant" rows="3" style="width:100%" placeholder="${esc(__("Ví dụ: Trang theo dõi deadline hội nghị, đọc từ notes/deadlines.yaml, đếm ngược và cảnh báo khi còn dưới 14 ngày"))}"></textarea>
+      <textarea id="pwant" aria-label="${esc(__("Ví dụ: Trang theo dõi deadline hội nghị, đọc từ notes/deadlines.yaml, đếm ngược và cảnh báo khi còn dưới 14 ngày"))}" rows="3" style="width:100%" placeholder="${esc(__("Ví dụ: Trang theo dõi deadline hội nghị, đọc từ notes/deadlines.yaml, đếm ngược và cảnh báo khi còn dưới 14 ngày"))}"></textarea>
       <div class="row skrow small" style="margin-top:8px"><label for="pskill">${__("Cách code:")}</label><select id="pskill"></select><button class="small" id="pskview">${__("Xem")}</button><button class="small" id="pskcustom" title="${esc(__("Chép skill này ra skills/plugin/ để bạn tự sửa"))}">${__("Tuỳ biến")}</button><span class="grow muted" id="pskdesc"></span></div>
       <div id="pskbody" class="skbody" hidden></div>
       <div class="row agentpick" style="margin-top:8px"><select id="pagent" aria-label="${esc(__("Chọn agent"))}">${agents.map(([k, a]) => `<option value="${k}">${esc(a.label)}</option>`).join('')}</select><select id="pmodel" class="modelsel" aria-label="${MODEL_T.model}"></select><select id="peffort" class="modelsel" aria-label="${MODEL_T.effort}" hidden></select><input type="hidden" id="pedit" value=""><span class="grow small muted" id="peditl"></span><button class="primary" id="pbuild">${__("Giao cho agent")}</button></div>
