@@ -21,6 +21,18 @@ export function isPrivateIp(ip) {
   return !v || blocked(addr, v === 6 ? 'ipv6' : 'ipv4');
 }
 
+// URL preflight for the download command and the agent's read-URL hook.
+export async function publicHttpUrl(value, lookup = dns.promises.lookup) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error('URL không hợp lệ'); }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Chỉ hỗ trợ http(s)');
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (/(^|\.)(localhost|local|internal|ts\.net)\.?$/i.test(host)) throw new Error('Không được truy cập máy nội bộ');
+  const addresses = net.isIP(host) ? [host] : (await lookup(host, { all: true })).map(entry => entry.address);
+  if (!addresses.length || addresses.some(isPrivateIp)) throw new Error('Không được truy cập địa chỉ nội bộ');
+  return url;
+}
+
 export function validHost(host) {
   if (typeof host !== 'string' || host.length > 253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(host)) return false;
   try { return new URL('https://' + host).hostname === host.toLowerCase(); } catch { return false; }

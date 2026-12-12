@@ -2,17 +2,12 @@
 // file versions also catch in-place edits that leave the parent directory untouched.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fold } from '../public/text.js';
 
 export const SEARCH_ROOTS = ['notes', 'papers', 'research', 'inbox', 'blog', 'cv', 'views', 'shares', 'memory', 'plugins', 'chats'];
 const TEXT_EXT = new Set(['.md', '.markdown', '.txt', '.yaml', '.yml', '.json', '.jsonl', '.bib', '.csv', '.tex', '.html', '.htm']);
 const SKIP_DIRS = new Set(['_site', 'node_modules', 'pdf', 'photos', 'data', '_data', 'private', 'config']);
 const MAX_FILE = 1024 * 1024;
-
-export function fold(value) {
-  const text = String(value || '');
-  if (!/[^\x00-\x7f]/.test(text)) return text.toLowerCase();
-  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-}
 
 function stat(file) {
   try { return fs.lstatSync(file, { throwIfNoEntry: false }); } catch { return null; }

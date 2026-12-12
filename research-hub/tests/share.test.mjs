@@ -2,16 +2,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
+import { tempDir } from './fixtures/temp-dir.mjs';
 import path from 'node:path';
+import { listeningUrl } from './fixtures/listening-url.mjs';
 import { spawn } from 'node:child_process';
+import { lineDiff } from '../../share-service/diff.js';
 import { shareStore } from '../../share-service/links.js';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'wb-share-'));
 const link = (from, to) => { try { fs.symlinkSync(from, to); return true; } catch { return false; } }; // Windows: cần quyền
 
-function workspace() {
-  const root = tmp();
+function workspace(t) {
+  const root = tempDir(t, 'wb-share-');
   fs.mkdirSync(path.join(root, 'private'));
   fs.writeFileSync(path.join(root, 'private', 'secret.txt'), 'TOP-SECRET');
   const store = shareStore(root);
@@ -24,8 +25,8 @@ function workspace() {
   return { root, store, site };
 }
 
-test('servable: file thường được, symlink ra ngoài / file ẩn / ".." thì không', async () => {
-  const { root, store, site } = workspace();
+test('servable: file thường được, symlink ra ngoài / file ẩn / ".." thì không', async t => {
+  const { root, store, site } = workspace(t);
   assert.ok(await store.servable('site'));
   assert.ok(await store.servable('site', 'a.txt'));
   for (const bad of ['../../private/secret.txt', '.git/config.txt', '.env.txt', 'none.txt']) assert.equal(await store.servable('site', bad), null, bad);
@@ -39,8 +40,8 @@ test('servable: file thường được, symlink ra ngoài / file ẩn / ".." th
   }
 });
 
-test('links.json hỏng: báo lỗi, không ghi đè thành danh sách rỗng', async () => {
-  const { root, store } = workspace();
+test('links.json hỏng: báo lỗi, không ghi đè thành danh sách rỗng', async t => {
+  const { root, store } = workspace(t);
   const file = path.join(root, '.share', 'links.json');
   await store.createLink({ artifact: 'site' });
   fs.writeFileSync(file, '{ half');
@@ -50,13 +51,11 @@ test('links.json hỏng: báo lỗi, không ghi đè thành danh sách rỗng', 
 });
 
 test('share service: qua HTTP thật', async (t) => {
-  const { root, store, site } = workspace();
+  const { root, store, site } = workspace(t);
   const linked = link(path.join(root, 'private', 'secret.txt'), path.join(site, 'leak.txt'));
-  const port = 20000 + Math.floor(Math.random() * 20000);
-  const p = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname, '../../share-service'), env: { ...process.env, HUB_ROOT: root, PORT: String(port), HOST: '127.0.0.1' }, stdio: 'ignore' });
+  const p = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname, '../../share-service'), env: { ...process.env, HUB_ROOT: root, PORT: '0', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
   t.after(() => p.kill());
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 50; i++) { try { await fetch(`${base}/robots.txt`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  const base = await listeningUrl(p);
   await t.test('visitor password prompt and expiry follow Accept-Language with English fallback', async () => {
     const shared = await store.createLink({ artifact: 'site', password: 'fixture-password', expiresDays: 1 });
     const url = base + '/s/' + shared.token;
@@ -84,6 +83,15 @@ test('share service: qua HTTP thật', async (t) => {
       assert.ok(view.includes('<iframe'));
     }
   });
+  await t.test('only one of two visitors receives the last view', async () => {
+    const shared = await store.createLink({ artifact: 'site', maxViews: 1 });
+    const open = async () => {
+      const response = await fetch(base + '/s/' + shared.token);
+      await response.text();
+      return response.status;
+    };
+    assert.deepEqual((await Promise.all([open(), open()])).sort(), [200, 410]);
+  });
   const l = await store.createLink({ artifact: 'site' });
   const raw = `${base}/s/${l.token}/r/${store.rawKey(l.token)}`;
   const get = async (u) => { const r = await fetch(u); return [r.status, await r.text()]; };
@@ -95,4 +103,73 @@ test('share service: qua HTTP thật', async (t) => {
     assert.ok(!/SECRET|hidden/.test(body), u);
   }
   assert.equal((await get(`${raw}/%E0%A4%A`))[0], 400);
+});
+
+test('visitor admission preserves Hub metadata, legacy counts and the last permitted view', async t => {
+  const { root, store } = workspace(t);
+  const shared = await store.createLink({ artifact: 'site', maxViews: 4 });
+  const file = path.join(root, '.share', 'links.json');
+  const metadata = JSON.stringify([{ ...shared, views: 3 }]);
+  fs.writeFileSync(file, metadata);
+  const visitor = shareStore(root);
+  assert.deepEqual(await Promise.all([visitor.countView(shared.token), visitor.countView(shared.token)]), ['active', 'used-up']);
+  assert.equal(fs.readFileSync(file, 'utf8'), metadata);
+  assert.equal((await store.load())[0].views, 4);
+  await store.revokeLink(shared.token);
+  assert.equal(visitor.countView(shared.token), 'revoked');
+  assert.equal((await visitor.load())[0].views, 4);
+});
+
+test('large replacements and unchanged suffixes fit the diff output', () => {
+  const lines = Array(140000).fill('line').join('\n');
+  const diff = lineDiff(lines, Array(32).fill('replacement').join('\n'));
+  assert.equal(diff.length, 140032);
+  assert.deepEqual(diff.at(-1), ['+', 'replacement']);
+  const suffix = lineDiff('old\n' + lines, 'new\n' + lines);
+  assert.equal(suffix.length, 140002);
+  assert.deepEqual(suffix.at(-1), [' ', 'line']);
+});
+
+test('signed view and session keys expire at the exact second', t => {
+  const { root, store } = workspace(t);
+  let now = 90000;
+  t.mock.method(Date, 'now', () => now);
+  const key = store.rawKey('example', 1), cookie = store.authCookie('example');
+  assert.ok(store.checkRawKey('example', key));
+  assert.ok(store.checkAuthCookie('example', cookie));
+  now += 1000;
+  assert.equal(store.checkRawKey('example', key), false);
+  now += 43199000;
+  assert.equal(store.checkAuthCookie('example', cookie), false);
+  assert.equal(store.linkState({ expires: new Date(now).toISOString() }), 'expired');
+});
+
+test('overlapping visitor checks keep each failure, release successful slots and expire on time', async t => {
+  const { sharePasswordChecks } = await import('../../share-service/rate-limit.js');
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const checks = sharePasswordChecks();
+  for (let group = 0; group < 5; group++) {
+    const work = Array.from({ length: 8 }, () => checks.reserve('visitor' + group, 'link'));
+    assert.ok(checks.reserve('other', 'other-link').busy);
+    work.forEach(check => check.finish(false));
+    assert.ok(checks.reserve('visitor' + group, 'link').limited);
+  }
+  assert.ok(checks.reserve('new', 'link').limited);
+  now += 3600000;
+  checks.prune();
+  for (let i = 0; i < 50; i++) checks.reserve('visitor0', 'link').finish(true);
+});
+
+test('a second service starting during first setup keeps the first signing key', t => {
+  const root = tempDir(t, 'wb-share-key-');
+  const link = fs.linkSync;
+  t.mock.method(fs, 'linkSync', (source, dest) => {
+    fs.writeFileSync(dest, 'existing-first-writer', { mode: 0o600 });
+    return link(source, dest);
+  });
+  const first = shareStore(root), second = shareStore(root);
+  assert.ok(second.checkRawKey('sample', first.rawKey('sample')));
+  assert.equal(fs.readFileSync(path.join(root, '.share/secret'), 'utf8'), 'existing-first-writer');
+  assert.deepEqual(fs.readdirSync(path.join(root, '.share')), ['secret']);
 });

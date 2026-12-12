@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { search } from '../core/search.mjs';
-import { fold, lookup, queryBits, walk } from '../core/search-index.mjs';
+import { fold } from '../public/text.js';
+import { lookup, queryBits, walk } from '../core/search-index.mjs';
 
 test('search includes chats and excludes private roots', async () => {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wishbench-search-'));
@@ -158,4 +159,20 @@ test('warm limits preserve partial flags, exact term verification and member fil
   assert.equal(limited.truncated, true);
   assert.deepEqual(member, { hits: [], scanned: 1, truncated: false });
   assert.deepEqual(expired, { hits: [], scanned: 0, truncated: true });
+});
+
+test('ranked results prefer a filename then a title and highlight complete Korean syllables', async t => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wb-rank-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'notes');
+  await fsp.mkdir(dir);
+  await fsp.writeFile(path.join(dir, '가.md'), '가');
+  await fsp.writeFile(path.join(dir, 'title.md'), '# 가');
+  await fsp.writeFile(path.join(dir, 'body.md'), '가');
+  const { hits } = await search(root, 'ᄀ', { snippets: true });
+  assert.deepEqual(hits.map(h => path.basename(h.path)), ['가.md', 'title.md', 'body.md']);
+  for (const hit of hits.slice(1)) {
+    const [start, end] = hit.matches[0];
+    assert.equal(hit.text.slice(start, end), '가');
+  }
 });

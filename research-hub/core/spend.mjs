@@ -14,6 +14,7 @@ export function costOf(p, input, output) {
 
 export function spendLedger(file) {
   let pending = Promise.resolve();
+  let pruneAt = MAX, prunedMonth;
   async function read() {
     try { return (await fsp.readFile(file, 'utf8')).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
   }
@@ -29,12 +30,16 @@ export function spendLedger(file) {
       const write = async () => {
         await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
         const st = await fsp.stat(file).catch(() => null);
-        if (st && st.size > MAX) {
+        const now = new Date(), month = monthKey(now);
+        if (st?.size > MAX && (st.size >= pruneAt || prunedMonth !== month)) {
           // Giữ tháng hiện tại và tháng trước; bỏ dòng cũ hơn.
-          const keep = new Set([monthKey(), monthKey(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1))]);
+          const keep = new Set([month, monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1))]);
           const rows = (await read()).filter((r) => keep.has(monthKey(Date.parse(r.ts))));
-          await fsp.writeFile(`${file}.tmp`, rows.map((r) => JSON.stringify(r)).join('\n') + '\n', { mode: 0o600 });
+          const kept = rows.map(r => JSON.stringify(r)).join('\n') + '\n';
+          await fsp.writeFile(`${file}.tmp`, kept, { mode: 0o600 });
           await fsp.rename(`${file}.tmp`, file);
+          pruneAt = Math.max(MAX, 2 * Buffer.byteLength(kept));
+          prunedMonth = month;
         }
         await fsp.appendFile(file, JSON.stringify({ ts: new Date().toISOString(), ...e }) + '\n', { mode: 0o600 });
       };
@@ -52,7 +57,6 @@ export function spendLedger(file) {
         o.usd += Number(r.usd) || 0; o.input += r.input || 0; o.output += r.output || 0; if (!r.run || !seen.has(r.run)) o.runs++;
         seen.add(r.run);
         if (r.reported === false) o.unreported++;
-
       }
       for (const o of Object.values(out)) o.usd = Math.round(o.usd * 1e6) / 1e6;
       return out;

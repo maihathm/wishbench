@@ -1,10 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-
-async function version(file) {
-  const st = await fs.stat(file, { bigint: true }).catch(() => null);
-  return st ? `${st.ino}:${st.mtimeNs}:${st.ctimeNs}:${st.size}` : '';
-}
+import { fileVersion } from './file-version.mjs';
 
 // Recheck the files themselves. Editing notes in place leaves the directory mtime unchanged.
 export function paperList(root, validSlug, readSummary) {
@@ -12,7 +8,7 @@ export function paperList(root, validSlug, readSummary) {
   async function summary(slug) {
     const dir = path.join(root, slug);
     const [meta, notes, hasPdf] = await Promise.all([
-      version(path.join(dir, 'meta.yaml')), version(path.join(dir, 'notes.md')),
+      fileVersion(path.join(dir, 'meta.yaml')), fileVersion(path.join(dir, 'notes.md')),
       fs.access(path.join(dir, 'paper.pdf')).then(() => true, () => false),
     ]);
     const old = cache.get(slug);

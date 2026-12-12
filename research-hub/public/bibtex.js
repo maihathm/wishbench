@@ -1,11 +1,11 @@
 function keyBase(c) { const first = String(c.authors?.[0] || 'paper'); const a = (first.includes(',') ? first.split(',')[0] : first.split(/\s+/).pop()).replace(/[^A-Za-z0-9]/g, '').toLowerCase() || 'paper'; return `${a}${c.year || 'nd'}`; }
-export function bibKey(c, used = new Set(), nextSuffix) {
+function bibKey(c, used, nextSuffix) {
   const base = keyBase(c);
   let key = base;
-  let suffix = nextSuffix?.get(base) ?? 2;
+  let suffix = nextSuffix.get(base) ?? 2;
   while (used.has(key)) key = base + suffix++;
   used.add(key);
-  nextSuffix?.set(base, suffix);
+  nextSuffix.set(base, suffix);
   return key;
 }
 function bibValue(v) { return `{${String(v || '').replace(/([{}])/g, '\\$1')}}`; }

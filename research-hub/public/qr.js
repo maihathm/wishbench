@@ -18,7 +18,7 @@ function ecc(data, div) {
 export function qrMatrix(text) {
   const bytes = [...new TextEncoder().encode(text)];
   const v = TOTAL.findIndex((t, i) => bytes.length <= t - ECC[i] * BLOCKS[i] - 2);
-  if (v < 0) throw new Error('QR: too long');
+  if (v < 0) throw new RangeError('QR_CAPACITY');
   const nData = TOTAL[v] - ECC[v] * BLOCKS[v];
   let bits = '0100' + [bytes.length, ...bytes].map((b) => b.toString(2).padStart(8, '0')).join('');
   bits += '0'.repeat(Math.min(4, nData * 8 - bits.length));
@@ -61,7 +61,10 @@ export function qrMatrix(text) {
   return m;
 }
 export function qrSvg(text, label = '') {
-  const m = qrMatrix(text), n = m.length + 8;
+  let m;
+  try { m = qrMatrix(text); }
+  catch (error) { if (error instanceof RangeError) return ''; throw error; }
+  const n = m.length + 8;
   const d = m.flatMap((r, y) => r.map((on, x) => (on ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('');
   return `<svg class="qr" viewBox="0 0 ${n} ${n}" role="img" aria-label="${label.replace(/[<&"]/g, '')}" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${n}v${n}H0z"/><path fill="#000" d="${d}"/></svg>`;
 }

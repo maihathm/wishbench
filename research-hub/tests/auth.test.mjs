@@ -4,14 +4,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import os from 'node:os';
+import { tempDir } from './fixtures/temp-dir.mjs';
 import path from 'node:path';
 import { base32, unbase32, codeAt, matchStep, newRecoveryCodes, recoveryHash, newSecret } from '../core/totp.mjs';
 import { userStore, sessionStore, checkPassword, failLimiter } from '../core/auth.mjs';
 import { securityChecks, auditStore, auditMiddleware } from '../core/security.mjs';
-import { qrMatrix } from '../public/qr.js';
+import { qrMatrix, qrSvg } from '../public/qr.js';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'wb-auth-'));
 
 test('TOTP đúng theo RFC 6238 (SHA-1)', () => {
   const secret = base32(Buffer.from('12345678901234567890'));
@@ -33,8 +32,8 @@ test('matching digits in adjacent TOTP steps are accepted just once', t => {
   assert.notEqual(accepted, null);
   assert.equal(matchStep(secret, '000000', { now, after: accepted }), null);
 });
-test('mã dự phòng: dùng một lần, không lưu dạng thô, gõ kiểu nào cũng được', async () => {
-  const users = userStore(path.join(tmp(), 'users.json'));
+test('mã dự phòng: dùng một lần, không lưu dạng thô, gõ kiểu nào cũng được', async t => {
+  const users = userStore(path.join(tempDir(t, 'wb-auth-'), 'users.json'));
   await users.add({ name: 'an', password: 'mat-khau-dai-1' });
   const codes = newRecoveryCodes();
   assert.equal(new Set(codes).size, 8);
@@ -47,8 +46,8 @@ test('mã dự phòng: dùng một lần, không lưu dạng thô, gõ kiểu n�
   await users.setTotp('an', null);
   assert.equal((await users.get('an')).totp, false);
 });
-test('phiên: chỉ thấy và đăng xuất được phiên của mình', async () => {
-  const s = sessionStore(path.join(tmp(), 's.json'));
+test('phiên: chỉ thấy và đăng xuất được phiên của mình', async t => {
+  const s = sessionStore(path.join(tempDir(t, 'wb-auth-'), 's.json'));
   const a = await s.create('an', { ua: 'UA1', ip: '1.1.1.1' }), b = await s.create('an'), c = await s.create('binh');
   const list = await s.list('an', a);
   assert.equal(list.length, 2);
@@ -90,9 +89,9 @@ test('sign-in limits account for checks that have not finished yet', () => {
   limiter.fail('device'); next();
   assert.equal(limiter.reserve('device'), null);
 });
-test('nhật ký chỉ ghi việc thành công, không ghi nội dung yêu cầu', async () => {
-  const audit = auditStore(path.join(tmp(), 'x', 'security.jsonl'));
-  const run = async (method, p, body, statusCode) => { let fin; auditMiddleware(audit, () => '9.9.9.9')({ method, path: p, body, user: { name: 'chu' } }, { statusCode, on: (_, f) => { fin = f; } }, () => {}); fin?.(); await new Promise((r) => setTimeout(r, 40)); };
+test('nhật ký chỉ ghi việc thành công, không ghi nội dung yêu cầu', async t => {
+  const audit = auditStore(path.join(tempDir(t, 'wb-auth-'), 'x', 'security.jsonl'));
+  const run = async (method, p, body, statusCode) => { let fin; auditMiddleware(audit, () => '9.9.9.9')({ method, path: p, body, user: { name: 'chu' } }, { statusCode, on: (_, f) => { fin = f; } }, () => {}); fin?.(); };
   await run('POST', '/api/users', { name: 'an', password: 'BI-MAT' }, 201);
   await run('POST', '/api/users', { name: 'binh' }, 403);
   await run('PUT', '/API/providers/x/', { key: 'sk-BI-MAT' }, 200);
@@ -101,16 +100,16 @@ test('nhật ký chỉ ghi việc thành công, không ghi nội dung yêu cầu
   assert.deepEqual(log.map((l) => [l.event, l.detail, l.who, l.ip]), [['provider-change', 'x', 'chu', '9.9.9.9'], ['user-add', 'an', 'chu', '9.9.9.9']]);
   assert.ok(!fs.readFileSync(audit.file, 'utf8').includes('BI-MAT'));
 });
-test('audit retains the requested number of latest events across rotation', async () => {
-  const audit = auditStore(path.join(tmp(), 'security.jsonl'));
+test('audit retains the requested number of latest events across rotation', async t => {
+  const audit = auditStore(path.join(tempDir(t, 'wb-auth-'), 'security.jsonl'));
   await audit.add('login');
   fs.appendFileSync(audit.file, ' '.repeat(1024 * 1024) + '\n');
   await Promise.all([audit.add('totp-on'), audit.add('session-revoke')]);
   assert.deepEqual((await audit.list(1)).map(x => x.event), ['session-revoke']);
   assert.deepEqual((await audit.list(3)).map(x => x.event), ['session-revoke', 'totp-on', 'login']);
 });
-test('account changes invalidate previous password proofs and preserve the active authenticator', async () => {
-  const users = userStore(path.join(tmp(), 'users.json'));
+test('account changes invalidate previous password proofs and preserve the active authenticator', async t => {
+  const users = userStore(path.join(tempDir(t, 'wb-auth-'), 'users.json'));
   await users.add({ name: 'an', password: 'test-password-42' });
   const { version } = await users.verifyCredential('an', 'test-password-42');
   const factor = { secret: newSecret(), recovery: [] };
@@ -120,8 +119,8 @@ test('account changes invalidate previous password proofs and preserve the activ
   await assert.rejects(users.setTotp('an', { ...factor, secret: newSecret() }), { status: 409 });
   assert.equal(await users.checkTotp('an', codeAt(factor.secret, Math.floor(Date.now() / 30000))), 'code');
 });
-test('local two-step recovery signs out all devices for the recovered account', async () => {
-  const dir = tmp(), users = userStore(path.join(dir, 'u.json')), sessions = sessionStore(path.join(dir, 's.json'));
+test('local two-step recovery signs out all devices for the recovered account', async t => {
+  const dir = tempDir(t, 'wb-auth-'), users = userStore(path.join(dir, 'u.json')), sessions = sessionStore(path.join(dir, 's.json'));
   await users.add({ name: 'an', password: 'test-password-42' });
   await users.setTotp('an', { secret: newSecret(), recovery: [] });
   const token = await sessions.create('an');
@@ -135,5 +134,19 @@ test('local two-step recovery signs out all devices for the recovered account', 
 test('QR: kích thước đúng phiên bản, quá dài thì báo lỗi', () => {
   assert.equal(qrMatrix('a').length, 21);
   assert.equal(qrMatrix('x'.repeat(134)).length, 41);
-  assert.throws(() => qrMatrix('x'.repeat(135)));
+  assert.throws(() => qrMatrix('x'.repeat(135)), RangeError);
+  assert.equal(qrSvg('x'.repeat(135)), '');
+});
+
+test('a reservation is available at the exact end of the sign-in cooldown', t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const limiter = failLimiter({ max: 1, lockMs: 100 });
+  limiter.fail('device');
+  now += 99;
+  assert.equal(limiter.reserve('device'), null);
+  now++;
+  const release = limiter.reserve('device');
+  assert.equal(typeof release, 'function');
+  release();
 });

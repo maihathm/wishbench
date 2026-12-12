@@ -54,3 +54,44 @@ test('omitted provider usage stays unknown and the cost view distinguishes estim
   assert.match(body.innerHTML, /Usage not reported/);
   assert.doesNotMatch(body.innerHTML, /\$0</);
 });
+
+test('monthly caps and pruning use local midnight across the year boundary', async t => {
+  const original = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  t.after(() => { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; });
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-month-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'spend.jsonl'), db = spendLedger(file);
+  const before = '2027-01-01T07:59:59.999Z', after = '2027-01-01T08:00:00.000Z';
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(after) });
+  for (const ts of ['2026-11-01T12:00:00Z', before, after]) await db.add({ provider: 'p', ts, usd: 1 });
+  await fs.appendFile(file, JSON.stringify({ provider: 'p', ts: after, usd: 2, padding: 'x'.repeat(2 * 1024 * 1024) }) + '\n');
+  const rename = t.mock.method(fs, 'rename');
+  await Promise.all([db.add({ provider: 'p', usd: 1 }), db.add({ provider: 'p', usd: 1 })]);
+  assert.equal(rename.mock.callCount(), 1, 'retained rows should not be rewritten on each call');
+  assert.equal((await db.month(before)).p.usd, 1);
+  assert.equal((await db.month(after)).p.usd, 5);
+  assert.equal((await db.calls()).length, 5);
+  await assert.rejects(db.checkBudget({ id: 'p', capMonth: 5 }), { status: 402 });
+});
+
+test('quota charts show distinct local dates across DST and refresh same-size rewrites', async t => {
+  const { claudeUsage } = await import('../core/usage.mjs');
+  const original = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  t.after(() => { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; });
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-usage-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await fs.mkdir(path.join(dir, 'projects'));
+  const file = path.join(dir, 'projects/log.jsonl'), now = Date.parse('2026-11-02T04:30:00Z');
+  const stat = fs.stat;
+  let ctimeNs = 0n;
+  t.mock.method(fs, 'stat', async (...args) => Object.assign(await stat(...args), { ctimeNs }));
+  for (const tokens of [2, 3]) {
+    await fs.writeFile(file, JSON.stringify({ type: 'assistant', timestamp: new Date(now), message: { usage: { input_tokens: tokens } } }));
+    await fs.utimes(file, new Date(now), new Date(now));
+    ctimeNs++;
+    const result = await claudeUsage(dir, { now, days: 2 });
+    assert.deepEqual(result.days, [{ date: '2026-10-31', tokens: 0 }, { date: '2026-11-01', tokens }]);
+  }
+});

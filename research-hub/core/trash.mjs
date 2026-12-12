@@ -16,7 +16,6 @@ function decode(rel) {
 }
 
 export function trashStore(root, fs = disk) {
-  const base = path.join(root, '.trash');
   async function checked(rel, createDirs = false) {
     let abs = root;
     for (const part of rel.split('/')) {

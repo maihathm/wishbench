@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { statVersion } from './file-version.mjs';
 import { spawnable } from './platform.mjs';
 const execFileP = promisify(execFile);
 
@@ -21,14 +22,14 @@ async function walk(dir, depth, since, out = []) {
     const p = path.join(dir, e.name);
     if (e.isDirectory() && depth > 0) await walk(p, depth - 1, since, out);
     else if (e.isFile() && e.name.endsWith('.jsonl')) {
-      try { const st = await fsp.stat(p); if (st.mtimeMs >= since) out.push({ p, st }); } catch {}
+      try { const st = await fsp.stat(p, { bigint: true }); if (st.mtimeMs >= since) out.push({ p, st }); } catch {}
     }
   }
   return out;
 }
 
 async function parsed(file, st, marker, parse) {
-  const key = `${st.mtimeMs}:${st.size}`;
+  const key = statVersion(st);
   const c = cache.get(file);
   if (c?.key === key) return c.entries;
   if (st.size > 200 * 1024 * 1024) return [];
@@ -43,7 +44,13 @@ async function parsed(file, st, marker, parse) {
 }
 
 const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-function lastDays(n, now) { return Array.from({ length: n }, (_, i) => dayKey(now - (n - 1 - i) * DAY)); }
+function lastDays(n, now) {
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() - (n - 1 - i));
+    return dayKey(d);
+  });
+}
 
 export async function claudeUsage(configDir, { now = Date.now(), days = 7 } = {}) {
   const since = now - (days + 1) * DAY;

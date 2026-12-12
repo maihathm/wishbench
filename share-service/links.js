@@ -1,5 +1,5 @@
 // Quản lý link chia sẻ artifact. Dùng chung cho share-service và Wishbench.
-// Trạng thái lưu ở Wishbench/.share/ (links.json, access.log, secret).
+// Trạng thái lưu ở Wishbench/.share/ (links.json, views.json, access.log, secret).
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -15,24 +15,49 @@ export function shareStore(root) {
   const SECRET = path.join(STATE, 'secret');
   fs.mkdirSync(SHARES, { recursive: true });
   fs.mkdirSync(STATE, { recursive: true, mode: 0o700 });
-  if (!fs.existsSync(SECRET)) fs.writeFileSync(SECRET, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+  if (!fs.existsSync(SECRET)) {
+    const tmp = `${SECRET}.${crypto.randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(tmp, crypto.randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
+      try { fs.linkSync(tmp, SECRET); }
+      catch (e) {
+        if (!['ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'ENOSYS'].includes(e.code)) throw e;
+        fs.copyFileSync(tmp, SECRET, fs.constants.COPYFILE_EXCL);
+      }
+    } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    finally { fs.rmSync(tmp, { force: true }); }
+  }
   const secret = fs.readFileSync(SECRET, 'utf8').trim();
+  if (!secret) throw new Error('Khóa ký link chia sẻ trống');
 
   // Chưa có file thì là danh sách rỗng; file hỏng thì báo lỗi, không coi là rỗng (ghi đè sẽ mất hết link và việc thu hồi).
   const parseLinks = (text) => { const a = JSON.parse(text); if (!Array.isArray(a)) throw new Error('links.json không phải danh sách'); return a; };
+  const VIEWS = path.join(STATE, 'views.json');
+  const parseViews = text => {
+    const views = JSON.parse(text);
+    if (!views || typeof views !== 'object' || Array.isArray(views)) throw new Error('views.json không hợp lệ');
+    return views;
+  };
+  function read(file, parse, empty) {
+    try { return parse(fs.readFileSync(file, 'utf8')); }
+    catch (e) { if (e.code === 'ENOENT') return empty; throw e; }
+  }
+  function withViews(link, views) {
+    const extra = views[link.token];
+    return extra ? { ...link, views: (link.views || 0) + extra.count, lastView: extra.lastView } : link;
+  }
   async function load() {
-    try { return parseLinks(await fsp.readFile(LINKS, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+    async function loadFile(file, parse, empty) {
+      try { return parse(await fsp.readFile(file, 'utf8')); }
+      catch (e) { if (e.code === 'ENOENT') return empty; throw e; }
+    }
+    const [links, views] = await Promise.all([loadFile(LINKS, parseLinks, []), loadFile(VIEWS, parseViews, {})]);
+    return links.map(link => withViews(link, views));
   }
-  async function save(links) {
-    const tmp = `${LINKS}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    await fsp.writeFile(tmp, JSON.stringify(links, null, 2), { mode: 0o600 });
-    await fsp.rename(tmp, LINKS);
-  }
-  // Đọc–sửa–ghi links.json KHÔNG có await ở giữa: Hub (tạo/thu hồi) và share service (đếm lượt xem)
-  // cùng ghi file này; làm đồng bộ để lượt xem không ghi đè mất việc thu hồi link vừa xảy ra.
+  // The Hub owns link metadata. The visitor service only writes its counters.
+  // Older installations already have a baseline count in links.json.
   function mutate(fn) {
-    let links = [];
-    try { links = parseLinks(fs.readFileSync(LINKS, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    const links = read(LINKS, parseLinks, []);
     const out = fn(links);
     const tmp = `${LINKS}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(links, null, 2), { mode: 0o600 });
@@ -132,16 +157,23 @@ export function shareStore(root) {
   function linkState(l) {
     if (!l) return 'missing';
     if (l.revoked) return 'revoked';
-    if (l.expires && new Date(l.expires) < new Date()) return 'expired';
+    if (l.expires && Date.parse(l.expires) <= Date.now()) return 'expired';
     if (l.maxViews && l.views >= l.maxViews) return 'used-up';
     return 'active';
   }
 
-  async function countView(token) {
-    mutate((links) => {
-      const l = links.find((x) => x.token === token);
-      if (l) { l.views = (l.views || 0) + 1; l.lastView = new Date().toISOString(); }
-    });
+  function countView(token) {
+    const link = read(LINKS, parseLinks, []).find(l => l.token === token);
+    if (!link) return 'missing';
+    const views = read(VIEWS, parseViews, {});
+    const state = linkState(withViews(link, views));
+    if (state !== 'active') return state;
+    // Admission and increment are synchronous within the visitor service.
+    views[token] = { count: (views[token]?.count || 0) + 1, lastView: new Date().toISOString() };
+    const tmp = `${VIEWS}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(views), { mode: 0o600 });
+    fs.renameSync(tmp, VIEWS);
+    return 'active';
   }
 
   // Khóa ngắn hạn cho nội dung trong iframe (không cần cookie, sống 10 phút).
@@ -150,24 +182,21 @@ export function shareStore(root) {
     const sig = crypto.createHmac('sha256', secret).update(`${token}.${exp}`).digest('base64url').slice(0, 32);
     return `${exp}.${sig}`;
   }
-  function checkRawKey(token, key) {
-    const [exp, sig] = String(key || '').split('.');
-    if (!exp || !sig || Number(exp) < Date.now() / 1000) return false;
-    const want = crypto.createHmac('sha256', secret).update(`${token}.${exp}`).digest('base64url').slice(0, 32);
-    return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want));
+  function checkSignature(payload, value, length) {
+    const [exp, sig] = String(value || '').split('.');
+    if (!/^\d+$/.test(exp) || !sig || Number(exp) <= Date.now() / 1000) return false;
+    const want = crypto.createHmac('sha256', secret).update(`${payload}.${exp}`).digest('base64url').slice(0, length);
+    const received = Buffer.from(sig);
+    return received.length === want.length && crypto.timingSafeEqual(received, Buffer.from(want));
   }
+  const checkRawKey = (token, key) => checkSignature(token, key, 32);
   // Cookie đã nhập mật khẩu cho một link (12 giờ).
   function authCookie(token) {
     const exp = Math.floor(Date.now() / 1000) + 12 * 3600;
     const sig = crypto.createHmac('sha256', secret).update(`auth.${token}.${exp}`).digest('base64url');
     return `${exp}.${sig}`;
   }
-  function checkAuthCookie(token, val) {
-    const [exp, sig] = String(val || '').split('.');
-    if (!exp || !sig || Number(exp) < Date.now() / 1000) return false;
-    const want = crypto.createHmac('sha256', secret).update(`auth.${token}.${exp}`).digest('base64url');
-    return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want));
-  }
+  const checkAuthCookie = (token, value) => checkSignature('auth.' + token, value);
 
   // Nhật ký giới hạn ~5 MB: quá thì đổi sang access.log.1 (giữ một bản cũ), tránh bị spam làm đầy ổ.
   const LOG_MAX = 5 * 1024 * 1024;
@@ -178,20 +207,21 @@ export function shareStore(root) {
     await fsp.appendFile(ACCESS, line.replace(/[\r\n]/g, ' ') + '\n', { mode: 0o600 });
   }
   async function readAccess(limit = 100) {
+    let fh;
     try {
       // Chỉ đọc phần cuối file.
-      const fh = await fsp.open(ACCESS, 'r');
+      fh = await fsp.open(ACCESS, 'r');
       const { size } = await fh.stat();
       const len = Math.min(size, 256 * 1024);
       const buf = Buffer.alloc(len);
       await fh.read(buf, 0, len, size - len);
-      await fh.close();
       return buf.toString('utf8').trim().split('\n').slice(size > len ? 1 : 0).slice(-limit).reverse().map((l) => {
         const [ts, token, result, ip, ua, ...title] = l.split(' | ');
         return { ts, token, result, ip, ua, title: title.join(' | ') };
       });
     } catch { return []; }
+    finally { await fh?.close(); }
   }
 
-  return { SHARES, load, save, resolveArtifact, servable, listArtifacts, createLink, revokeLink, linkState, countView, checkPassword, rawKey, checkRawKey, authCookie, checkAuthCookie, logAccess, readAccess };
+  return { SHARES, load, resolveArtifact, servable, listArtifacts, createLink, revokeLink, linkState, countView, checkPassword, rawKey, checkRawKey, authCookie, checkAuthCookie, logAccess, readAccess };
 }

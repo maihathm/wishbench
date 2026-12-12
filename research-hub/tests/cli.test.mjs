@@ -114,6 +114,8 @@ test('demo loads its data from a checkout with URL characters and follows the Hu
   }
   await fs.copyFile(CLI, cli);
   await fs.writeFile(path.join(repo, 'docs/screenshots/demo/data.mjs'), "export const PAPERS = [], FILES = {'example.txt':'sample'}, ACTIVITY = [];");
+  await fs.mkdir(path.join(repo, 'research-hub/public'));
+  await fs.copyFile(new URL('../public/text.js', import.meta.url), path.join(repo, 'research-hub/public/text.js'));
   await fs.cp(path.resolve(import.meta.dirname, '../../share-service'), path.join(repo, 'share-service'), { recursive: true });
   const socket = createServer();
   await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));

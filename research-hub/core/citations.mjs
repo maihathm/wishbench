@@ -1,6 +1,6 @@
 import { paperUrl } from '../public/paper-url.js';
 
-const FIELD_RE = /^[A-Za-z][A-Za-z0-9_:-]*$/;
+import { fold } from '../public/text.js';
 const accents = { "'": '\u0301', '\x60': '\u0300', '~': '\u0303', '"': '\u0308', '^': '\u0302', u: '\u0306', c: '\u0327', d: '\u0323', horn: '\u031b' };
 
 function unbrace(s) {
@@ -13,8 +13,8 @@ function unbrace(s) {
     previous = out;
     out = out.replace(accent, (_, mark, grouped, bare) => ((grouped || bare) + accents[mark]).normalize('NFC'));
   } while (out !== previous);
-  return out.replace(/\\[a-z]+\s*\{([^{}]*)\}/gi, (_, x) => x).replace(/\\([{}%_&#])/g, '$1')
-    .replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+  return out.replace(/\\[a-z]+\s*\{([^{}]*)\}/gi, (_, x) => x)
+    .replace(/\\([{}%_&#])|[{}]/g, (_, literal) => literal || '').replace(/\s+/g, ' ').trim();
 }
 
 // Only separators outside braces divide BibTeX names or their components.
@@ -35,48 +35,73 @@ function authorName(raw) {
   return { name: [given ?? middle, family, given && middle].filter(Boolean).join(' '), family };
 }
 function skip(text, i) { while (i < text.length && /\s|,/.test(text[i])) i++; return i; }
+// Braces protect delimiters inside values. A backslash quotes the next character.
+function closing(text, start, close, entry = false) {
+  let braces = 0, quoted = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\\') { i++; continue; }
+    if (braces === 0) {
+      if (ch === close && !quoted) return i;
+      if (entry && ch === '"') quoted = !quoted;
+    }
+    if (ch === '{') braces++;
+    else if (ch === '}' && braces) braces--;
+  }
+  return text.length;
+}
 function readValue(text, start, macros) {
-  let i = skip(text, start), raw = '';
-  if (text[i] === '{') {
-    let n = 1, j = ++i;
-    for (; j < text.length && n; j++) { if (text[j] === '{') n++; else if (text[j] === '}') n--; }
-    return [text.slice(i, j - 1), j];
-  }
-  if (text[i] === '"') {
-    let j = ++i, n = 0;
-    for (; j < text.length; j++) { if (text[j] === '"' && !n) break; if (text[j] === '\\') n ^= 1; else n = 0; }
-    return [text.slice(i, j), j + 1];
-  }
-  const m = /^[^,}\s]+/.exec(text.slice(i));
-  raw = m ? m[0] : '';
-  return [macros[raw.toLowerCase()] ?? raw, i + raw.length];
+  let i = start, value = '';
+  do {
+    while (/\s/.test(text[i] || '')) i++;
+    const ch = text[i];
+    if (ch === '{' || ch === '"') {
+      const end = closing(text, i + 1, ch === '{' ? '}' : '"');
+      value += text.slice(i + 1, end);
+      i = end + 1;
+    } else {
+      const start = i;
+      while (i < text.length && !/[,#\s]/.test(text[i])) i++;
+      const token = text.slice(start, i);
+      value += macros[token.toLowerCase()] ?? token;
+    }
+    while (/\s/.test(text[i] || '')) i++;
+    if (text[i] !== '#') break;
+    i++;
+  } while (i < text.length);
+  return [value, i];
 }
 
-export function parseBibtex(input) {
-  const text = String(input || ''), macros = {}, entries = [], comments = [];
+function parseBibtex(input) {
+  const text = String(input || ''), macros = Object.create(null), entries = [];
   let i = 0;
   while (i < text.length) {
-    const at = text.indexOf('@', i);
-    if (at < 0) break;
+    while (i < text.length && text[i] !== '@') {
+      if (text[i] === '%') {
+        const newline = text.indexOf('\n', i);
+        i = newline < 0 ? text.length : newline;
+      } else i++;
+    }
+    if (i >= text.length) break;
+    const at = i;
     const head = /^@([A-Za-z]+)\s*([({])/.exec(text.slice(at));
     if (!head) { i = at + 1; continue; }
     const kind = head[1].toLowerCase(), close = head[2] === '(' ? ')' : '}', open = at + head[0].length;
-    let j = open, depth = 1;
-    for (; j < text.length && depth; j++) { if (text[j] === head[2]) depth++; else if (text[j] === close) depth--; }
-    const body = text.slice(open, j - 1).trim(); i = j;
-    if (kind === 'comment' || kind === 'preamble') { comments.push(body); continue; }
+    const end = closing(text, open, close, true);
+    const body = text.slice(open, end).trim(); i = end + 1;
+    if (kind === 'comment' || kind === 'preamble') continue;
     const comma = body.indexOf(',');
     if (kind === 'string') {
       const eq = body.indexOf('='); if (eq < 0) continue;
       const name = body.slice(0, eq).trim().toLowerCase();
-      const [value] = readValue(body, eq + 1, macros); macros[name] = unbrace(value); continue;
+      const [value] = readValue(body, eq + 1, macros); macros[name] = value; continue;
     }
     if (comma < 0) continue;
     const key = body.slice(0, comma).trim();
     const fields = {}, rest = body.slice(comma + 1); let p = 0;
     while (p < rest.length) {
       p = skip(rest, p); const fm = /^([A-Za-z][A-Za-z0-9_:-]*)\s*=/.exec(rest.slice(p));
-      if (!fm || !FIELD_RE.test(fm[1])) break;
+      if (!fm) break;
       const name = fm[1].toLowerCase(); const [value, end] = readValue(rest, p + fm[0].length, macros);
       fields[name] = name === 'author' ? value : unbrace(value); p = end; while (p < rest.length && /\s|,/.test(rest[p])) p++;
     }
@@ -94,22 +119,33 @@ export function extractDoi(value) {
   const m = /(?:doi\.org\/|doi:\s*)?(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)(?=$|[\s"'}>,])/i.exec(String(value || '').trim());
   return m ? m[1].replace(/[.,;]+$/, '') : '';
 }
-export function normalizeTitle(value) { return String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
-export function entryToCitation(entry) {
+function normalizeTitle(value) { return fold(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
+function entryToCitation(entry) {
   const f = entry.fields || {}, arxiv = extractArxivId(f.arxiv || f.eprint || f.url || ''), doi = extractDoi(f.doi || f.url || '');
   const names = splitAuthors(String(f.author || ''), /[{}]|\s+and\s+/gi).map(authorName).filter(a => a.name);
   const year = Number(String(f.year || f.date || '').match(/\d{4}/)?.[0]) || null;
-  return { key: entry.key, type: entry.type, title: f.title || '', authors: names.map(a => a.name), firstFamily: names[0]?.family || '', year, venue: unbrace(f.journal || f.booktitle || f.publisher || ''), abstract: unbrace(f.abstract || ''), arxiv, doi, url: paperUrl(f.url || (doi ? `https://doi.org/${doi}` : arxiv ? `https://arxiv.org/abs/${arxiv}` : '')) };
+  return { key: entry.key, type: entry.type, title: f.title || '', authors: names.map(a => a.name), firstFamily: names[0]?.family || '', year, venue: f.journal || f.booktitle || f.publisher || '', abstract: f.abstract || '', arxiv, doi, url: paperUrl(f.url || (doi ? `https://doi.org/${doi}` : arxiv ? `https://arxiv.org/abs/${arxiv}` : '')) };
 }
 export function normalizeEntries(input) { return parseBibtex(input).map(entryToCitation).filter((x) => x.title || x.doi || x.arxiv); }
-export function findDuplicate(candidate, papers) {
-  const arxiv = extractArxivId(candidate.arxiv || candidate.url), doi = extractDoi(candidate.doi || candidate.url), title = normalizeTitle(candidate.title);
-  const list = papers || [];
-  if (arxiv) { const hit = list.find((p) => extractArxivId(p.arxiv || p.url) === arxiv); if (hit) return hit; }
-  if (doi) { const hit = list.find((p) => extractDoi(p.doi || p.url) === doi); if (hit) return hit; }
-  return title ? list.find((p) => normalizeTitle(p.title) === title) || null : null;
+// Keep the first library match for each identifier, including earlier rows of this import.
+export function citationIndex(papers) {
+  const arxiv = new Map(), doi = new Map(), title = new Map();
+  function keys(p) {
+    return [extractArxivId(p.arxiv || p.url), extractDoi(p.doi || p.url).toLowerCase(), normalizeTitle(p.title)];
+  }
+  function add(p) {
+    const values = keys(p);
+    [arxiv, doi, title].forEach((map, i) => {
+      if (values[i] && !map.has(values[i])) map.set(values[i], p);
+    });
+  }
+  for (const paper of papers) add(paper);
+  return { add, find(candidate) {
+    const [a, d, t] = keys(candidate);
+    return arxiv.get(a) || doi.get(d) || title.get(t) || null;
+  } };
 }
-export { bibKey, writeBibtex } from '../public/bibtex.js';
+export { writeBibtex } from '../public/bibtex.js';
 
 export function abstractText(xml) {
   const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -125,9 +161,13 @@ export async function fetchCitation(url, { fetchImpl = globalThis.fetch, timeout
   const u = new URL(url);
   if (u.username || u.password || !['https://export.arxiv.org', 'https://api.crossref.org'].includes(u.origin)) throw new Error('Chỉ cho phép export.arxiv.org hoặc api.crossref.org qua HTTPS');
   const res = await fetchImpl(u, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json, application/atom+xml' } });
-  if (res.status >= 300 && res.status < 400) throw new Error('Nguồn trích dẫn chuyển hướng không được phép');
-  if (!res.ok) throw new Error(`Không lấy được dữ liệu trích dẫn (${res.status})`);
-  const len = Number(res.headers.get('content-length') || 0); if (len > maxBytes) throw new Error('Dữ liệu trích dẫn quá lớn');
+  const tooLarge = Number(res.headers.get('content-length')) > maxBytes;
+  if (!res.ok || tooLarge) {
+    await res.body?.cancel();
+    if (res.status >= 300 && res.status < 400) throw new Error('Nguồn trích dẫn chuyển hướng không được phép');
+    if (!res.ok) throw new Error(`Không lấy được dữ liệu trích dẫn (${res.status})`);
+    throw new Error('Dữ liệu trích dẫn quá lớn');
+  }
   const reader = res.body?.getReader(); let out = '', total = 0;
   if (reader) {
     const decoder = new TextDecoder();

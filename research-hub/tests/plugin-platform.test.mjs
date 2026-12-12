@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import vm from 'node:vm';
 import { gzipSync } from 'node:zlib';
 import { pluginManager, hashDir, validateManifest } from '../core/plugins.mjs';
 import { createMarket, DEFAULT_MARKET, normalizeEntry } from '../core/market.mjs';
@@ -174,7 +175,8 @@ test('package checksum, provenance, update rejection and maintainer tier', async
   const prev=process.env.HUB_PLUGIN_MARKETS;
   t.after(()=>{if(prev===undefined) delete process.env.HUB_PLUGIN_MARKETS;else process.env.HUB_PLUGIN_MARKETS=prev;});
   process.env.HUB_PLUGIN_MARKETS=marketUrl;
-  const market=createMarket({proposedDir:pm.PROPOSED,sourcesFile:path.join(temp,'source.json'),tarballBase:'https://codeload.github.com',fetchImpl:async url=>new Response(url===marketUrl?JSON.stringify({plugins:[e]}):archive({'plugin.json':JSON.stringify(m),'index.html':'<p>Fixture</p>'}))});
+  const market=createMarket({proposedDir:pm.PROPOSED,sourcesFile:path.join(temp,'source.json'),tarballBase:'https://codeload.github.com',fetchImpl:async url=>new Response(url===marketUrl?JSON.stringify({plugins:[e, {...e, name:'Duplicate'}]}):archive({'plugin.json':JSON.stringify(m),'index.html':'<p>Fixture</p>'}))});
+  assert.deepEqual((await market.list()).plugins.map(item => item.name), [manifest.name]);
   const stage=()=>market.install({id:'fixture'});
   assert.equal(normalizeEntry({...e, sha256:[sha]}), null);
   const legacy = {repo:e.repo, market:marketUrl, path:''};
@@ -208,4 +210,21 @@ test('English plugin provenance distinguishes the publisher from marketplace rev
     assert.match(html, /Marketplace does not review code/);
     assert.doesNotMatch(html, /Untrusted/);
   }
+});
+
+test('the plugin bridge releases completed timers and reports localized timeouts', async () => {
+  const events = new Map(), timers = new Map(), requests = [];
+  const parent = { postMessage: data => requests.push(data) }, window = {};
+  const context = { window, parent, URLSearchParams, location: { search: '?lang=es&timeout=Sin+respuesta' },
+    addEventListener: (name, fn) => events.set(name, fn),
+    setTimeout(fn) { timers.set(requests.length, fn); return requests.length; },
+    clearTimeout: key => timers.delete(key) };
+  vm.runInNewContext(await fs.readFile(new URL('../public/plugin-bridge.js', import.meta.url), 'utf8'), context);
+  const first = window.mynas.api('/list');
+  events.get('message')({ source: parent, data: { id: requests.at(-1).id, mynasReply: true, ok: true, data: 'ok' } });
+  assert.equal(await first, 'ok');
+  assert.equal(timers.size, 0);
+  const next = window.mynas.api('/items');
+  timers.values().next().value();
+  await assert.rejects(next, /Sin respuesta/);
 });

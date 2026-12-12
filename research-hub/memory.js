@@ -3,6 +3,7 @@
 //   memory/MEMORY.md            mục lục, Hub tự sinh, agent đọc đầu mỗi phiên
 //   memory/_proposed/<slug>.md  agent đề xuất; chỉ người dùng duyệt trên Hub mới vào kho
 // Không xóa file: bỏ thì chuyển vào .trash/memory/.
+import { writeSecureSync } from './core/secure-json.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -53,7 +54,7 @@ export function memoryStore({ root, io = fsp, appendLog, today, registry = proce
     try { return (await fsp.readFile(historyFile, 'utf8')).trim().split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; }
   }
   const readReg = () => { try { return JSON.parse(fs.readFileSync(registry, 'utf8')); } catch { return {}; } };
-  const writeReg = (r) => { fs.mkdirSync(path.dirname(registry), { recursive: true, mode: 0o700 }); fs.writeFileSync(`${registry}.tmp`, JSON.stringify(r, null, 1), { mode: 0o600 }); fs.renameSync(`${registry}.tmp`, registry); };
+  const writeReg = data => writeSecureSync(registry, data);
   async function register(slug) {
     const r = readReg();
     const p = path.join(DIR, `${slug}.md`);
