@@ -158,7 +158,7 @@ Login con contraseña, código de configuración de un solo uso para el primer p
 - **Inicio de sesión**: contraseña con roles propietario/miembro y un código de configuración de un solo uso, o identidad de Tailscale. Ver [Seguridad](#security-model).
 - **Servicio de compartir**: la única parte expuesta a internet. Enlaces con token a artefactos de `shares/` o a archivos del espacio de trabajo, con contraseña, caducidad, límite de visitas, revocación y enlaces editables con historial de versiones y diff.
 - **Servicio de ingesta**: un endpoint HTTPS (autenticación Basic, contraseñas con hash scrypt) que permite a un servidor de pipeline escribir un conjunto fijo de archivos en `research/<nombre>/` y recoger tus comentarios.
-- **CLI `mynas` y MCP de una herramienta**: búsqueda que ignora las tildes, artículos, notas, contexto del pipeline, ideas descartadas, propuestas de memoria, plugins, uso, GPU. El servidor MCP expone una sola herramienta que llama a la CLI, para agentes sin shell. La herramienta de línea de comandos se llama `mynas` (su nombre histórico); `wishbench` es un alias del mismo comando.
+- **CLI `mynas` y MCP de una herramienta**: búsqueda que ignora las tildes, artículos, notas, contexto del pipeline, ideas descartadas, propuestas de memoria, plugins, uso, GPU. El servidor MCP expone una sola herramienta que llama a la CLI, para agentes sin shell. `wishbench` reenvía los comandos de `mynas` y añade `demo`, `doctor`, `backup` y `restore`.
 - **Paleta de comandos** (Ctrl+K), registro de actividad, bandeja de "pendientes", diseño para móvil.
 
 <p>
@@ -242,7 +242,7 @@ Opcional: `pdftotext` (poppler-utils), `nvidia-smi`, Tailscale y las CLI de agen
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788, enlaces compartidos
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789, solo si usas un pipeline
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # opcional: alias
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench   # opcional: alias
 ```
 
 `~/.config/systemd/user/research-hub.service`:

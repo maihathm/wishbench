@@ -158,7 +158,7 @@ CLI エージェントと API モデルを同じチャットで。セッショ�
 - **ログイン**：オーナー/メンバーのロールとワンタイムのセットアップコードによるパスワードログイン、または Tailscale の ID。[セキュリティ](#security-model)を参照。
 - **共有サービス**：インターネットに面する唯一の部分。`shares/` 内の成果物やワークスペース内のファイルへのトークンリンクで、パスワード、有効期限、閲覧回数制限、失効、バージョン履歴と diff 付きの編集可能リンクに対応。
 - **インジェストサービス**：パイプラインサーバーが決められたファイルだけを `research/<名前>/` に書き込み、あなたのフィードバックを取得するための HTTPS エンドポイント（Basic 認証、scrypt ハッシュのパスワード）。
-- **`mynas` CLI とツール 1 つの MCP**：アクセント無視の検索、論文、ノート、パイプラインの文脈、却下済みアイデア、メモリ提案、プラグイン、使用量、GPU。MCP サーバーは CLI を呼ぶツールを 1 つだけ公開し、シェルのないエージェント向けです。コマンドラインツールの名前は `mynas`（以前からの名前）で、`wishbench` は同じコマンドの別名です。
+- **`mynas` CLI とツール 1 つの MCP**：アクセント無視の検索、論文、ノート、パイプラインの文脈、却下済みアイデア、メモリ提案、プラグイン、使用量、GPU。MCP サーバーは CLI を呼ぶツールを 1 つだけ公開し、シェルのないエージェント向けです。`wishbench` は `mynas` のコマンドを転送し、`demo`、`doctor`、`backup`、`restore` を追加します。
 - **コマンドパレット**（Ctrl+K）、アクティビティログ、「対応が必要」受信箱、モバイルレイアウト。
 
 <p>
@@ -242,7 +242,7 @@ HUB_ROOT=~/wishbench node server.js                                # http://127.
 HUB_ROOT=~/wishbench node ~/wishbench/apps/share-service/server.js     # :8788、共有リンク
 HUB_ROOT=~/wishbench node ~/wishbench/apps/ingest/server.js            # :8789、パイプラインを使う場合のみ
 ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/mynas
-ln -s ~/wishbench/apps/research-hub/bin/mynas.mjs ~/.local/bin/wishbench   # 任意：別名
+ln -s ~/wishbench/apps/research-hub/bin/wishbench.mjs ~/.local/bin/wishbench   # 任意：別名
 ```
 
 `~/.config/systemd/user/research-hub.service`：

@@ -27,7 +27,7 @@ function run(args) {
 }
 readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   let m; try { m = JSON.parse(line); } catch { return; }
-  if (m.method === 'initialize') return send({ id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'mynas', version: '0.1.0' } } });
+  if (m.method === 'initialize') return send({ id: m.id, result: { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'mynas', version: '0.3.0' } } });
   if (m.method === 'tools/list') return send({ id: m.id, result: { tools: [TOOL] } });
   if (m.method === 'tools/call') {
     if (m.params?.name !== 'mynas') return send({ id: m.id, error: { code: -32602, message: 'Unknown tool' } });
